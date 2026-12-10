@@ -1,0 +1,14 @@
+.music-view { display: grid; gap: 1rem; }
+.track { display: grid; gap: .35rem; padding: .75rem 0 0; }
+.track-time {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: .2rem .75rem;
+  color: var(--quiet);
+  font: .85rem ui-monospace, monospace;
+}
+progress { grid-column: span 2; width: 100%; accent-color: var(--accent); }
+#queue-items { padding-left: 1.7rem; margin: .4rem 0 0; }
+#queue-items li { padding: .5rem .3rem; border-bottom: 1px solid var(--border); }
+#queue-items li[aria-current="true"] { color: var(--accent); }
+#queue-items li span { display: block; font-size: .85rem; color: var(--quiet); }
