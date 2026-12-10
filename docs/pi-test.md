@@ -1,0 +1,54 @@
+# Test Iglo Home and Iglo Music together on the Pi
+
+Run this phase after both services can be installed. Use a Raspberry Pi 4
+running Raspberry Pi OS Lite 64 bit, the TV and its usual sound output.
+Confirm SSH and `sudo` access before copying builds. If you use a spare
+microSD card, set up its login in Raspberry Pi Imager and keep the original
+card for your existing installation.
+
+## Install in this order
+
+1. Start the iglo-music library in the Iglo-OS Music container. Use the
+   address the Pi can reach on port 8790.
+2. Install iglo-music-player on the Pi using the
+   [Music installation guide](https://github.com/NickBevers/iglo-music/blob/main/deploy/README.md).
+   Select the ALSA output connected to the TV or sound system. In the Iglo
+   Music Android app, connect to the Pi on port 8791. Browse the real library
+   and play a track. Confirm you can hear it through the intended output.
+   If Android is unavailable, the player also serves a browser remote on
+   the same port. Record which client you used.
+3. Install Iglo Home on the same Pi using the
+   [Home installation guide](../deploy/README.md). In
+   `/var/lib/iglo-home/config.json`, set `music.url` to
+   `http://127.0.0.1:8791`. If the player requires a token, set
+   `music.token_file` to a mode 0600 file readable by the `iglo-home`
+   account. Use the player token. Only the player needs the library token.
+   Restart `iglo-home.service` after saving the config.
+
+## Verify the shared player
+
+- With the TV remote, open Music and play an album with several tracks.
+  Confirm the TV and Android show the same current track, queue and position.
+- Pause from Android, resume from the TV, then change tracks from Android.
+  Confirm both interfaces update and the audio follows each action.
+- Leave Music for the Home screen while a track plays. Confirm the audio
+  continues and Android can still control it. Reopen Music and check that
+  it shows the current track.
+
+## Verify the rest of the TV setup
+
+- Use the TV remote to move through Home, open a section and return.
+  Run the [platform checks](plan.md#phase-0-does-the-pi-play-as-well-as-with-libreelec)
+  for HDMI mode, HDR, audio passthrough and CEC.
+- Sign in to Jellyfin with Quick Connect. Play and stop a title, then
+  confirm its resume position appears in Jellyfin.
+- Configure the Iglo Home phone remote. Use it to move focus and enter
+  search text on the TV.
+- Pair Moonlight with Wolf if needed. Start a game, quit and confirm that
+  the TV returns to Iglo Home.
+
+Record the two build revisions, Pi OS version, clients and audio output
+used, and the result of each check. Mark any check that needs an unavailable
+device or service as skipped. For playback failures, check
+`journalctl -u iglo-music-player -b` and `journalctl -u iglo-home -b`.
+Keep credentials out of the report.

@@ -122,6 +122,7 @@ on the TV, like the Pi test runner in home-setup did.
 5. The phone page.
 6. Install and update: a script for Raspberry Pi OS Lite, systemd units, and a
    read-only root so a power cut can't break the card.
+7. [Shared Pi test](pi-test.md) with Iglo Music, the TV, and the phone.
 
 ## Choices
 

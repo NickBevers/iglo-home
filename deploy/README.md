@@ -36,6 +36,11 @@ preserves the config and restarts the service. Keep the previous binary and
 its matching deploy files if you want to be able to reinstall that version.
 Boot into the writable root first if the overlay is enabled.
 
+## Shared Pi test
+
+After installing, follow the [shared Pi test](../docs/pi-test.md) to check
+Iglo Music playback and the TV features on the same hardware.
+
 ## Moonlight Qt
 
 The Games screen needs Moonlight Qt. If an enabled APT repository offers
