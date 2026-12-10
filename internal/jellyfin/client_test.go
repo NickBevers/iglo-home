@@ -88,6 +88,8 @@ func TestPlaybackAndProgress(t *testing.T) {
 				t.Errorf("invalid PlaybackInfo request: %v", err)
 			}
 			io.WriteString(w, `{"PlaySessionId":"play-1","MediaSources":[{"Id":"source","TranscodingUrl":"/jf/videos/movie/master.m3u8?ApiKey=token&SegmentContainer=ts"}]}`)
+		case "/jf/Items/episode/PlaybackInfo":
+			io.WriteString(w, `{"PlaySessionId":"play-2","MediaSources":[{"Id":"source","SupportsDirectPlay":true,"MediaStreams":[{"Type":"Video","VideoRange":"HDR","VideoRangeType":"HLG"}]}]}`)
 		case "/jf/Sessions/Playing/Progress":
 			var report playbackReport
 			if err := json.NewDecoder(r.Body).Decode(&report); err != nil ||
@@ -116,6 +118,10 @@ func TestPlaybackAndProgress(t *testing.T) {
 	}
 	if p.URL != base+"/videos/movie/master.m3u8?SegmentContainer=ts" || !strings.Contains(p.Headers.Get("Authorization"), `Token="token"`) {
 		t.Fatal("playback URL or authorization is wrong")
+	}
+	episode, err := client.PreparePlayback(t.Context(), "episode")
+	if err != nil || !episode.HDR || episode.Method != "DirectPlay" || p.HDR {
+		t.Fatalf("HDR direct play = %v, method = %s, transcode HDR = %v, error = %v", episode.HDR, episode.Method, p.HDR, err)
 	}
 	if got := client.transcodeURL("movie", "https://another.example/videos/movie/master.m3u8"); got != "" {
 		t.Fatal("accepted off-server playback URL")

@@ -20,6 +20,7 @@ import (
 )
 
 type Request struct {
+	HDR               bool
 	Source            string
 	Start             time.Duration
 	Headers           http.Header
@@ -49,6 +50,7 @@ type Player struct {
 	Binary          string
 	DRM             bool
 	SDRVideoOverlay bool
+	HDRRenderSize   string
 	DRMDevice       string
 	DRMConnector    string
 	DRMMode         string
@@ -88,7 +90,7 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 	defer os.RemoveAll(dir)
 	socket := filepath.Join(dir, "ipc")
 	return display.WithRelease(p.Display, func() error {
-		proc, err := startProcess(p.Binary, p.arguments(socket))
+		proc, err := startProcess(p.Binary, p.arguments(socket, request))
 		if err != nil {
 			return err
 		}
@@ -113,7 +115,7 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 
 // Options and DRM output checked against mpv 0.40.0 on 2026-12-10.
 // Raspberry Pi OS Trixie ships 0.40.0-3+deb13u1.
-func (p *Player) arguments(socket string) []string {
+func (p *Player) arguments(socket string, request Request) []string {
 	hwdec := p.HWDec
 	if hwdec == "" {
 		hwdec = "auto-safe"
@@ -133,15 +135,25 @@ func (p *Player) arguments(socket string) []string {
 		"--hwdec=" + hwdec,
 		"--input-ipc-server=" + socket,
 	}
+	format := p.DRMFormat
 	if p.DRM {
 		args = append(args, "--gpu-context=drm", "--hwdec-codecs=all")
-		if p.SDRVideoOverlay {
+		if p.SDRVideoOverlay && !request.HDR {
 			// mpv 0.40 on Pi 4 can scan out DRM PRIME video directly.
 			args = append(args, "--vo=gpu", "--gpu-api=opengl", "--profile=fast",
 				"--gpu-hwdec-interop=drmprime-overlay", "--drm-draw-plane=overlay",
 				"--drm-drmprime-video-plane=primary", "--drm-draw-surface-size=1920x1080")
 		} else {
 			args = append(args, "--vo=gpu-next", "--target-colorspace-hint=yes")
+			if request.HDR && p.HDRRenderSize != "" {
+				args = append(args, "--drm-draw-surface-size="+p.HDRRenderSize,
+					"--gpu-api=opengl", "--profile=fast", "--hdr-compute-peak=no",
+					"--scale=bilinear", "--cscale=bilinear", "--dscale=bilinear",
+					"--deband=no", "--sigmoid-upscaling=no")
+				if format == "" {
+					format = "xrgb2101010"
+				}
+			}
 		}
 	}
 	if p.DRMDevice != "" {
@@ -153,8 +165,8 @@ func (p *Player) arguments(socket string) []string {
 	if p.DRMMode != "" {
 		args = append(args, "--drm-mode="+p.DRMMode)
 	}
-	if p.DRMFormat != "" {
-		args = append(args, "--drm-format="+p.DRMFormat)
+	if format != "" {
+		args = append(args, "--drm-format="+format)
 	}
 	if p.AudioDevice != "" {
 		args = append(args, "--audio-device="+p.AudioDevice)
