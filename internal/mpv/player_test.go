@@ -145,6 +145,41 @@ func TestPlayRejectsHeaderInjection(t *testing.T) {
 	}
 }
 
+func TestTimelineClearSuppliesEmptyData(t *testing.T) {
+	client, server := net.Pipe()
+	session := newSession(client, nil)
+	defer session.close()
+	defer server.Close()
+	got := make(chan map[string]any, 1)
+	go func() {
+		var wire struct {
+			Arguments map[string]any `json:"command"`
+			RequestID int64          `json:"request_id"`
+		}
+		if err := json.NewDecoder(server).Decode(&wire); err != nil {
+			got <- nil
+			return
+		}
+		got <- wire.Arguments
+		_ = json.NewEncoder(server).Encode(message{RequestID: wire.RequestID, Error: "success"})
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	session.timeline.shown = true
+	session.hideTimeline(ctx)
+	select {
+	case command := <-got:
+		if data, present := command["data"]; command["format"] != "none" || !present || data != "" {
+			t.Fatalf("unexpected clear command %v", command)
+		}
+	case <-ctx.Done():
+		t.Fatal("no timeline clear command")
+	}
+	if session.timeline.shown {
+		t.Fatal("the timeline is still marked visible")
+	}
+}
+
 func fakeBinary(t *testing.T, mode string) string {
 	t.Helper()
 	exe, err := os.Executable()
@@ -203,14 +238,44 @@ func TestMPVProcessHelper(t *testing.T) {
 	var watched []string
 	var nextID int64
 	headerReceived := false
+	progressSeen := false
 	for {
-		var req command
-		if err := dec.Decode(&req); err != nil {
+		var wire struct {
+			Arguments json.RawMessage `json:"command"`
+			RequestID int64           `json:"request_id"`
+		}
+		if err := dec.Decode(&wire); err != nil {
 			t.Fatal(err)
 		}
 		nextID++
-		if req.RequestID != nextID || len(req.Arguments) == 0 {
-			t.Fatalf("out of order or empty command: %v", req)
+		if wire.RequestID != nextID || len(wire.Arguments) == 0 {
+			t.Fatalf("out of order or empty command: %s", wire.Arguments)
+		}
+		if wire.Arguments[0] == '{' {
+			var overlay struct {
+				Name   string `json:"name"`
+				Format string `json:"format"`
+				ASS    string `json:"data"`
+				Width  int    `json:"res_x"`
+				Height int    `json:"res_y"`
+			}
+			if err := json.Unmarshal(wire.Arguments, &overlay); err != nil {
+				t.Fatal(err)
+			}
+			if overlay.Name != "osd-overlay" || overlay.Format != "ass-events" || overlay.Width != 1920 ||
+				overlay.Height != 1080 || !strings.Contains(overlay.ASS, `\pos(0,972)`) {
+				t.Fatalf("unexpected timeline command %s", wire.Arguments)
+			}
+			send(message{RequestID: wire.RequestID, Error: "success"})
+			if !progressSeen {
+				progressSeen = true
+				send(message{Event: PropertyChanged, Name: "duration", Data: json.RawMessage("90")})
+			}
+			continue
+		}
+		req := command{RequestID: wire.RequestID}
+		if err := json.Unmarshal(wire.Arguments, &req.Arguments); err != nil || len(req.Arguments) == 0 {
+			t.Fatalf("invalid command: %s", wire.Arguments)
 		}
 		var sendAfterReply []message
 		switch req.Arguments[0] {
@@ -250,13 +315,8 @@ func TestMPVProcessHelper(t *testing.T) {
 			}
 			// A pending event can arrive before the reply.
 			send(message{Event: PropertyChanged, Name: "pause", Data: json.RawMessage("true")})
-		case "show-progress":
-			if len(req.Arguments) != 1 {
-				t.Fatalf("unexpected progress command %v", req.Arguments)
-			}
-			sendAfterReply = append(sendAfterReply, message{Event: PropertyChanged, Name: "duration", Data: json.RawMessage("90")})
-		case "osd-msg-bar":
-			if !reflect.DeepEqual(req.Arguments[1:], []any{"seek", float64(10), "relative"}) {
+		case "no-osd":
+			if !progressSeen || !reflect.DeepEqual(req.Arguments[1:], []any{"seek", float64(10), "relative"}) {
 				t.Fatalf("unexpected seek command %v", req.Arguments)
 			}
 			sendAfterReply = append(sendAfterReply, message{Event: PropertyChanged, Name: "time-pos", Data: json.RawMessage("13.5")})

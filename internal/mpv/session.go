@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
 )
 
 const (
@@ -53,6 +54,7 @@ type session struct {
 	loaded    bool
 	ended     bool
 	endReason string
+	timeline  timelineOverlay
 }
 
 func newSession(conn net.Conn, notify func(Event)) *session {
@@ -107,6 +109,7 @@ func (s *session) dispatch(m message) {
 		}
 	case PropertyChanged:
 		event.Property, event.Data = m.Name, m.Data
+		s.timeline.observe(m.Name, m.Data)
 	default:
 		return
 	}
@@ -116,6 +119,10 @@ func (s *session) dispatch(m message) {
 }
 
 func (s *session) call(ctx context.Context, args ...any) error {
+	return s.callCommand(ctx, args[0].(string), args)
+}
+
+func (s *session) callCommand(ctx context.Context, name string, args any) error {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -126,21 +133,24 @@ func (s *session) call(ctx context.Context, args ...any) error {
 		return errConnectionClosed
 	}
 	s.nextID++
-	if err := s.encoder.Encode(command{args, s.nextID}); err != nil {
+	if err := s.encoder.Encode(struct {
+		Arguments any   `json:"command"`
+		RequestID int64 `json:"request_id"`
+	}{args, s.nextID}); err != nil {
 		return errConnectionClosed
 	}
 
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("waiting for mpv command %s: %w", args[0], ctx.Err())
+			return fmt.Errorf("waiting for mpv command %s: %w", name, ctx.Err())
 		case m, ok := <-s.messages:
 			if !ok {
 				return errConnectionClosed
 			}
 			if m.RequestID == s.nextID {
 				if m.Error != "success" {
-					return fmt.Errorf("%w: %s", errCommandRejected, args[0])
+					return fmt.Errorf("%w: %s", errCommandRejected, name)
 				}
 				return nil
 			}
@@ -169,6 +179,10 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 	load := time.NewTimer(loadTimeout)
 	defer load.Stop()
 	loadAlarm := load.C
+	timeline := time.NewTimer(theme.PlaybackVisibility)
+	timeline.Stop()
+	defer timeline.Stop()
+	var hideAt <-chan time.Time
 	for !s.ended {
 		if s.loaded && loadAlarm != nil {
 			load.Stop()
@@ -177,6 +191,9 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-hideAt:
+			hideAt = nil
+			s.hideTimeline(ctx)
 		case <-loadAlarm:
 			return errors.New("timed out waiting for mpv to load the media")
 		case m, ok := <-s.messages:
@@ -193,12 +210,28 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 			case input.Back, input.Home, input.Stop:
 				return s.stopPlayback(ctx)
 			default:
-				args := control(action.Kind)
-				if s.loaded && len(args) != 0 {
-					if err := s.call(ctx, args...); err != nil && !errors.Is(err, errCommandRejected) {
-						return err
+				args, jump := control(action.Kind)
+				if !s.loaded || (len(args) == 0 && action.Kind != input.Up) {
+					continue
+				}
+				if len(args) != 0 {
+					if err := s.call(ctx, args...); err != nil {
+						if !errors.Is(err, errCommandRejected) {
+							return err
+						}
+						jump = 0
 					}
 				}
+				s.timeline.state.Jump = jump
+				timeline.Reset(theme.PlaybackVisibility)
+				hideAt = timeline.C
+			}
+		}
+		if hideAt != nil && !s.ended {
+			if err := s.drawTimeline(ctx); err != nil {
+				timeline.Stop()
+				hideAt = nil
+				_ = s.call(ctx, "show-progress")
 			}
 		}
 	}
@@ -229,26 +262,21 @@ func (s *session) stopPlayback(ctx context.Context) error {
 	return nil
 }
 
-func control(kind input.Kind) []any {
+func control(kind input.Kind) (args []any, jump int) {
 	switch kind {
 	case input.OK, input.PlayPause:
-		return []any{"cycle", "pause"}
-	case input.Up:
-		return []any{"show-progress"}
+		return []any{"cycle", "pause"}, 0
 	case input.Left:
-		return seekWithTimeline(-seekSeconds)
+		jump = -seekSeconds
 	case input.Right:
-		return seekWithTimeline(seekSeconds)
+		jump = seekSeconds
 	case input.Previous:
-		return seekWithTimeline(-longSeekSeconds)
+		jump = -longSeekSeconds
 	case input.Next:
-		return seekWithTimeline(longSeekSeconds)
+		jump = longSeekSeconds
 	}
-	return nil
-}
-
-// mpv 0.40.0 input.rst documents the explicit OSD prefix for IPC seeks.
-// Checked on 2026-12-10.
-func seekWithTimeline(seconds int) []any {
-	return []any{"osd-msg-bar", "seek", seconds, "relative"}
+	if jump == 0 {
+		return nil, 0
+	}
+	return []any{"no-osd", "seek", jump, "relative"}, jump
 }
