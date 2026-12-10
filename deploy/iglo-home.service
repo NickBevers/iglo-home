@@ -1,0 +1,23 @@
+[Unit]
+Description=Iglo Home TV
+After=network.target
+RequiresMountsFor=/var/lib/iglo-home
+AssertPathExists=/var/lib/iglo-home/config.json
+
+[Service]
+Type=exec
+User=iglo-home
+Group=iglo-home
+SupplementaryGroups=video render input audio
+WorkingDirectory=/var/lib/iglo-home
+Environment=HOME=/var/lib/iglo-home
+Environment=XDG_RUNTIME_DIR=/run/iglo-home
+RuntimeDirectory=iglo-home
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/bin/iglo-home -display drm -config /var/lib/iglo-home/config.json
+Restart=on-failure
+RestartSec=3s
+
+[Install]
+WantedBy=multi-user.target
