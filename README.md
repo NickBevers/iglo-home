@@ -134,5 +134,6 @@ To turn on the phone remote, configure a listener on your home network.
 
 Open the Pi's LAN address on port 8090 from your phone. The access key
 file is optional. When configured, it contains one dedicated key on one
-line and has mode 0600. The phone can navigate the TV, enter search text
-and control iglo-music-player even while the TV shows another screen.
+line and has mode 0600. Use the remote to navigate the TV and enter search
+text. When Music is configured, **Open Iglo Music** opens the player’s own
+phone page for playback and volume controls.

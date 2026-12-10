@@ -14,7 +14,21 @@
 [hidden] { display: none !important; }
 body { margin: 0; }
 main { width: min(100%, 30rem); margin: auto; padding: 1.5rem 1rem 2rem; }
-header { display: grid; gap: .75rem; margin-bottom: 1rem; }
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  margin-bottom: 1rem;
+}
+#open-music {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--accent);
+  text-underline-offset: .2em;
+}
 h1, h2, p { margin: 0; }
 h1 { font-size: 1.65rem; }
 h2 { font-size: 1.1rem; }
@@ -32,19 +46,18 @@ button {
   cursor: pointer;
   touch-action: manipulation;
 }
-button:active, button[aria-current="page"] {
+button:active {
   background: var(--accent);
   color: var(--dark);
   border-color: var(--accent);
 }
-button:focus-visible, input:focus-visible {
+button:focus-visible, input:focus-visible, #open-music:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 button:disabled { opacity: .6; cursor: default; }
 input { width: 100%; min-width: 0; padding: .65rem; }
 input::placeholder, .quiet { color: var(--quiet); }
-nav { display: grid; grid-template-columns: repeat(2, 1fr); gap: .5rem; }
 form { display: grid; gap: .5rem; }
 .actions { display: grid; gap: .5rem; }
 .actions.three { grid-template-columns: repeat(3, 1fr); }

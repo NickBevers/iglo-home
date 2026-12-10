@@ -1,9 +1,7 @@
 import { setupRemote } from "../remote/remote.js";
-import { setupMusic } from "../music/music.js";
 
-const tabs = document.querySelector("#views");
+const musicLink = document.querySelector("#open-music");
 const remote = document.querySelector("#remote");
-const music = document.querySelector("#music");
 const connection = document.querySelector("#connection");
 const reconnect = document.querySelector("#reconnect");
 const unlock = document.querySelector("#unlock");
@@ -11,7 +9,6 @@ const keyField = document.querySelector("#access-key");
 
 let accessKey = "";
 let authenticated = false;
-let selected = "remote";
 
 async function request(path, payload) {
   const headers = {};
@@ -35,7 +32,7 @@ async function request(path, payload) {
     authenticated = false;
     accessKey = "";
     setRemoteAvailable(false);
-    showView();
+    showControls();
     unlock.hidden = false;
     throw new Error(enteredKey ? "That phone access key did not match." : "Enter the phone access key.");
   }
@@ -46,17 +43,9 @@ async function request(path, payload) {
 }
 
 const setRemoteAvailable = setupRemote(remote, request);
-const player = setupMusic(music, request);
-
-function showView() {
-  tabs.hidden = !authenticated;
-  remote.hidden = !authenticated || selected !== "remote";
-  music.hidden = !authenticated || selected !== "music";
-  player.show(!music.hidden);
-  for (const tab of tabs.querySelectorAll("button[data-view]")) {
-    if (tab.dataset.view === selected) tab.setAttribute("aria-current", "page");
-    else tab.removeAttribute("aria-current");
-  }
+function showControls() {
+  remote.hidden = !authenticated;
+  if (musicLink) musicLink.hidden = !authenticated;
 }
 
 async function connect() {
@@ -65,11 +54,10 @@ async function connect() {
     const info = await request("api/info");
     authenticated = true;
     setRemoteAvailable(info.remote);
-    player.configure(info);
     unlock.hidden = true;
     connection.textContent = "";
     keyField.value = "";
-    showView();
+    showControls();
   } catch (error) {
     connection.textContent = error.message;
     reconnect.hidden = !unlock.hidden;
@@ -77,13 +65,6 @@ async function connect() {
 }
 
 reconnect.addEventListener("click", connect);
-
-tabs.addEventListener("click", event => {
-  const button = event.target.closest("button[data-view]");
-  if (!button) return;
-  selected = button.dataset.view;
-  showView();
-});
 
 unlock.addEventListener("submit", async event => {
   event.preventDefault();

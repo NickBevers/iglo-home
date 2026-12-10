@@ -7,17 +7,13 @@
   <title>Iglo Home remote</title>
   <link rel="stylesheet" href="./shell/phone.css">
   <link rel="stylesheet" href="./remote/remote.css">
-  <link rel="stylesheet" href="./music/music.css">
   <script type="module" src="./shell/phone.js"></script>
 </head>
 <body>
   <main>
     <header>
       <h1>Iglo Home</h1>
-      <nav aria-label="Phone views" id="views" hidden>
-        <button type="button" data-view="remote" aria-current="page">Remote</button>
-        <button type="button" data-view="music">Music</button>
-      </nav>
+      {{if .MusicURL}}<a id="open-music" href="{{.MusicURL}}" hidden>Open Iglo Music</a>{{end}}
     </header>
     <p id="connection" role="status">Connecting to the TV…</p>
     <button id="reconnect" type="button" hidden>Retry</button>
@@ -27,7 +23,6 @@
       <button type="submit">Unlock</button>
     </form>
     {{template "remote" .}}
-    {{template "music" .}}
   </main>
 </body>
 </html>
