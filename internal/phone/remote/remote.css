@@ -1,0 +1,24 @@
+.remote-view { display: grid; gap: 1rem; }
+.dpad {
+  display: grid;
+  grid-template-areas: ". up ." "left ok right" ". down .";
+  grid-template-columns: repeat(3, minmax(0, 5rem));
+  grid-auto-rows: 3.75rem;
+  gap: .5rem;
+  justify-content: center;
+}
+.dpad button { font-size: 1.55rem; }
+.dpad [data-action="up"] { grid-area: up; }
+.dpad [data-action="down"] { grid-area: down; }
+.dpad [data-action="left"] { grid-area: left; }
+.dpad [data-action="right"] { grid-area: right; }
+.dpad [data-action="ok"] {
+  grid-area: ok;
+  background: var(--accent);
+  color: var(--dark);
+  border-color: var(--accent);
+  font-size: 1.2rem;
+  font-weight: 650;
+}
+.dpad [data-action="ok"]:active { opacity: .75; }
+.text-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }

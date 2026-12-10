@@ -1,0 +1,30 @@
+{{define "remote"}}
+<section id="remote" class="remote-view" aria-label="TV remote" hidden>
+  <div class="actions three" role="group" aria-label="TV pages">
+    <button type="button" data-action="back">Back</button>
+    <button type="button" data-action="home">Home</button>
+    <button type="button" data-action="menu">Menu</button>
+  </div>
+  <div class="dpad" role="group" aria-label="TV navigation">
+    <button type="button" data-action="up" aria-label="Up">↑</button>
+    <button type="button" data-action="left" aria-label="Left">←</button>
+    <button type="button" data-action="ok">OK</button>
+    <button type="button" data-action="right" aria-label="Right">→</button>
+    <button type="button" data-action="down" aria-label="Down">↓</button>
+  </div>
+  <div class="actions four" role="group" aria-label="TV playback">
+    <button type="button" data-action="previous">Previous</button>
+    <button type="button" data-action="play-pause">Play / pause</button>
+    <button type="button" data-action="stop">Stop</button>
+    <button type="button" data-action="next">Next</button>
+  </div>
+  <form id="remote-text">
+    <label for="tv-text">Text for the TV</label>
+    <div class="text-entry">
+      <input id="tv-text" type="text" inputmode="search" enterkeyhint="send" maxlength="200" required>
+      <button type="submit">Send</button>
+    </div>
+  </form>
+  <p id="remote-feedback" class="feedback" role="status" aria-live="polite"></p>
+</section>
+{{end}}
