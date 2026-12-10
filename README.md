@@ -14,6 +14,16 @@ go run ./cmd/iglo-home -display web
 Open `http://127.0.0.1:8080`. Use `-listen` to choose a different loopback
 address or port.
 
+To test the handoff to a locally installed mpv, start the preview with
+`-play /path/to/clip.mkv`. Press F10 in the browser to open it. Space pauses
+or resumes, Left and Right seek, and Backspace stops and returns to the
+menu. On the TV, start with `-display drm` and use the Menu action.
+
+An optional `-config FILE` reads JSON. The `drm` section accepts `device`
+and `connector`. The `input` section accepts `cec_device`, `evdev_paths`,
+`disable_cec`, and `disable_evdev`. The `mpv` section accepts `binary`,
+`hwdec`, `drm_mode`, and `audio_device`. Omit values to use the defaults.
+
 The home screen has a rail of destinations on the left. Each shows its state
 in this build, and the section beside the rail says what it holds. The top
 left says where you are. The bottom row shows only the keys that do something
