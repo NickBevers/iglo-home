@@ -1,0 +1,404 @@
+//go:build linux && (arm64 || amd64)
+
+// Package drm presents the menu through Linux DRM and KMS.
+package drm
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"path/filepath"
+	"sync"
+	"unsafe"
+
+	"github.com/NickBevers/iglo-home/internal/display"
+	"golang.org/x/sys/unix"
+)
+
+type Display struct {
+	mu     sync.Mutex
+	fd     int
+	pipe   pipeline
+	mode   modeInfo
+	blob   uint32
+	saved  savedState
+	buf    [2]buffer
+	front  int
+	master bool
+	active bool
+	closed bool
+}
+
+var _ display.Display = (*Display)(nil)
+
+type buffer struct {
+	id, handle uint32
+	pixels     *image.RGBA
+}
+
+type savedState struct {
+	mode     uint32
+	restore  []change
+	disabled []change
+}
+
+// Open finds a connected HDMI output and takes DRM master. Leave device and
+// connector empty to discover them. Connector names look like HDMI-A-1.
+func Open(device, connector string) (*Display, error) {
+	devices := []string{device}
+	if device == "" {
+		devices, _ = filepath.Glob("/dev/dri/card[0-9]*")
+		if len(devices) == 0 {
+			return nil, errors.New("no DRM card found in /dev/dri")
+		}
+	}
+	var failures []error
+	for _, path := range devices {
+		screen, err := openCard(path, connector)
+		if err == nil {
+			return screen, nil
+		}
+		failures = append(failures, fmt.Errorf("%s: %w", path, err))
+	}
+	return nil, errors.Join(failures...)
+}
+
+func openCard(device, connector string) (*Display, error) {
+	fd, err := unix.Open(device, unix.O_RDWR|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	d := &Display{fd: fd}
+	opened := false
+	defer func() {
+		if !opened {
+			_ = d.Close()
+		}
+	}()
+	if err := ioctl(fd, ioSetMaster, nil); err != nil {
+		return nil, fmt.Errorf("take DRM master: %w", err)
+	}
+	d.master = true
+	capability := clientCap{capAtomic, 1}
+	if err := ioctl(fd, ioSetClientCap, unsafe.Pointer(&capability)); err != nil {
+		return nil, fmt.Errorf("enable atomic KMS: %w", err)
+	}
+	d.pipe, err = findPipeline(fd, connector)
+	if err != nil {
+		return nil, err
+	}
+	for i := range d.buf {
+		d.buf[i], err = newBuffer(fd, d.pipe.format)
+		if err != nil {
+			return nil, fmt.Errorf("allocate scanout buffer: %w", err)
+		}
+	}
+	d.saved, err = d.snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("save current DRM state: %w", err)
+	}
+	if err := d.activate(); err != nil {
+		return nil, err
+	}
+	opened = true
+	return d, nil
+}
+
+func (d *Display) activate() error {
+	var failures []error
+	for _, mode := range d.pipe.modes {
+		blob, err := modeBlob(d.fd, mode)
+		if err != nil {
+			return fmt.Errorf("create DRM mode blob: %w", err)
+		}
+		changes := d.scanout(mode, blob)
+		err = set(d.fd, atomicTestOnly|atomicAllowModeset, changes...)
+		if err == nil {
+			err = set(d.fd, atomicAllowModeset, changes...)
+		}
+		if err == nil {
+			d.mode = mode
+			d.blob = blob
+			d.active = true
+			return nil
+		}
+		_ = deleteBlob(d.fd, blob)
+		failures = append(failures, fmt.Errorf("%dx%d at %d Hz: %w", mode.width, mode.height, mode.refresh, err))
+	}
+	return errors.Join(errors.New("could not set an HDMI menu mode"), errors.Join(failures...))
+}
+
+func (d *Display) scanout(mode modeInfo, blob uint32) []change {
+	dest := destination(mode)
+	p := d.pipe
+	changes := []change{
+		p.connector.change(value("CRTC_ID", uint64(p.crtc.id))),
+		p.crtc.change(value("MODE_ID", uint64(blob)), value("ACTIVE", 1)),
+		p.plane.change(
+			value("FB_ID", uint64(d.buf[d.front].id)), value("CRTC_ID", uint64(p.crtc.id)),
+			value("SRC_X", 0), value("SRC_Y", 0), value("SRC_W", display.Width<<16), value("SRC_H", display.Height<<16),
+			value("CRTC_X", uint64(dest.Min.X)), value("CRTC_Y", uint64(dest.Min.Y)), value("CRTC_W", uint64(dest.Dx())), value("CRTC_H", uint64(dest.Dy())),
+		),
+	}
+	return append(changes, d.saved.disabled...)
+}
+
+var planeProperties = []string{"FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H"}
+
+func readChange(fd int, id, kind uint32, names ...string) (change, error) {
+	props, err := properties(fd, id, kind)
+	if err != nil {
+		return change{}, err
+	}
+	result := change{object: id, values: make([]property, len(names))}
+	for i, name := range names {
+		prop, ok := props[name]
+		if !ok {
+			return change{}, fmt.Errorf("DRM object %d is missing %s", id, name)
+		}
+		result.values[i] = prop
+	}
+	return result, nil
+}
+
+func (d *Display) snapshot() (savedState, error) {
+	p := d.pipe
+	connection, err := readChange(d.fd, p.connector.id, objectConnector, "CRTC_ID")
+	if err != nil {
+		return savedState{}, err
+	}
+	if crtc := connection.values[0].value; crtc != 0 && crtc != uint64(p.crtc.id) {
+		return savedState{}, errors.New("HDMI connector changed display controller")
+	}
+	crtc, err := readChange(d.fd, p.crtc.id, objectCRTC, "MODE_ID", "ACTIVE")
+	if err != nil {
+		return savedState{}, err
+	}
+	plane, err := readChange(d.fd, p.plane.id, objectPlane, planeProperties...)
+	if err != nil {
+		return savedState{}, err
+	}
+	state := savedState{restore: []change{connection, crtc, plane}}
+	ids, err := planeIDs(d.fd)
+	if err != nil {
+		return savedState{}, err
+	}
+	// Save any cursor or overlay on this output, then hide it during the menu.
+	for _, id := range ids {
+		if id == p.plane.id {
+			continue
+		}
+		info := planeInfo{id: id}
+		if err := ioctl(d.fd, ioGetPlane, unsafe.Pointer(&info)); err != nil {
+			return savedState{}, err
+		}
+		if info.crtc != p.crtc.id || info.fb == 0 {
+			continue
+		}
+		overlay, err := readChange(d.fd, id, objectPlane, planeProperties...)
+		if err != nil {
+			return savedState{}, err
+		}
+		state.restore = append(state.restore, overlay)
+		state.disabled = append(state.disabled, change{object: id, values: []property{
+			{id: overlay.values[0].id}, {id: overlay.values[1].id},
+		}})
+	}
+	// The driver can release its old mode blob when the new mode is applied.
+	// Keep an owned copy until the previous mode has been restored.
+	state.mode, err = cloneMode(d.fd, uint32(crtc.values[0].value))
+	if err != nil {
+		return savedState{}, err
+	}
+	crtc.values[0].value = uint64(state.mode)
+	return state, nil
+}
+
+// Mode reports the last configured menu output mode.
+func (d *Display) Mode() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return fmt.Sprintf("%s %d × %d at %d Hz", d.pipe.name, d.mode.width, d.mode.height, d.mode.refresh)
+}
+
+func (d *Display) Present(frame *image.RGBA, regions ...image.Rectangle) error {
+	if frame == nil || frame.Bounds() != display.Bounds() {
+		return fmt.Errorf("display needs a %dx%d frame", display.Width, display.Height)
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return errors.New("DRM display is closed")
+	}
+	if !d.active {
+		return nil
+	}
+	if len(regions) == 0 {
+		regions = []image.Rectangle{display.Bounds()}
+	}
+	front, back := d.buf[d.front], d.buf[1-d.front]
+	hasDamage := false
+	for _, region := range regions {
+		region = region.Intersect(frame.Bounds())
+		if !region.Empty() {
+			copyPixels(back.pixels, frame, region, d.pipe.format == formatXRGB)
+			hasDamage = true
+		}
+	}
+	if !hasDamage {
+		return nil
+	}
+	if err := set(d.fd, 0, d.pipe.plane.change(value("FB_ID", uint64(back.id)))); err != nil {
+		// The failed update never became visible. Undo its writes to the
+		// spare buffer so the next partial update starts from the same frame.
+		for _, region := range regions {
+			copyPixels(back.pixels, front.pixels, region, false)
+		}
+		return fmt.Errorf("flip DRM framebuffer: %w", err)
+	}
+	d.front = 1 - d.front
+	// The old front buffer is free after the blocking flip. Mirror only the
+	// written regions so it can be used as the next back buffer.
+	for _, region := range regions {
+		copyPixels(front.pixels, back.pixels, region, false)
+	}
+	return nil
+}
+
+func (d *Display) Release() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return errors.New("DRM display is closed")
+	}
+	if !d.master {
+		return nil
+	}
+	if d.active {
+		if err := set(d.fd, atomicAllowModeset, d.saved.restore...); err != nil {
+			return fmt.Errorf("restore previous DRM mode: %w", err)
+		}
+		d.active = false
+	}
+	if err := ioctl(d.fd, ioDropMaster, nil); err != nil {
+		// Keep the menu visible if the player cannot take the device.
+		if d.blob != 0 {
+			reapply := set(d.fd, atomicAllowModeset, d.scanout(d.mode, d.blob)...)
+			d.active = reapply == nil
+			err = errors.Join(err, reapply)
+		}
+		return fmt.Errorf("drop DRM master: %w", err)
+	}
+	d.master = false
+	return nil
+}
+
+func (d *Display) Acquire() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return errors.New("DRM display is closed")
+	}
+	if d.active {
+		return nil
+	}
+	if !d.master {
+		if err := ioctl(d.fd, ioSetMaster, nil); err != nil {
+			return fmt.Errorf("retake DRM master: %w", err)
+		}
+		d.master = true
+	}
+	if err := d.clearModes(); err != nil {
+		drop := ioctl(d.fd, ioDropMaster, nil)
+		d.master = drop != nil
+		return errors.Join(err, drop)
+	}
+	saved, err := d.snapshot()
+	if err == nil {
+		d.saved = saved
+		err = d.activate()
+	}
+	if err != nil {
+		cleanup := deleteBlob(d.fd, saved.mode)
+		d.saved = savedState{}
+		drop := ioctl(d.fd, ioDropMaster, nil)
+		d.master = drop != nil
+		return errors.Join(fmt.Errorf("take back DRM display: %w", err), cleanup, drop)
+	}
+	return nil
+}
+
+func (d *Display) Close() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return nil
+	}
+	d.closed = true
+	var err error
+	if d.active {
+		err = set(d.fd, atomicAllowModeset, d.saved.restore...)
+	}
+	for _, buffer := range d.buf {
+		err = errors.Join(err, buffer.close(d.fd))
+	}
+	return errors.Join(err, d.clearModes(), unix.Close(d.fd))
+}
+
+func (d *Display) clearModes() error {
+	err := errors.Join(deleteBlob(d.fd, d.blob), deleteBlob(d.fd, d.saved.mode))
+	d.blob, d.saved = 0, savedState{}
+	return err
+}
+
+func newBuffer(fd int, format uint32) (buffer, error) {
+	request := createDumb{width: display.Width, height: display.Height, bpp: 32}
+	if err := ioctl(fd, ioCreateDumb, unsafe.Pointer(&request)); err != nil {
+		return buffer{}, err
+	}
+	b := buffer{handle: request.handle}
+	ready := false
+	defer func() {
+		if !ready {
+			_ = b.close(fd)
+		}
+	}()
+	if request.pitch < display.Width*4 || request.size < uint64(request.pitch)*display.Height || request.size > uint64(^uint(0)>>1) {
+		return buffer{}, errors.New("invalid DRM framebuffer size or pitch")
+	}
+	info := framebufferInfo{
+		width: display.Width, height: display.Height, format: format,
+		handles: [4]uint32{request.handle}, pitches: [4]uint32{request.pitch},
+	}
+	if err := ioctl(fd, ioAddFB, unsafe.Pointer(&info)); err != nil {
+		return buffer{}, err
+	}
+	b.id = info.id
+	mapping := mapDumb{handle: request.handle}
+	if err := ioctl(fd, ioMapDumb, unsafe.Pointer(&mapping)); err != nil {
+		return buffer{}, err
+	}
+	pixels, err := unix.Mmap(fd, int64(mapping.offset), int(request.size), unix.PROT_READ|unix.PROT_WRITE, unix.MAP_SHARED)
+	if err != nil {
+		return buffer{}, err
+	}
+	b.pixels = &image.RGBA{Pix: pixels, Stride: int(request.pitch), Rect: display.Bounds()}
+	clear(pixels)
+	ready = true
+	return b, nil
+}
+
+func (b buffer) close(fd int) error {
+	var err error
+	if b.pixels != nil {
+		err = unix.Munmap(b.pixels.Pix)
+	}
+	if b.id != 0 {
+		err = errors.Join(err, ioctl(fd, ioRemoveFB, unsafe.Pointer(&b.id)))
+	}
+	if b.handle != 0 {
+		err = errors.Join(err, ioctl(fd, ioDestroyDumb, unsafe.Pointer(&b.handle)))
+	}
+	return err
+}
