@@ -80,9 +80,9 @@ func TestHomeDamage(t *testing.T) {
 	screen.Draw(frame, Films, fixtureTime)
 	previous := bytes.Clone(frame.Pix)
 
-	focus := append(screen.DrawFocus(frame, Films, Games), screen.DrawOrbit(frame, Games))
-	if len(focus) != 3 || focus[0].Overlaps(focus[1]) || focus[0].Overlaps(focus[2]) || focus[1].Overlaps(focus[2]) {
-		t.Fatalf("focus must damage the scene and two disjoint tiles, got %v", focus)
+	focus := screen.DrawFocus(frame, Films, Games)
+	if len(focus) != 2 || focus[0].Overlaps(focus[1]) {
+		t.Fatalf("focus must damage two disjoint rows, got %v", focus)
 	}
 	nextTime := fixtureTime.Add(time.Minute)
 	clock := screen.DrawTime(frame, nextTime)
@@ -90,7 +90,7 @@ func TestHomeDamage(t *testing.T) {
 		for x := range theme.Width {
 			point := image.Pt(x, y)
 			offset := frame.PixOffset(x, y)
-			if !point.In(focus[0]) && !point.In(focus[1]) && !point.In(focus[2]) && !point.In(clock) &&
+			if !point.In(focus[0]) && !point.In(focus[1]) && !point.In(clock) &&
 				!bytes.Equal(frame.Pix[offset:offset+4], previous[offset:offset+4]) {
 				t.Fatalf("pixel at %v changed outside the reported damage", point)
 			}
@@ -121,6 +121,5 @@ func BenchmarkHomeFocus(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		screen.DrawFocus(frame, i%TileCount, (i+1)%TileCount)
-		screen.DrawOrbit(frame, float64((i+1)%TileCount))
 	}
 }

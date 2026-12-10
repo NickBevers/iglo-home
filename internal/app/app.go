@@ -8,7 +8,6 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/input"
-	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 )
 
@@ -30,19 +29,13 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		if focus == home.Settings {
 			lines = []string{"Version  " + version, "Display  " + mode}
 		}
-		return screen.Present(frame, menu.DrawPanel(frame, focus, title, lines, now))
+		return screen.Present(frame, menu.DrawPanel(frame, title, lines, now))
 	}
 	if err := redraw(); err != nil {
 		return err
 	}
 	clock := time.NewTimer(untilNextMinute())
 	defer clock.Stop()
-	orbit := time.NewTimer(theme.OrbitFrameTime)
-	orbit.Stop()
-	defer orbit.Stop()
-	var orbitFrame <-chan time.Time
-	var orbitStart time.Time
-	var position, from float64
 
 	for {
 		select {
@@ -53,18 +46,6 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				return err
 			}
 			clock.Reset(untilNextMinute())
-		case <-orbitFrame:
-			progress := min(1, float64(time.Since(orbitStart))/float64(theme.OrbitDuration))
-			eased := progress * progress * (3 - 2*progress)
-			position = from + (float64(focus)-from)*eased
-			if err := screen.Present(frame, menu.DrawOrbit(frame, position)); err != nil {
-				return err
-			}
-			if progress < 1 {
-				orbit.Reset(theme.OrbitFrameTime)
-			} else {
-				orbitFrame = nil
-			}
 		case action, ok := <-actions:
 			if !ok {
 				return nil
@@ -72,11 +53,11 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			previous := focus
 			wasPanel := panel
 			switch action.Kind {
-			case input.Left:
+			case input.Up, input.Left:
 				if !panel {
 					focus = max(0, focus-1)
 				}
-			case input.Right:
+			case input.Down, input.Right:
 				if !panel {
 					focus = min(home.TileCount-1, focus+1)
 				}
@@ -86,9 +67,6 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				panel = false
 			}
 			if panel != wasPanel {
-				orbit.Stop()
-				orbitFrame = nil
-				position = float64(focus)
 				if err := redraw(); err != nil {
 					return err
 				}
@@ -97,9 +75,6 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				if err := screen.Present(frame, regions...); err != nil {
 					return err
 				}
-				from, orbitStart = position, time.Now()
-				orbit.Reset(theme.OrbitFrameTime)
-				orbitFrame = orbit.C
 			}
 		}
 	}
