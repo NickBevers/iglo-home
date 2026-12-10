@@ -1,0 +1,44 @@
+package paint
+
+import (
+	"image"
+	"image/color"
+	"image/draw"
+)
+
+func Fill(dst *image.RGBA, rect image.Rectangle, ink color.RGBA) {
+	draw.Draw(dst, rect, image.NewUniform(ink), image.Point{}, draw.Src)
+}
+
+func Rounded(dst *image.RGBA, rect image.Rectangle, radius int, ink color.RGBA) {
+	rounded(dst, rect, radius, image.NewUniform(ink))
+}
+
+func rounded(dst *image.RGBA, rect image.Rectangle, radius int, ink *image.Uniform) {
+	radius = min(radius, rect.Dx()/2, rect.Dy()/2)
+	middle := image.Rect(rect.Min.X, rect.Min.Y+radius, rect.Max.X, rect.Max.Y-radius)
+	draw.Draw(dst, middle, ink, image.Point{}, draw.Src)
+	for row, inset := 0, radius; row < radius; row++ {
+		y := radius - row - 1
+		for inset > 0 && (radius-inset+1)*(radius-inset+1)+y*y <= radius*radius {
+			inset--
+		}
+		top, bottom := rect.Min.Y+row, rect.Max.Y-row-1
+		draw.Draw(dst, image.Rect(rect.Min.X+inset, top, rect.Max.X-inset, top+1), ink, image.Point{}, draw.Src)
+		draw.Draw(dst, image.Rect(rect.Min.X+inset, bottom, rect.Max.X-inset, bottom+1), ink, image.Point{}, draw.Src)
+	}
+}
+
+func Stroke(dst *image.RGBA, a, b image.Point, thickness int, ink color.RGBA) {
+	dx, dy := b.X-a.X, b.Y-a.Y
+	steps := max(abs(dx), abs(dy), 1)
+	brush := image.NewUniform(ink)
+	for i := 0; i <= steps; i++ {
+		point := image.Pt(a.X+dx*i/steps, a.Y+dy*i/steps)
+		rounded(dst, image.Rectangle{Min: point, Max: point}.Inset(-thickness/2), thickness/2, brush)
+	}
+}
+
+func abs(n int) int {
+	return max(n, -n)
+}
