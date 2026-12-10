@@ -94,3 +94,12 @@ player requires a token, set `music.token_file` to the path to a file
 readable only by the Iglo Home account, with mode 0600. The file contains
 one token on one line. The Music screen controls that service, so changing
 screens or closing the TV shell leaves playback running.
+
+## Games
+
+Install Moonlight Qt and set `games.host` to the Wolf address shown under
+Gaming in Iglo-OS. To use a Moonlight executable outside your PATH, set
+`games.moonlight` to its path. Open Games on the TV. If Moonlight needs
+pairing, select **Pair Moonlight** and enter its PIN in Iglo-OS Gaming.
+Choose a game to start a 1080p60 HEVC stream. Use Moonlight’s quit
+shortcut or press Home on the remote to return to Iglo Home.

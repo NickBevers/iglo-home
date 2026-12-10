@@ -23,6 +23,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/display/drm"
 	"github.com/NickBevers/iglo-home/internal/display/web"
+	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/jellyfin"
 	"github.com/NickBevers/iglo-home/internal/mpv"
@@ -179,6 +180,16 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 			return options, err
 		}
 		options.Music = client
+	}
+	if cfg.Games.Host != "" {
+		client, err := games.New(games.Options{
+			Host: cfg.Games.Host, Executable: cfg.Games.Moonlight, DRM: tv,
+			Handoff: func(run func() error) error { return display.WithRelease(screen, run) },
+		})
+		if err != nil {
+			return options, err
+		}
+		options.Games = client
 	}
 	if source == "" {
 		return options, nil

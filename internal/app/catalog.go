@@ -323,6 +323,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						if errors.Is(err, display.ErrRestore) {
 							return false, err
 						}
+						if errors.Is(err, errReturnHome) {
+							return true, nil
+						}
 						if err != nil && ctx.Err() == nil {
 							route.page.notice = err.Error()
 						} else if ctx.Err() == nil {
