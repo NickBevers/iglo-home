@@ -17,8 +17,12 @@ address or port.
 
 To test the handoff to a locally installed mpv, start the preview with
 `-play /path/to/clip.mkv`. Press F10 in the browser to open it. Space pauses
-or resumes, Left and Right seek, and Backspace stops and returns to the
-menu. On the TV, start with `-display drm` and use the Menu action.
+or resumes, and Backspace stops and returns to the menu. On the TV, start
+with `-display drm` and use the Menu action.
+
+During film playback, Left and Right skip ten seconds and show the timeline,
+elapsed time and total duration. Press Up to see your position without
+seeking. Previous and Next skip one minute on remotes that have those keys.
 
 An optional `-config FILE` reads JSON. The `drm` section accepts `device`
 and `connector`. The `input` section accepts `cec_device`, `evdev_paths`,

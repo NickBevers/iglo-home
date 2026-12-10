@@ -58,7 +58,7 @@ func TestHDRKeepsTheHDRRendererWhenSDROverlayIsEnabled(t *testing.T) {
 func TestPlayObservesAndHandlesInput(t *testing.T) {
 	screen := &testDisplay{}
 	player := Player{Display: screen, Binary: fakeBinary(t, "control")}
-	actions := make(chan input.Action, 3)
+	actions := make(chan input.Action, 4)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	t.Cleanup(cancel)
 	var events []Event
@@ -71,7 +71,7 @@ func TestPlayObservesAndHandlesInput(t *testing.T) {
 	if err := player.Play(ctx, request, actions, func(event Event) {
 		events = append(events, event)
 		if event.Kind == FileLoaded {
-			for _, kind := range []input.Kind{input.PlayPause, input.Right, input.Home} {
+			for _, kind := range []input.Kind{input.PlayPause, input.Up, input.Right, input.Home} {
 				actions <- input.Action{Kind: kind}
 			}
 		}
@@ -85,6 +85,7 @@ func TestPlayObservesAndHandlesInput(t *testing.T) {
 		{Kind: FileLoaded},
 		{Kind: PropertyChanged, Property: "track-list", Data: json.RawMessage(`[{"id":1,"type":"audio"}]`)},
 		{Kind: PropertyChanged, Property: "pause", Data: json.RawMessage("true")},
+		{Kind: PropertyChanged, Property: "duration", Data: json.RawMessage("90")},
 		{Kind: PropertyChanged, Property: "time-pos", Data: json.RawMessage("13.5")},
 		{Kind: EndFile, Reason: "stop"},
 	}
@@ -249,8 +250,13 @@ func TestMPVProcessHelper(t *testing.T) {
 			}
 			// A pending event can arrive before the reply.
 			send(message{Event: PropertyChanged, Name: "pause", Data: json.RawMessage("true")})
-		case "seek":
-			if !reflect.DeepEqual(req.Arguments[1:], []any{float64(10), "relative"}) {
+		case "show-progress":
+			if len(req.Arguments) != 1 {
+				t.Fatalf("unexpected progress command %v", req.Arguments)
+			}
+			sendAfterReply = append(sendAfterReply, message{Event: PropertyChanged, Name: "duration", Data: json.RawMessage("90")})
+		case "osd-msg-bar":
+			if !reflect.DeepEqual(req.Arguments[1:], []any{"seek", float64(10), "relative"}) {
 				t.Fatalf("unexpected seek command %v", req.Arguments)
 			}
 			sendAfterReply = append(sendAfterReply, message{Event: PropertyChanged, Name: "time-pos", Data: json.RawMessage("13.5")})
