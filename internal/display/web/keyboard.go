@@ -19,6 +19,7 @@ var keys = map[string]input.Kind{
 	"Escape":             input.Back,
 	"Home":               input.Home,
 	"ContextMenu":        input.Menu,
+	"F10":                input.Menu,
 	" ":                  input.PlayPause,
 	"MediaPlayPause":     input.PlayPause,
 	"MediaStop":          input.Stop,
