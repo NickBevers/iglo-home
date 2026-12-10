@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"image"
@@ -59,14 +58,13 @@ type catalogContext struct {
 	control func(context.Context, input.Kind) error
 }
 
-const coverLimit = 2 << 20
-
 func (c catalogContext) run(ctx context.Context, section string, root catalogLoader) (bool, error) {
 	renderer, err := browser.New()
 	if err != nil {
 		return false, err
 	}
-	cache := artwork.New(12 << 20)
+	art := catalogArt{cache: artwork.New(12 << 20)}
+	defer art.reset()
 	clock := time.NewTimer(untilNextMinute(time.Now()))
 	refresh := time.NewTimer(time.Hour)
 	refresh.Stop()
@@ -84,10 +82,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	defer clock.Stop()
 	routes := []catalogRoute{{loader: root}}
 	var pending <-chan catalogResult
-	var cancelLoad, cancelArt context.CancelFunc = func() {}, func() {}
-	defer func() { cancelLoad(); cancelArt() }()
-	var cover <-chan []byte
-	var poster image.Image
+	var cancelLoad context.CancelFunc = func() {}
+	defer func() { cancelLoad() }()
 
 	current := func() *catalogRoute { return &routes[len(routes)-1] }
 	view := func() browser.Page {
@@ -97,17 +93,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		if pending != nil && !refreshing {
 			notice = "Loading"
 		}
-		return browser.Page{Section: section, Title: page.title, Notice: notice, Rows: route.rows, Query: route.query, Typing: page.search != nil}
+		return browser.Page{Section: section, Title: page.title, Notice: notice, Rows: route.rows, Thumbnails: art.thumbs, Query: route.query, Typing: page.search != nil}
 	}
 	paint := func() error {
-		return c.display.Present(c.frame, renderer.Draw(c.frame, view(), current().focus, poster, time.Now()))
+		return c.display.Present(c.frame, renderer.Draw(c.frame, view(), current().focus, art.poster, time.Now()))
 	}
 	load := func() {
 		schedule(0)
 		refreshing = false
 		cancelLoad()
-		cancelArt()
-		poster, cover = nil, nil
+		art.reset()
 		loader := current().loader
 		loading, cancel := context.WithCancel(ctx)
 		cancelLoad = cancel
@@ -122,42 +117,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		routes = append(routes, catalogRoute{loader: loader, page: catalogPage{title: title}})
 		load()
 	}
-	pickArt := func() {
-		cancelArt()
-		cover, poster = nil, nil
-		route := current()
-		if route.focus >= len(route.page.entries) {
-			return
-		}
-		entry := route.page.entries[route.focus]
-		if entry.art == nil {
-			return
-		}
-		if cached, err := cache.Get(entry.artID, mediaArtSize(entry), func() (io.ReadCloser, error) {
-			return nil, errCoverMiss
-		}); err == nil {
-			poster = cached
-			return
-		}
-		loading, cancel := context.WithCancel(ctx)
-		cancelArt = cancel
-		result := make(chan []byte, 1)
-		cover = result
-		go func() {
-			file, err := entry.art(loading)
-			if err != nil {
-				result <- nil
-				return
-			}
-			defer file.Close()
-			data, err := io.ReadAll(io.LimitReader(file, coverLimit+1))
-			if err != nil || len(data) > coverLimit {
-				result <- nil
-				return
-			}
-			result <- data
-		}()
-	}
+
 	routes[0].page.title = section
 	load()
 	if err := paint(); err != nil {
@@ -206,15 +166,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			route.rows = make([]browser.Row, len(route.page.entries))
 			for i, entry := range route.page.entries {
 				route.rows[i] = entry.row
+				route.rows[i].ArtKey = entry.artID
 			}
 			schedule(route.page.refresh)
-			if !wasRefreshing || oldArt != selectedArt(route) {
-				pickArt()
-			}
+			art.sync(ctx, route)
 			if wasRefreshing && beforeFocus == route.focus {
-				changes := renderer.DrawChanges(c.frame, before, view(), route.focus, poster)
+				changes := renderer.DrawChanges(c.frame, before, view(), route.focus, art.poster)
 				if oldArt != selectedArt(route) {
-					changes = append(changes, renderer.DrawDetails(c.frame, view(), route.focus, poster))
+					changes = append(changes, renderer.DrawDetails(c.frame, view(), route.focus, art.poster))
 				}
 				if len(changes) > 0 {
 					if err := c.display.Present(c.frame, changes...); err != nil {
@@ -226,17 +185,21 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if err := paint(); err != nil {
 				return false, err
 			}
-		case data := <-cover:
-			cover = nil
-			if len(data) == 0 {
+		case result, ok := <-art.ready:
+			if !ok {
+				art.ready = nil
 				continue
 			}
 			route := current()
-			entry := route.page.entries[route.focus]
-			poster, _ = cache.Get(entry.artID, mediaArtSize(entry), func() (io.ReadCloser, error) {
-				return io.NopCloser(bytes.NewReader(data)), nil
-			})
-			if err := c.display.Present(c.frame, renderer.DrawDetails(c.frame, view(), route.focus, poster)); err != nil {
+			if !art.receive(result, route) {
+				continue
+			}
+			key := result.entry.artID
+			damage := renderer.DrawThumbnail(c.frame, view(), route.focus, key)
+			if key == selectedArt(route) {
+				damage = append(damage, renderer.DrawDetails(c.frame, view(), route.focus, art.poster))
+			}
+			if err := c.display.Present(c.frame, damage...); err != nil {
 				return false, err
 			}
 		case action, ok := <-c.actions:
@@ -290,7 +253,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				refreshing = false
 				routes = routes[:len(routes)-1]
 				schedule(current().page.refresh)
-				pickArt()
+				art.sync(ctx, current())
 				if err := paint(); err != nil {
 					return false, err
 				}
@@ -308,10 +271,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				previous := route.focus
 				route.focus = next
-				pickArt()
+				art.sync(ctx, current())
 				damage := renderer.DrawFocus(c.frame, view(), previous, next)
-				if poster != nil {
-					renderer.DrawDetails(c.frame, view(), next, poster)
+				if art.poster != nil {
+					renderer.DrawDetails(c.frame, view(), next, art.poster)
 				}
 				if err := c.display.Present(c.frame, damage...); err != nil {
 					return false, err
@@ -349,8 +312,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		}
 	}
 }
-
-var errCoverMiss = errors.New("cover not cached")
 
 func addQuery(query, text string) string {
 	for _, r := range text {

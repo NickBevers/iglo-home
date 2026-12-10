@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"net/http"
 	"os"
@@ -202,8 +203,12 @@ func (f *films) items(client *jellyfin.Client, title, series string, items []jel
 func filmArt(client *jellyfin.Client, item jellyfin.Item, entry catalogEntry) catalogEntry {
 	if tag := item.ImageTags["Primary"]; tag != "" {
 		entry.artID = item.ID + ":" + tag
+		if item.Type == "Episode" {
+			entry.artSize = image.Pt(theme.BrowserPosterWidth, theme.BrowserEpisodeHeight)
+		}
+		size := mediaArtSize(entry)
 		entry.art = func(ctx context.Context) (io.ReadCloser, error) {
-			return client.Poster(ctx, item.ID, theme.BrowserPosterWidth, theme.BrowserPosterHeight)
+			return client.Poster(ctx, item.ID, size.X, size.Y)
 		}
 	}
 	return entry

@@ -46,7 +46,7 @@ func drawKey(dst *image.RGBA, fonts *text.Fonts, index int, focused bool) image.
 	}
 	ink := list.Row(dst, bounds, style)
 	key := keys[index]
-	start := image.Pt(x+(bounds.Dx()-fonts.Width(theme.MinText, key))/2, y+theme.BrowserSingleY)
+	start := image.Pt(x+(bounds.Dx()-fonts.Width(theme.MinText, key))/2, y+theme.SearchKeyBaseline)
 	fonts.Draw(dst, start, theme.MinText, ink, key)
 	return bounds
 }
