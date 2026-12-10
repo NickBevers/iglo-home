@@ -50,9 +50,10 @@ func TestMenuModesAndViewport(t *testing.T) {
 		{width: 3840, height: 2160, refresh: 60, flags: modeInterlace},
 		{width: 3840, height: 2160, refresh: 60},
 		{width: 7680, height: 4320, refresh: 60},
+		{width: 4096, height: 2160, refresh: 30},
 	}
 	got := menuModes(modes)
-	if len(got) != 3 || got[0] != modes[3] || got[1] != modes[0] || got[2] != modes[1] {
+	if len(got) != 4 || got[0] != modes[3] || got[1] != modes[0] || got[2] != modes[5] || got[3] != modes[1] {
 		t.Fatalf("unexpected menu mode order: %v", got)
 	}
 	for _, test := range []struct {
