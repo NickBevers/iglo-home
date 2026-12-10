@@ -11,12 +11,18 @@ import (
 )
 
 type Config struct {
+	Games    Games    `json:"games"`
 	Music    Music    `json:"music"`
 	StateDir string   `json:"state_dir"`
 	Jellyfin Jellyfin `json:"jellyfin"`
 	DRM      DRM      `json:"drm"`
 	Input    Input    `json:"input"`
 	MPV      MPV      `json:"mpv"`
+}
+
+type Games struct {
+	Host      string `json:"host"`
+	Moonlight string `json:"moonlight"`
 }
 
 type Music struct {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/display"
+	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/music"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
@@ -22,6 +23,7 @@ type Options struct {
 	Play    func(context.Context, <-chan input.Action) error
 	Films   FilmsOptions
 	Music   *music.Client
+	Games   *games.Client
 }
 
 func Run(ctx context.Context, screen display.Display, actions <-chan input.Action, options Options) error {
@@ -42,6 +44,10 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		media[home.Music] = (musicScreen{options.Music}).root
 		enableSection(sections, home.Music, "iglo-music-player", "Browse your library, manage the queue and see what is playing.")
 		control = func(ctx context.Context, action input.Kind) error { return ControlMusic(ctx, options.Music, action) }
+	}
+	if options.Games != nil {
+		media[home.Games] = (gamesScreen{options.Games}).root
+		enableSection(sections, home.Games, "Wolf", "Pair Moonlight and launch games offered by Wolf.")
 	}
 	return run(ctx, screen, actions, sections, time.Now, options.Play, media, control)
 }
