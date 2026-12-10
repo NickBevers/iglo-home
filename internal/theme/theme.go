@@ -208,6 +208,7 @@ const (
 	PlaybackPanelHeight  = Height / 10
 	PlaybackGradientStep = 2
 	PlaybackTimeY        = Height - 73
+	PlaybackTimeSize     = 34
 	PlaybackTrackY       = Height - 55
 	PlaybackTrackHeight  = 8
 	PlaybackThumbWidth   = 4

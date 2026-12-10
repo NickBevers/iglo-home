@@ -53,9 +53,11 @@ func (s *session) drawTimeline(ctx context.Context) error {
 
 func (s *session) hideTimeline(ctx context.Context) {
 	if s.timeline.shown {
-		s.timeline.shown = false
-		_ = s.callCommand(ctx, "osd-overlay", map[string]any{
-			"name": "osd-overlay", "id": timelineID, "format": "none",
+		err := s.callCommand(ctx, "osd-overlay", map[string]any{
+			"name": "osd-overlay", "id": timelineID, "format": "none", "data": "",
 		})
+		if err == nil {
+			s.timeline.shown = false
+		}
 	}
 }

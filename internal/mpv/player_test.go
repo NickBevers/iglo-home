@@ -145,6 +145,41 @@ func TestPlayRejectsHeaderInjection(t *testing.T) {
 	}
 }
 
+func TestTimelineClearSuppliesEmptyData(t *testing.T) {
+	client, server := net.Pipe()
+	session := newSession(client, nil)
+	defer session.close()
+	defer server.Close()
+	got := make(chan map[string]any, 1)
+	go func() {
+		var wire struct {
+			Arguments map[string]any `json:"command"`
+			RequestID int64          `json:"request_id"`
+		}
+		if err := json.NewDecoder(server).Decode(&wire); err != nil {
+			got <- nil
+			return
+		}
+		got <- wire.Arguments
+		_ = json.NewEncoder(server).Encode(message{RequestID: wire.RequestID, Error: "success"})
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	session.timeline.shown = true
+	session.hideTimeline(ctx)
+	select {
+	case command := <-got:
+		if data, present := command["data"]; command["format"] != "none" || !present || data != "" {
+			t.Fatalf("unexpected clear command %v", command)
+		}
+	case <-ctx.Done():
+		t.Fatal("no timeline clear command")
+	}
+	if session.timeline.shown {
+		t.Fatal("the timeline is still marked visible")
+	}
+}
+
 func fakeBinary(t *testing.T, mode string) string {
 	t.Helper()
 	exe, err := os.Executable()

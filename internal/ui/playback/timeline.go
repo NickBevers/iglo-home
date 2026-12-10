@@ -66,7 +66,7 @@ func rect(out *strings.Builder, x0, y0, x1, y1 int, ink color.RGBA, transparency
 func label(out *strings.Builder, align, x int, value string) {
 	ink, edge := theme.Text, theme.PlaybackTextOutlineColor
 	fmt.Fprintf(out, "{\\an%d\\pos(%d,%d)\\fs%d\\shad0\\bord%d\\1c&H%02X%02X%02X&\\3c&H%02X%02X%02X&}%s\n",
-		align, x, theme.PlaybackTimeY, theme.MinText, theme.PlaybackTextOutline, ink.B, ink.G, ink.R, edge.B, edge.G, edge.R, value)
+		align, x, theme.PlaybackTimeY, theme.PlaybackTimeSize, theme.PlaybackTextOutline, ink.B, ink.G, ink.R, edge.B, edge.G, edge.R, value)
 }
 
 func clock(seconds int) string {
