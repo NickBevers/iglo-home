@@ -7,14 +7,21 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 type Config struct {
+	Music    Music    `json:"music"`
 	StateDir string   `json:"state_dir"`
 	Jellyfin Jellyfin `json:"jellyfin"`
 	DRM      DRM      `json:"drm"`
 	Input    Input    `json:"input"`
 	MPV      MPV      `json:"mpv"`
+}
+
+type Music struct {
+	URL       string `json:"url"`
+	TokenFile string `json:"token_file"`
 }
 
 type DRM struct {
@@ -70,4 +77,29 @@ func Load(path string) (Config, error) {
 		return Config{}, errors.New("config needs a single JSON object")
 	}
 	return cfg, nil
+}
+
+// ReadSecret reads a private, single line credential.
+func ReadSecret(path string) (string, error) {
+	if path == "" {
+		return "", nil
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", errors.New("could not open credential file")
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || info.Size() > 4096 {
+		return "", errors.New("credential file must be a regular file with mode 0600 and at most 4096 bytes")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, 4097))
+	if err != nil || len(data) > 4096 {
+		return "", errors.New("could not read credential file")
+	}
+	value := strings.TrimSpace(string(data))
+	if value == "" || strings.ContainsAny(value, "\r\n\x00") {
+		return "", errors.New("credential file must contain one nonempty line")
+	}
+	return value, nil
 }

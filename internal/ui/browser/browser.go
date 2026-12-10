@@ -113,6 +113,29 @@ func (s *Screen) DrawDetails(dst *image.RGBA, page Page, focus int, poster image
 	return area
 }
 
+func (s *Screen) DrawChanges(dst *image.RGBA, before, after Page, focus int, poster image.Image) []image.Rectangle {
+	if before.Title != after.Title || len(before.Rows) != len(after.Rows) || before.Typing != after.Typing {
+		return []image.Rectangle{s.Draw(dst, after, focus, poster, time.Now())}
+	}
+	var changes []image.Rectangle
+	if before.Notice != after.Notice {
+		area := noticeBounds()
+		paint.Fill(dst, area, theme.Background)
+		s.fonts.Draw(dst.SubImage(area).(*image.RGBA), image.Pt(theme.Left, theme.BrowserNoticeY), theme.StatusSize, theme.Secondary, after.Notice)
+		changes = append(changes, area)
+	}
+	first := firstVisible(len(after.Rows), focus)
+	for i := first; i < min(first+theme.BrowserRows, len(after.Rows)); i++ {
+		if before.Rows[i] != after.Rows[i] {
+			changes = append(changes, s.drawRow(dst, after.Rows[i], i-first, i == focus))
+			if i == focus {
+				changes = append(changes, s.DrawDetails(dst, after, focus, poster))
+			}
+		}
+	}
+	return changes
+}
+
 func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 	return topbar.DrawTime(dst, s.fonts, now)
 }

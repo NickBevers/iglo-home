@@ -11,6 +11,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/music"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 )
 
@@ -20,6 +21,7 @@ type Options struct {
 	TV      bool
 	Play    func(context.Context, <-chan input.Action) error
 	Films   FilmsOptions
+	Music   *music.Client
 }
 
 func Run(ctx context.Context, screen display.Display, actions <-chan input.Action, options Options) error {
@@ -33,17 +35,18 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	var media [home.SectionCount]catalogLoader
 	if options.Films.Client != nil {
 		media[home.Films] = newFilms(options.Films).root
-		sections[home.Films].Launch = true
-		sections[home.Films].Ready = true
-		sections[home.Films].Status = "Jellyfin"
-		sections[home.Films].Summary = "Continue watching, browse your libraries or find a film or series."
-		sections[home.Films].Planned = nil
-		sections[home.Settings].Groups[3].Facts[0].Value = "Configured"
+		enableSection(sections, home.Films, "Jellyfin", "Continue watching, browse your libraries or find a film or series.")
 	}
-	return run(ctx, screen, actions, sections, time.Now, options.Play, media)
+	var control func(context.Context, input.Kind) error
+	if options.Music != nil {
+		media[home.Music] = (musicScreen{options.Music}).root
+		enableSection(sections, home.Music, "iglo-music-player", "Browse your library, manage the queue and see what is playing.")
+		control = func(ctx context.Context, action input.Kind) error { return ControlMusic(ctx, options.Music, action) }
+	}
+	return run(ctx, screen, actions, sections, time.Now, options.Play, media, control)
 }
 
-func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader) error {
+func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error) error {
 	shell, err := home.New(sections)
 	if err != nil {
 		return err
@@ -70,6 +73,17 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if !ok {
 				return nil
 			}
+			if control != nil && mediaKey(action.Kind) {
+				if err := control(ctx, action.Kind); err != nil {
+					shell.Draw(frame, view, now())
+					shell.DrawNotice(frame, err.Error())
+					notice = true
+					if err := screen.Present(frame); err != nil {
+						return err
+					}
+				}
+				continue
+			}
 			if action.Kind == input.Menu && play != nil {
 				err := play(ctx, actions)
 				if errors.Is(err, display.ErrRestore) {
@@ -90,7 +104,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				continue
 			}
 			if open := media[view.Section]; open != nil && (action.Kind == input.OK || action.Kind == input.Right) {
-				toHome, err := (catalogContext{screen, frame, actions}).run(ctx, sections[view.Section].Label, open)
+				toHome, err := (catalogContext{screen, frame, actions, control}).run(ctx, sections[view.Section].Label, open)
 				if err != nil {
 					return err
 				}
@@ -159,4 +173,11 @@ func clamp(index, count int) int {
 
 func untilNextMinute(now time.Time) time.Duration {
 	return now.Truncate(time.Minute).Add(time.Minute).Sub(now)
+}
+
+func enableSection(sections []home.Section, index int, status, summary string) {
+	section := &sections[index]
+	section.Launch, section.Ready = true, true
+	section.Status, section.Summary, section.Planned = status, summary, nil
+	sections[home.Settings].Groups[3].Facts[index].Value = "Configured"
 }

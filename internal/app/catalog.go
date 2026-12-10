@@ -23,6 +23,7 @@ type catalogLoader func(context.Context) (catalogPage, error)
 type catalogAction func(context.Context, <-chan input.Action) error
 
 type catalogPage struct {
+	refresh       time.Duration
 	title, notice string
 	entries       []catalogEntry
 	search        func(string) catalogLoader
@@ -53,6 +54,7 @@ type catalogContext struct {
 	display display.Display
 	frame   *image.RGBA
 	actions <-chan input.Action
+	control func(context.Context, input.Kind) error
 }
 
 const coverLimit = 2 << 20
@@ -64,6 +66,19 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	cache := artwork.New(12 << 20)
 	clock := time.NewTimer(untilNextMinute(time.Now()))
+	refresh := time.NewTimer(time.Hour)
+	refresh.Stop()
+	defer refresh.Stop()
+	var refreshAt <-chan time.Time
+	schedule := func(after time.Duration) {
+		refresh.Stop()
+		refreshAt = nil
+		if after > 0 {
+			refresh.Reset(after)
+			refreshAt = refresh.C
+		}
+	}
+	var refreshing bool
 	defer clock.Stop()
 	routes := []catalogRoute{{loader: root}}
 	var pending <-chan catalogResult
@@ -77,7 +92,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		route := current()
 		page := route.page
 		notice := page.notice
-		if pending != nil {
+		if pending != nil && !refreshing {
 			notice = "Loading"
 		}
 		rows := make([]browser.Row, len(page.entries))
@@ -90,6 +105,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return c.display.Present(c.frame, renderer.Draw(c.frame, view(), current().focus, poster, time.Now()))
 	}
 	load := func() {
+		schedule(0)
+		refreshing = false
 		cancelLoad()
 		cancelArt()
 		poster, cover = nil, nil
@@ -159,9 +176,27 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return false, err
 			}
 			clock.Reset(untilNextMinute(time.Now()))
+		case <-refreshAt:
+			loader := current().loader
+			loading, cancel := context.WithCancel(ctx)
+			cancelLoad()
+			cancelLoad = cancel
+			result := make(chan catalogResult, 1)
+			pending, refreshing = result, true
+			refreshAt = nil
+			go func() { page, err := loader(loading); result <- catalogResult{page, err} }()
 		case result := <-pending:
+			wasRefreshing := refreshing
+			refreshing = false
 			pending = nil
 			route := current()
+			if wasRefreshing && result.err != nil {
+				schedule(route.page.refresh)
+				continue
+			}
+			before := view()
+			beforeFocus := route.focus
+			oldArt := selectedArt(route)
 			if result.err != nil {
 				route.page = catalogPage{title: route.page.title, notice: result.err.Error(), entries: []catalogEntry{
 					{row: browser.Row{Title: "Retry"}, reload: true},
@@ -171,7 +206,22 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				route.page = result.page
 				route.focus = clamp(route.focus, len(route.page.entries))
 			}
-			pickArt()
+			schedule(route.page.refresh)
+			if !wasRefreshing || oldArt != selectedArt(route) {
+				pickArt()
+			}
+			if wasRefreshing && beforeFocus == route.focus {
+				changes := renderer.DrawChanges(c.frame, before, view(), route.focus, poster)
+				if oldArt != selectedArt(route) {
+					changes = append(changes, renderer.DrawDetails(c.frame, view(), route.focus, poster))
+				}
+				if len(changes) > 0 {
+					if err := c.display.Present(c.frame, changes...); err != nil {
+						return false, err
+					}
+				}
+				continue
+			}
 			if err := paint(); err != nil {
 				return false, err
 			}
@@ -207,6 +257,18 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 			}
 			switch action.Kind {
+			case input.PlayPause, input.Next, input.Previous, input.Stop:
+				if c.control == nil {
+					continue
+				}
+				if err := c.control(ctx, action.Kind); err != nil {
+					route.page.notice = err.Error()
+					if err := paint(); err != nil {
+						return false, err
+					}
+				} else if route.page.refresh > 0 {
+					schedule(time.Millisecond)
+				}
 			case input.Home:
 				return true, nil
 			case input.Back, input.Left:
@@ -216,13 +278,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				cancelLoad()
 				pending = nil
+				refreshing = false
 				routes = routes[:len(routes)-1]
+				schedule(current().page.refresh)
 				pickArt()
 				if err := paint(); err != nil {
 					return false, err
 				}
 			case input.Up, input.Down:
-				if pending != nil {
+				if pending != nil && !refreshing {
 					continue
 				}
 				step := 1
@@ -245,7 +309,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 
 			case input.OK, input.Right:
-				if pending != nil {
+				if pending != nil && !refreshing {
 					continue
 				}
 				if len(route.page.entries) > 0 {
@@ -331,4 +395,11 @@ func searchInput(query string, focus int, action input.Action) (string, int, boo
 func deleteRune(query string) string {
 	_, size := utf8.DecodeLastRuneInString(query)
 	return query[:len(query)-size]
+}
+
+func selectedArt(route *catalogRoute) string {
+	if route.focus >= len(route.page.entries) {
+		return ""
+	}
+	return route.page.entries[route.focus].artID
 }
