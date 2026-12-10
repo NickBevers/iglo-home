@@ -24,16 +24,29 @@ const Submit = len(keys) - 1
 func Key(index int) string { return keys[index] }
 
 func Draw(dst *image.RGBA, fonts *text.Fonts, focus int) {
-	for index, key := range keys {
-		x := theme.Left + index%Columns*theme.SearchKeyWidth
-		y := theme.BrowserRowsY + index/Columns*theme.SearchKeyHeight
-		bounds := image.Rect(x, y, x+theme.SearchKeyWidth-theme.SearchKeyGap, y+theme.SearchKeyHeight-theme.SearchKeyGap)
-		style := list.Plain
-		if index == focus {
-			style = list.Focused
-		}
-		ink := list.Row(dst, bounds, style)
-		start := image.Pt(x+(bounds.Dx()-fonts.Width(theme.MinText, key))/2, y+theme.BrowserSingleY)
-		fonts.Draw(dst, start, theme.MinText, ink, key)
+	for index := range keys {
+		drawKey(dst, fonts, index, index == focus)
 	}
+}
+
+func DrawFocus(dst *image.RGBA, fonts *text.Fonts, before, after int) []image.Rectangle {
+	if before == after {
+		return nil
+	}
+	return []image.Rectangle{drawKey(dst, fonts, before, false), drawKey(dst, fonts, after, true)}
+}
+
+func drawKey(dst *image.RGBA, fonts *text.Fonts, index int, focused bool) image.Rectangle {
+	x := theme.Left + index%Columns*theme.SearchKeyWidth
+	y := theme.BrowserRowsY + index/Columns*theme.SearchKeyHeight
+	bounds := image.Rect(x, y, x+theme.SearchKeyWidth-theme.SearchKeyGap, y+theme.SearchKeyHeight-theme.SearchKeyGap)
+	style := list.Plain
+	if focused {
+		style = list.Focused
+	}
+	ink := list.Row(dst, bounds, style)
+	key := keys[index]
+	start := image.Pt(x+(bounds.Dx()-fonts.Width(theme.MinText, key))/2, y+theme.BrowserSingleY)
+	fonts.Draw(dst, start, theme.MinText, ink, key)
+	return bounds
 }
