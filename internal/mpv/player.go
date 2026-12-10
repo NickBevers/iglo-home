@@ -132,6 +132,13 @@ func (p *Player) arguments(socket string, request Request) []string {
 		"--ytdl=no",
 		"--sub-auto=no",
 		"--tls-verify=yes",
+		"--osd-duration=3000",
+		"--osd-align-x=center",
+		"--osd-align-y=bottom",
+		"--osd-margin-y=125",
+		"--osd-bar-align-y=0.73",
+		"--osd-bar-h=1.1",
+		"--osd-bar-marker-style=line",
 		"--hwdec=" + hwdec,
 		"--input-ipc-server=" + socket,
 	}

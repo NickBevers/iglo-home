@@ -233,14 +233,22 @@ func control(kind input.Kind) []any {
 	switch kind {
 	case input.OK, input.PlayPause:
 		return []any{"cycle", "pause"}
+	case input.Up:
+		return []any{"show-progress"}
 	case input.Left:
-		return []any{"seek", -seekSeconds, "relative"}
+		return seekWithTimeline(-seekSeconds)
 	case input.Right:
-		return []any{"seek", seekSeconds, "relative"}
+		return seekWithTimeline(seekSeconds)
 	case input.Previous:
-		return []any{"seek", -longSeekSeconds, "relative"}
+		return seekWithTimeline(-longSeekSeconds)
 	case input.Next:
-		return []any{"seek", longSeekSeconds, "relative"}
+		return seekWithTimeline(longSeekSeconds)
 	}
 	return nil
+}
+
+// mpv 0.40.0 input.rst documents the explicit OSD prefix for IPC seeks.
+// Checked on 2026-12-10.
+func seekWithTimeline(seconds int) []any {
+	return []any{"osd-msg-bar", "seek", seconds, "relative"}
 }
