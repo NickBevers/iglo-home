@@ -63,3 +63,26 @@ sudo ./scripts/phase0/run.sh
 The runner prints the report path at the end. Use `sudo cat` on that file to
 copy the Markdown report. It records the measured values, tool versions,
 and results for each check.
+
+## Films and series
+
+Enable Quick Connect in Jellyfin and open Films and series on the TV.
+In a signed in Jellyfin app, open Quick Connect and enter the code shown
+on the TV. Select **Check approval** on the TV. Iglo Home saves the session
+with mode 0600 under `state_dir`. Configure Jellyfin with its base URL.
+For example:
+
+```json
+{
+  "jellyfin": {
+    "url": "http://192.168.1.20:8096",
+    "libraries": {"Anime": {"audio": "jpn,ja", "subtitles": "eng,en"}}
+  }
+}
+```
+
+Library keys match Jellyfin library names or IDs. Omit a language to use the
+player defaults. Use `"off"` for subtitles to turn them off. For a Jellyfin
+address ending in `.local`, make sure the system resolves it for mpv, for
+example with `libnss-mdns` on Raspberry Pi OS. For HTTPS, the device must
+trust the certificate.

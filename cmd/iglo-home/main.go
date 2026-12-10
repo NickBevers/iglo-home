@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"syscall"
@@ -22,6 +24,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display/drm"
 	"github.com/NickBevers/iglo-home/internal/display/web"
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/jellyfin"
 	"github.com/NickBevers/iglo-home/internal/mpv"
 )
 
@@ -74,7 +77,13 @@ func runWeb(ctx context.Context, address string, cfg config.Config, source strin
 	}()
 	log.Printf("Web display at http://%s", listener.Addr())
 	mode := fmt.Sprintf("Web %d × %d", display.Width, display.Height)
-	appErr := app.Run(ctx, screen, actions, appOptions(screen, cfg, source, mode, false))
+	options, setupErr := appOptions(screen, cfg, source, mode, false)
+	var appErr error
+	if setupErr == nil {
+		appErr = app.Run(ctx, screen, actions, options)
+	} else {
+		appErr = setupErr
+	}
 
 	stop()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -116,20 +125,51 @@ func runTV(ctx context.Context, cfg config.Config, source string) (result error)
 			stop()
 		}
 	}()
-	err = app.Run(ctx, screen, actions, appOptions(screen, cfg, source, screen.Mode(), true))
+	options, err := appOptions(screen, cfg, source, screen.Mode(), true)
+	if err == nil {
+		err = app.Run(ctx, screen, actions, options)
+	}
 	stop()
 	return errors.Join(err, <-inputErrors)
 }
 
-func appOptions(screen display.Display, cfg config.Config, source, mode string, tv bool) app.Options {
+func appOptions(screen display.Display, cfg config.Config, source, mode string, tv bool) (app.Options, error) {
 	options := app.Options{Version: version(), Mode: mode, TV: tv}
-	if source == "" {
-		return options
-	}
 	player := &mpv.Player{
 		Display: screen, DRM: tv, Binary: cfg.MPV.Binary,
 		DRMDevice: cfg.DRM.Device, DRMConnector: cfg.DRM.Connector, DRMMode: cfg.MPV.DRMMode,
-		HWDec: cfg.MPV.HWDec, AudioDevice: cfg.MPV.AudioDevice,
+		HWDec: cfg.MPV.HWDec, AudioDevice: cfg.MPV.AudioDevice, DRMFormat: cfg.MPV.DRMFormat, AudioSPDIF: cfg.MPV.AudioSPDIF,
+	}
+	if cfg.Jellyfin.URL != "" {
+		stateDir := cfg.StateDir
+		if stateDir == "" {
+			base, err := os.UserConfigDir()
+			if err != nil {
+				return options, err
+			}
+			stateDir = filepath.Join(base, "iglo-home")
+		}
+		host, err := os.Hostname()
+		if err != nil {
+			return options, err
+		}
+		device := fmt.Sprintf("%x", sha256.Sum256([]byte("iglo-home:"+host)))
+		client, err := jellyfin.New(cfg.Jellyfin.URL, device, options.Version)
+		if err != nil {
+			return options, err
+		}
+		languages := make(map[string]jellyfin.Languages, len(cfg.Jellyfin.Libraries))
+		for name, preference := range cfg.Jellyfin.Libraries {
+			languages[strings.ToLower(name)] = jellyfin.Languages{Audio: preference.Audio, Subtitles: preference.Subtitles}
+		}
+		options.Films = app.FilmsOptions{
+			LibraryLanguages: languages,
+			Client:           client, Player: player, SessionPath: filepath.Join(stateDir, "jellyfin-session.json"),
+			AudioLanguage: cfg.Jellyfin.AudioLanguage, SubtitleLanguage: cfg.Jellyfin.SubtitleLanguage,
+		}
+	}
+	if source == "" {
+		return options, nil
 	}
 	options.Play = func(ctx context.Context, actions <-chan input.Action) error {
 		err := player.Play(ctx, mpv.Request{Source: source}, actions, nil)
@@ -138,7 +178,7 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		}
 		return err
 	}
-	return options
+	return options, nil
 }
 
 func version() string {

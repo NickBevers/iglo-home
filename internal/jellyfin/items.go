@@ -158,3 +158,14 @@ func limitValue(limit int) string {
 	}
 	return strconv.Itoa(min(limit, 200))
 }
+
+// Ancestors uses the LibraryController route checked against Jellyfin v12.4
+// on 2026-12-10.
+func (c *Client) Ancestors(ctx context.Context, id string) ([]Item, error) {
+	if !validSegment(id) {
+		return nil, errors.New("invalid Jellyfin item")
+	}
+	var result []Item
+	err := c.get(ctx, "/Items/"+id+"/Ancestors", nil, &result)
+	return result, err
+}
