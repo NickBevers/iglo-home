@@ -42,6 +42,8 @@ HDR10_HZ=24
 FILM_1080P24_HZ=24
 FILM_2160P24_HZ=24
 UHD60_HZ=60
+# Set to 1 to use the Pi 4 direct video plane for an SDR clip.
+UHD60_SDR_VIDEO_OVERLAY=0
 
 # The runner uses mpv's first connected DRM output by default.
 # For another output, set for example /dev/dri/card1 and HDMI-A-2.
