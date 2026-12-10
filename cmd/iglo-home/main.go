@@ -26,6 +26,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/jellyfin"
 	"github.com/NickBevers/iglo-home/internal/mpv"
+	"github.com/NickBevers/iglo-home/internal/music"
 )
 
 func main() {
@@ -167,6 +168,17 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 			Client:           client, Player: player, SessionPath: filepath.Join(stateDir, "jellyfin-session.json"),
 			AudioLanguage: cfg.Jellyfin.AudioLanguage, SubtitleLanguage: cfg.Jellyfin.SubtitleLanguage,
 		}
+	}
+	if cfg.Music.URL != "" {
+		token, err := config.ReadSecret(cfg.Music.TokenFile)
+		if err != nil {
+			return options, fmt.Errorf("music: %w", err)
+		}
+		client, err := music.New(cfg.Music.URL, token)
+		if err != nil {
+			return options, err
+		}
+		options.Music = client
 	}
 	if source == "" {
 		return options, nil

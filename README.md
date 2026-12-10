@@ -86,3 +86,11 @@ player defaults. Use `"off"` for subtitles to turn them off. For a Jellyfin
 address ending in `.local`, make sure the system resolves it for mpv, for
 example with `libnss-mdns` on Raspberry Pi OS. For HTTPS, the device must
 trust the certificate.
+
+## Music
+
+Set `music.url` to the address of the running iglo-music-player. If the
+player requires a token, set `music.token_file` to the path to a file
+readable only by the Iglo Home account, with mode 0600. The file contains
+one token on one line. The Music screen controls that service, so changing
+screens or closing the TV shell leaves playback running.
