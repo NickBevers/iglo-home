@@ -26,7 +26,14 @@ and `connector`. The `input` section accepts `cec_device`, `evdev_paths`,
 `hwdec`, `drm_mode`, `drm_format`, `audio_device`, and `audio_spdif`. Omit
 values to use the defaults. For a Pi 4 used for SDR playback, set
 `mpv.sdr_video_overlay` to `true` to send hardware decoded video directly
-to the display plane. Leave the option off for HDR playback.
+to the display plane. Direct Jellyfin streams identified as HDR use the
+HDR renderer even when SDR overlay is enabled.
+
+On a Pi 4, set `mpv.hdr_render_size` to `"1280x720"` if full resolution
+HDR playback drops frames. Direct Jellyfin HDR streams still use a 10 bit
+HDR HDMI signal, but the Pi renders at the lower resolution and scales the
+picture to the output mode. The HDMI refresh rate can be set with
+`mpv.drm_mode`.
 
 The home screen has a rail of destinations on the left. Each shows its state
 in this build, and the section beside the rail says what it holds. The top

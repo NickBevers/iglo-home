@@ -49,6 +49,7 @@ type Input struct {
 }
 
 type MPV struct {
+	HDRRenderSize   string `json:"hdr_render_size"`
 	SDRVideoOverlay bool   `json:"sdr_video_overlay"`
 	Binary          string `json:"binary"`
 	DRMMode         string `json:"drm_mode"`

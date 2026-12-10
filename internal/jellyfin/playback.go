@@ -16,6 +16,7 @@ type Playback struct {
 	SourceID  string
 	SessionID string
 	Method    string
+	HDR       bool
 }
 
 type PlaybackState struct {
@@ -36,9 +37,10 @@ type playbackInfo struct {
 		SupportsDirectPlay bool
 		TranscodingURL     string
 		MediaStreams       []struct {
-			Index    int
-			Type     string
-			Language string
+			Index      int
+			Type       string
+			Language   string
+			VideoRange string
 		}
 	}
 }
@@ -117,7 +119,14 @@ func (c *Client) PreparePlaybackWithLanguages(ctx context.Context, itemID string
 		address := c.endpoint("/Videos/"+itemID+"/stream", url.Values{
 			"Static": {"true"}, "MediaSourceId": {source.ID},
 		})
-		return Playback{URL: address, Headers: c.headers(), ItemID: itemID, SourceID: source.ID, SessionID: result.PlaySessionID, Method: "DirectPlay"}, nil
+		hdr := false
+		for _, stream := range source.MediaStreams {
+			if stream.Type == "Video" && strings.EqualFold(stream.VideoRange, "HDR") {
+				hdr = true
+				break
+			}
+		}
+		return Playback{URL: address, Headers: c.headers(), ItemID: itemID, SourceID: source.ID, SessionID: result.PlaySessionID, Method: "DirectPlay", HDR: hdr}, nil
 	}
 	for _, source := range result.MediaSources {
 		if !validSegment(source.ID) {

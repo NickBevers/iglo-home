@@ -290,7 +290,7 @@ func (f *films) play(ctx context.Context, client *jellyfin.Client, id string, of
 			}
 		}
 	}()
-	err = f.Player.Play(ctx, mpv.Request{Source: playback.URL, Headers: playback.Headers, Start: offset, AudioLanguage: languages.Audio, SubtitleLanguage: languages.Subtitles, SubtitlesDisabled: strings.EqualFold(languages.Subtitles, "off")}, actions, func(event mpv.Event) {
+	err = f.Player.Play(ctx, mpv.Request{Source: playback.URL, Headers: playback.Headers, HDR: playback.HDR, Start: offset, AudioLanguage: languages.Audio, SubtitleLanguage: languages.Subtitles, SubtitlesDisabled: strings.EqualFold(languages.Subtitles, "off")}, actions, func(event mpv.Event) {
 		lock.Lock()
 		defer lock.Unlock()
 		switch event.Kind {

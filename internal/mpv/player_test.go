@@ -38,6 +38,23 @@ func (d *testDisplay) Acquire() error {
 	return d.restoreErr
 }
 
+func TestHDRKeepsTheHDRRendererWhenSDROverlayIsEnabled(t *testing.T) {
+	player := Player{DRM: true, SDRVideoOverlay: true, HDRRenderSize: "1280x720"}
+	hdr := player.arguments("ipc", Request{HDR: true})
+	for _, want := range []string{"--vo=gpu-next", "--target-colorspace-hint=yes", "--drm-format=xrgb2101010", "--drm-draw-surface-size=1280x720"} {
+		if !slices.Contains(hdr, want) {
+			t.Errorf("HDR playback is missing %s", want)
+		}
+	}
+	if slices.Contains(hdr, "--gpu-hwdec-interop=drmprime-overlay") {
+		t.Error("HDR used the SDR overlay")
+	}
+	sdr := player.arguments("ipc", Request{})
+	if !slices.Contains(sdr, "--gpu-hwdec-interop=drmprime-overlay") || slices.Contains(sdr, "--drm-draw-surface-size=1280x720") {
+		t.Errorf("unexpected SDR arguments: %v", sdr)
+	}
+}
+
 func TestPlayObservesAndHandlesInput(t *testing.T) {
 	screen := &testDisplay{}
 	player := Player{Display: screen, Binary: fakeBinary(t, "control")}
