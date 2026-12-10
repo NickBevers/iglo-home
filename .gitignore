@@ -3,3 +3,8 @@
 /drmtest
 /cectest
 /dist/
+
+# Local settings and reports from the Pi platform test.
+/scripts/phase0/phase0.conf
+/scripts/phase0/__pycache__/
+phase0-report*.md

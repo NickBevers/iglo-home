@@ -1,0 +1,60 @@
+# Copy this file to phase0.conf beside run.sh. Use plain KEY=VALUE.
+# Spaces and equals signs in values are literal. Leave off quotes.
+# Use clips you already have, each at least PLAY_SECONDS long.
+
+# Folder mode. A relative MEDIA_DIR is relative to this config.
+# Set a file below MEDIA_DIR or give its absolute path.
+MEDIA_DIR=
+HDR10_FILE=
+FILM_1080P24_FILE=
+FILM_2160P24_FILE=
+UHD60_FILE=
+AC3_FILE=
+EAC3_FILE=
+TRUEHD_FILE=
+ASS_FILE=
+
+# Jellyfin mode. Set a base URL with no credentials or query string.
+# Set a Jellyfin item ID instead of the corresponding FILE above.
+# You can use local files for some checks and Jellyfin items for others.
+# The H.264 High 10 check always uses Jellyfin. Use a user ID with
+# permission to play the item and transcode video.
+JELLYFIN_URL=
+JELLYFIN_USER_ID=
+HI10P_ITEM=
+HDR10_ITEM=
+FILM_1080P24_ITEM=
+FILM_2160P24_ITEM=
+UHD60_ITEM=
+AC3_ITEM=
+EAC3_ITEM=
+TRUEHD_ITEM=
+ASS_ITEM=
+
+# Create a temporary key under Dashboard > API Keys. The script prompts for
+# it with hidden input. To use an existing key file, give its path here.
+# The file must have mode 0600. Keep it outside the repository.
+JELLYFIN_TOKEN_FILE=
+
+# Use 23.976 for fractional 24p clips and 59.94 for fractional 60p.
+# The HDR check also accepts other refresh rates the TV offers.
+HDR10_HZ=24
+FILM_1080P24_HZ=24
+FILM_2160P24_HZ=24
+UHD60_HZ=60
+
+# The runner uses mpv's first connected DRM output by default.
+# For another output, set for example /dev/dri/card1 and HDMI-A-2.
+DRM_DEVICE=
+DRM_CONNECTOR=
+MPV_HWDEC=drm
+# For the Pi's second HDMI port, try alsa/hdmi:CARD=vc4hdmi1,DEV=0.
+AUDIO_DEVICE=alsa/hdmi:CARD=vc4hdmi0,DEV=0
+CEC_DEVICE=/dev/cec0
+
+# Only used if the OS repositories package Moonlight Qt.
+# Pair with Wolf using Moonlight as the same user before running the test.
+WOLF_HOST=
+WOLF_APP=
+PLAY_SECONDS=20
+CEC_SECONDS=30

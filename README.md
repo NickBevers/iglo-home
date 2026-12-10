@@ -5,5 +5,23 @@ screen on a Raspberry Pi 4 for films and series (Jellyfin), music
 ([iglo-music](https://github.com/NickBevers/iglo-music)) and games
 (Moonlight). It replaces Kodi. See [docs/plan.md](docs/plan.md).
 
-Nothing runs yet. Phase 0 checks that the Pi plays as well on Raspberry Pi OS
-with mpv as it did on LibreELEC.
+## Phase 0
+
+Boot the Pi from a spare SD card with Raspberry Pi OS Lite 64 bit. Run the
+test from the Pi's HDMI console with the TV in view.
+
+```sh
+cp scripts/phase0/phase0.conf.example scripts/phase0/phase0.conf
+```
+
+Fill in the media paths or Jellyfin item IDs in `scripts/phase0/phase0.conf`.
+Run the test as root from a writable directory. It installs the test tools
+from APT, plays your samples, and asks about what you see and hear on the TV.
+
+```sh
+sudo ./scripts/phase0/run.sh
+```
+
+The runner prints the report path at the end. Use `sudo cat` on that file to
+copy the Markdown report. It records the measured values, tool versions,
+and results for each check.
