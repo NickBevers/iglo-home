@@ -24,6 +24,7 @@ type Options struct {
 	Films   FilmsOptions
 	Music   *music.Client
 	Games   *games.Client
+	Phone   string
 }
 
 func Run(ctx context.Context, screen display.Display, actions <-chan input.Action, options Options) error {
@@ -48,6 +49,10 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	if options.Games != nil {
 		media[home.Games] = (gamesScreen{options.Games}).root
 		enableSection(sections, home.Games, "Wolf", "Pair Moonlight and launch games offered by Wolf.")
+	}
+	if options.Phone != "" {
+		group := &sections[home.Settings].Groups[3]
+		group.Facts = append(group.Facts, home.Fact{Label: "Phone remote", Value: options.Phone})
 	}
 	return run(ctx, screen, actions, sections, time.Now, options.Play, media, control)
 }
