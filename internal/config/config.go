@@ -11,6 +11,7 @@ import (
 )
 
 type Config struct {
+	Phone    Phone    `json:"phone"`
 	Games    Games    `json:"games"`
 	Music    Music    `json:"music"`
 	StateDir string   `json:"state_dir"`
@@ -18,6 +19,11 @@ type Config struct {
 	DRM      DRM      `json:"drm"`
 	Input    Input    `json:"input"`
 	MPV      MPV      `json:"mpv"`
+}
+
+type Phone struct {
+	Listen        string `json:"listen"`
+	AccessKeyFile string `json:"access_key_file"`
 }
 
 type Games struct {

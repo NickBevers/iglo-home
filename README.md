@@ -103,3 +103,21 @@ Gaming in Iglo-OS. To use a Moonlight executable outside your PATH, set
 pairing, select **Pair Moonlight** and enter its PIN in Iglo-OS Gaming.
 Choose a game to start a 1080p60 HEVC stream. Use Moonlight’s quit
 shortcut or press Home on the remote to return to Iglo Home.
+
+## Phone remote
+
+To turn on the phone remote, configure a listener on your home network.
+
+```json
+{
+  "phone": {
+    "listen": "0.0.0.0:8090",
+    "access_key_file": "/var/lib/iglo-home/phone-key"
+  }
+}
+```
+
+Open the Pi's LAN address on port 8090 from your phone. The access key
+file is optional. When configured, it contains one dedicated key on one
+line and has mode 0600. The phone can navigate the TV, enter search text
+and control iglo-music-player even while the TV shows another screen.

@@ -82,7 +82,7 @@ func runWeb(ctx context.Context, address string, cfg config.Config, source strin
 	options, setupErr := appOptions(screen, cfg, source, mode, false)
 	var appErr error
 	if setupErr == nil {
-		appErr = app.Run(ctx, screen, actions, options)
+		appErr = runApp(ctx, screen, actions, options, cfg.Phone)
 	} else {
 		appErr = setupErr
 	}
@@ -129,7 +129,7 @@ func runTV(ctx context.Context, cfg config.Config, source string) (result error)
 	}()
 	options, err := appOptions(screen, cfg, source, screen.Mode(), true)
 	if err == nil {
-		err = app.Run(ctx, screen, actions, options)
+		err = runApp(ctx, screen, actions, options, cfg.Phone)
 	}
 	stop()
 	return errors.Join(err, <-inputErrors)
