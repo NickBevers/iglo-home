@@ -136,6 +136,14 @@ func (s *Screen) DrawChanges(dst *image.RGBA, before, after Page, focus int, pos
 	return changes
 }
 
+func (s *Screen) DrawSearchInput(dst *image.RGBA, page Page, before, focus int, queryChanged bool) []image.Rectangle {
+	damage := searchkeys.DrawFocus(dst, s.fonts, before, focus)
+	if queryChanged {
+		damage = append(damage, s.DrawDetails(dst, page, focus, nil))
+	}
+	return damage
+}
+
 func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 	return topbar.DrawTime(dst, s.fonts, now)
 }

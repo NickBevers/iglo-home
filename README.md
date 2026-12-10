@@ -8,10 +8,11 @@ screen on a Raspberry Pi 4 for films and series (Jellyfin), music
 ## Development preview
 
 ```sh
-go run ./cmd/iglo-home -display web
+GOPRIVATE=github.com/NickBevers/iglo-music go run ./cmd/iglo-home -display web
 ```
 
-Open `http://127.0.0.1:8080`. Use `-listen` to choose a different loopback
+The build uses the private iglo-music API. Use Git credentials that can read
+that repository. Open `http://127.0.0.1:8080`. Use `-listen` to choose a different loopback
 address or port.
 
 To test the handoff to a locally installed mpv, start the preview with
@@ -22,7 +23,8 @@ menu. On the TV, start with `-display drm` and use the Menu action.
 An optional `-config FILE` reads JSON. The `drm` section accepts `device`
 and `connector`. The `input` section accepts `cec_device`, `evdev_paths`,
 `disable_cec`, and `disable_evdev`. The `mpv` section accepts `binary`,
-`hwdec`, `drm_mode`, and `audio_device`. Omit values to use the defaults.
+`hwdec`, `drm_mode`, `drm_format`, `audio_device`, and `audio_spdif`. Omit
+values to use the defaults.
 
 The home screen has a rail of destinations on the left. Each shows its state
 in this build, and the section beside the rail says what it holds. The top
@@ -36,12 +38,12 @@ on that screen.
 | Left, Back | Left arrow, Backspace, Escape | Close the section and return to the rail |
 | Home | Home | Go back to the start from anywhere |
 
-Films and series, Music and Games show what they will hold and the phase
-that builds them. Settings opens and shows the build, the display, the input
-keys and the services.
+Configure Films and series, Music and Games as described below. Settings
+shows the build, display, input keys and service status.
 
-The menus draw at 1920 by 1080. The TV backend will scale that to the mode
-of the TV.
+The menus draw at 1920 by 1080 and the DRM backend scales them to the
+TV output mode. See [the Raspberry Pi installer](deploy/README.md) for
+install and update instructions.
 
 ## Phase 0
 
@@ -70,7 +72,7 @@ Enable Quick Connect in Jellyfin and open Films and series on the TV.
 In a signed in Jellyfin app, open Quick Connect and enter the code shown
 on the TV. Select **Check approval** on the TV. Iglo Home saves the session
 with mode 0600 under `state_dir`. Configure Jellyfin with its base URL.
-For example:
+This example uses an IP address.
 
 ```json
 {
@@ -80,6 +82,10 @@ For example:
   }
 }
 ```
+
+Set `jellyfin.discover` to `true` to use the standard Iglo-OS
+`jellyfin.iglo.local` mDNS name. An explicit `jellyfin.url` takes
+precedence. Install the Iglo-OS CA on the Pi before using its HTTPS address.
 
 Library keys match Jellyfin library names or IDs. Omit a language to use the
 player defaults. Use `"off"` for subtitles to turn them off. For a Jellyfin

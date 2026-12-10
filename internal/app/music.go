@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"fmt"
+	"image"
 	"io"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/music"
+	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-music/api"
 )
 
@@ -277,6 +279,7 @@ func (m musicScreen) trackLink(track api.Track, ids []string, index int) catalog
 func (m musicScreen) cover(album string, entry catalogEntry) catalogEntry {
 	if album != "" {
 		entry.artID = album
+		entry.artSize = image.Pt(theme.BrowserPosterWidth, theme.BrowserPosterWidth)
 		entry.art = func(ctx context.Context) (io.ReadCloser, error) { return m.client.Cover(ctx, album) }
 	}
 	return entry

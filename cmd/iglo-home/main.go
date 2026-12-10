@@ -142,7 +142,12 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		DRMDevice: cfg.DRM.Device, DRMConnector: cfg.DRM.Connector, DRMMode: cfg.MPV.DRMMode,
 		HWDec: cfg.MPV.HWDec, AudioDevice: cfg.MPV.AudioDevice, DRMFormat: cfg.MPV.DRMFormat, AudioSPDIF: cfg.MPV.AudioSPDIF,
 	}
-	if cfg.Jellyfin.URL != "" {
+	jellyfinURL := cfg.Jellyfin.URL
+	if jellyfinURL == "" && cfg.Jellyfin.Discover {
+		// Default app name documented by Iglo-OS on 2026-12-10.
+		jellyfinURL = "https://jellyfin.iglo.local"
+	}
+	if jellyfinURL != "" {
 		stateDir := cfg.StateDir
 		if stateDir == "" {
 			base, err := os.UserConfigDir()
@@ -156,7 +161,7 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 			return options, err
 		}
 		device := fmt.Sprintf("%x", sha256.Sum256([]byte("iglo-home:"+host)))
-		client, err := jellyfin.New(cfg.Jellyfin.URL, device, options.Version)
+		client, err := jellyfin.New(jellyfinURL, device, options.Version)
 		if err != nil {
 			return options, err
 		}

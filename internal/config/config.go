@@ -63,6 +63,7 @@ type LanguagePreference struct {
 }
 
 type Jellyfin struct {
+	Discover         bool                          `json:"discover"`
 	Libraries        map[string]LanguagePreference `json:"libraries"`
 	URL              string                        `json:"url"`
 	AudioLanguage    string                        `json:"audio_language"`

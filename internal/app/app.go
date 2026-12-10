@@ -35,6 +35,9 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		Go:       runtime.Version(),
 		TV:       options.TV,
 	})
+	setSetup(sections, home.Films, "Set jellyfin.url in the settings file to connect to your library.")
+	setSetup(sections, home.Music, "Set music.url in the settings file to connect to iglo-music-player.")
+	setSetup(sections, home.Games, "Install Moonlight and set games.host in the settings file to connect to Wolf.")
 	var media [home.SectionCount]catalogLoader
 	if options.Films.Client != nil {
 		media[home.Films] = newFilms(options.Films).root
@@ -191,4 +194,10 @@ func enableSection(sections []home.Section, index int, status, summary string) {
 	section.Launch, section.Ready = true, true
 	section.Status, section.Summary, section.Planned = status, summary, nil
 	sections[home.Settings].Groups[3].Facts[index].Value = "Configured"
+}
+
+func setSetup(sections []home.Section, index int, summary string) {
+	section := &sections[index]
+	section.Status, section.Summary, section.Planned = "Setup needed", summary, nil
+	sections[home.Settings].Groups[3].Facts[index].Value = "Setup needed"
 }

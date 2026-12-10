@@ -30,17 +30,19 @@ type catalogPage struct {
 }
 
 type catalogEntry struct {
-	reload bool
-	row    browser.Row
-	open   catalogLoader
-	run    catalogAction
-	artID  string
-	art    func(context.Context) (io.ReadCloser, error)
+	reload  bool
+	row     browser.Row
+	open    catalogLoader
+	run     catalogAction
+	artID   string
+	artSize image.Point
+	art     func(context.Context) (io.ReadCloser, error)
 }
 
 type catalogRoute struct {
 	loader catalogLoader
 	page   catalogPage
+	rows   []browser.Row
 	focus  int
 	query  string
 }
@@ -95,11 +97,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		if pending != nil && !refreshing {
 			notice = "Loading"
 		}
-		rows := make([]browser.Row, len(page.entries))
-		for i, entry := range page.entries {
-			rows[i] = entry.row
-		}
-		return browser.Page{Section: section, Title: page.title, Notice: notice, Rows: rows, Query: route.query, Typing: page.search != nil}
+		return browser.Page{Section: section, Title: page.title, Notice: notice, Rows: route.rows, Query: route.query, Typing: page.search != nil}
 	}
 	paint := func() error {
 		return c.display.Present(c.frame, renderer.Draw(c.frame, view(), current().focus, poster, time.Now()))
@@ -135,8 +133,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		if entry.art == nil {
 			return
 		}
-		constW, constH := theme.BrowserPosterWidth, theme.BrowserPosterHeight
-		if cached, err := cache.Get(entry.artID, image.Pt(constW, constH), func() (io.ReadCloser, error) {
+		if cached, err := cache.Get(entry.artID, mediaArtSize(entry), func() (io.ReadCloser, error) {
 			return nil, errCoverMiss
 		}); err == nil {
 			poster = cached
@@ -206,6 +203,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				route.page = result.page
 				route.focus = clamp(route.focus, len(route.page.entries))
 			}
+			route.rows = make([]browser.Row, len(route.page.entries))
+			for i, entry := range route.page.entries {
+				route.rows[i] = entry.row
+			}
 			schedule(route.page.refresh)
 			if !wasRefreshing || oldArt != selectedArt(route) {
 				pickArt()
@@ -232,7 +233,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			route := current()
 			entry := route.page.entries[route.focus]
-			poster, _ = cache.Get(entry.artID, image.Pt(theme.BrowserPosterWidth, theme.BrowserPosterHeight), func() (io.ReadCloser, error) {
+			poster, _ = cache.Get(entry.artID, mediaArtSize(entry), func() (io.ReadCloser, error) {
 				return io.NopCloser(bytes.NewReader(data)), nil
 			})
 			if err := c.display.Present(c.frame, renderer.DrawDetails(c.frame, view(), route.focus, poster)); err != nil {
@@ -246,12 +247,20 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if route.page.search != nil && pending == nil {
 				query, focus, submit, handled := searchInput(route.query, route.focus, action)
 				if handled {
+					previousFocus, previousQuery := route.focus, route.query
 					route.query, route.focus = query, focus
 					if submit && strings.TrimSpace(query) != "" {
 						push(route.page.search(strings.TrimSpace(query)), "Search results")
-					}
-					if err := paint(); err != nil {
-						return false, err
+						if err := paint(); err != nil {
+							return false, err
+						}
+					} else {
+						damage := renderer.DrawSearchInput(c.frame, view(), previousFocus, focus, previousQuery != query)
+						if len(damage) > 0 {
+							if err := c.display.Present(c.frame, damage...); err != nil {
+								return false, err
+							}
+						}
 					}
 					continue
 				}
@@ -370,6 +379,9 @@ func searchInput(query string, focus int, action input.Action) (string, int, boo
 		if focus/searchkeys.Columns < searchkeys.Submit/searchkeys.Columns {
 			focus = min(focus+searchkeys.Columns, searchkeys.Submit)
 		}
+	case input.PlayPause:
+		query = addQuery(query, " ")
+		focus = searchkeys.Submit
 	case input.Text:
 		query = addQuery(query, action.Text)
 		focus = searchkeys.Submit
@@ -405,4 +417,11 @@ func selectedArt(route *catalogRoute) string {
 		return ""
 	}
 	return route.page.entries[route.focus].artID
+}
+
+func mediaArtSize(entry catalogEntry) image.Point {
+	if entry.artSize != (image.Point{}) {
+		return entry.artSize
+	}
+	return image.Pt(theme.BrowserPosterWidth, theme.BrowserPosterHeight)
 }
