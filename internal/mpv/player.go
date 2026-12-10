@@ -45,16 +45,17 @@ type Event struct {
 
 // Player runs at most one session at a time. Binary defaults to mpv.
 type Player struct {
-	Display      display.Display
-	Binary       string
-	DRM          bool
-	DRMDevice    string
-	DRMConnector string
-	DRMMode      string
-	DRMFormat    string
-	HWDec        string
-	AudioDevice  string
-	AudioSPDIF   string
+	Display         display.Display
+	Binary          string
+	DRM             bool
+	SDRVideoOverlay bool
+	DRMDevice       string
+	DRMConnector    string
+	DRMMode         string
+	DRMFormat       string
+	HWDec           string
+	AudioDevice     string
+	AudioSPDIF      string
 
 	mu sync.Mutex
 }
@@ -133,7 +134,15 @@ func (p *Player) arguments(socket string) []string {
 		"--input-ipc-server=" + socket,
 	}
 	if p.DRM {
-		args = append(args, "--vo=gpu-next", "--gpu-context=drm", "--hwdec-codecs=all", "--target-colorspace-hint=yes")
+		args = append(args, "--gpu-context=drm", "--hwdec-codecs=all")
+		if p.SDRVideoOverlay {
+			// mpv 0.40 on Pi 4 can scan out DRM PRIME video directly.
+			args = append(args, "--vo=gpu", "--gpu-api=opengl", "--profile=fast",
+				"--gpu-hwdec-interop=drmprime-overlay", "--drm-draw-plane=overlay",
+				"--drm-drmprime-video-plane=primary", "--drm-draw-surface-size=1920x1080")
+		} else {
+			args = append(args, "--vo=gpu-next", "--target-colorspace-hint=yes")
+		}
 	}
 	if p.DRMDevice != "" {
 		args = append(args, "--drm-device="+p.DRMDevice)

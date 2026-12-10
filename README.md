@@ -24,7 +24,9 @@ An optional `-config FILE` reads JSON. The `drm` section accepts `device`
 and `connector`. The `input` section accepts `cec_device`, `evdev_paths`,
 `disable_cec`, and `disable_evdev`. The `mpv` section accepts `binary`,
 `hwdec`, `drm_mode`, `drm_format`, `audio_device`, and `audio_spdif`. Omit
-values to use the defaults.
+values to use the defaults. For a Pi 4 used for SDR playback, set
+`mpv.sdr_video_overlay` to `true` to send hardware decoded video directly
+to the display plane. Leave the option off for HDR playback.
 
 The home screen has a rail of destinations on the left. Each shows its state
 in this build, and the section beside the rail says what it holds. The top

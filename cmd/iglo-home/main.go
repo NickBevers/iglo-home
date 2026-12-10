@@ -140,7 +140,8 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 	player := &mpv.Player{
 		Display: screen, DRM: tv, Binary: cfg.MPV.Binary,
 		DRMDevice: cfg.DRM.Device, DRMConnector: cfg.DRM.Connector, DRMMode: cfg.MPV.DRMMode,
-		HWDec: cfg.MPV.HWDec, AudioDevice: cfg.MPV.AudioDevice, DRMFormat: cfg.MPV.DRMFormat, AudioSPDIF: cfg.MPV.AudioSPDIF,
+		SDRVideoOverlay: cfg.MPV.SDRVideoOverlay,
+		HWDec:           cfg.MPV.HWDec, AudioDevice: cfg.MPV.AudioDevice, DRMFormat: cfg.MPV.DRMFormat, AudioSPDIF: cfg.MPV.AudioSPDIF,
 	}
 	jellyfinURL := cfg.Jellyfin.URL
 	if jellyfinURL == "" && cfg.Jellyfin.Discover {

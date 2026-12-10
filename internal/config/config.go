@@ -49,12 +49,13 @@ type Input struct {
 }
 
 type MPV struct {
-	Binary      string `json:"binary"`
-	DRMMode     string `json:"drm_mode"`
-	HWDec       string `json:"hwdec"`
-	AudioDevice string `json:"audio_device"`
-	DRMFormat   string `json:"drm_format"`
-	AudioSPDIF  string `json:"audio_spdif"`
+	SDRVideoOverlay bool   `json:"sdr_video_overlay"`
+	Binary          string `json:"binary"`
+	DRMMode         string `json:"drm_mode"`
+	HWDec           string `json:"hwdec"`
+	AudioDevice     string `json:"audio_device"`
+	DRMFormat       string `json:"drm_format"`
+	AudioSPDIF      string `json:"audio_spdif"`
 }
 
 type LanguagePreference struct {

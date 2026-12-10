@@ -241,6 +241,9 @@ def measure(player, args):
         if kind != "HDR10" and not near(fps, target_hz):
             problems.append("The clip frame rate did not match the mode")
 
+    if kind == "UHD60" and dropped > max(2, fps * position * 0.01):
+        problems.append("More than one percent of 4K60 frames were dropped")
+
     if kind == "HDR10":
         gamma, primary = word(video.get("gamma")), word(video.get("primaries"))
         info += f" Transfer {gamma}. Primaries {primary}."
@@ -302,6 +305,13 @@ def play(args):
         "--vo=gpu-next", "--gpu-context=drm", "--fullscreen",
         f"--hwdec={args.hwdec}", "--hwdec-codecs=all",
     ]
+    if args.sdr_video_overlay and args.kind == "UHD60":
+        options.remove("--vo=gpu-next")
+        options += [
+            "--vo=gpu", "--gpu-api=opengl", "--profile=fast",
+            "--gpu-hwdec-interop=drmprime-overlay", "--drm-draw-plane=overlay",
+            "--drm-drmprime-video-plane=primary", "--drm-draw-surface-size=1920x1080",
+        ]
     if args.mode:
         mode_parts(args.mode)
         options.append(f"--drm-mode={args.mode}")
@@ -368,6 +378,7 @@ def main():
     playback.add_argument("--drm-device", default="")
     playback.add_argument("--connector", default="")
     playback.add_argument("--hwdec", default="drm")
+    playback.add_argument("--sdr-video-overlay", action="store_true")
     playback.add_argument("--audio-device", default="")
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, interrupted)

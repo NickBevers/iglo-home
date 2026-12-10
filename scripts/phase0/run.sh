@@ -38,7 +38,7 @@ fi
 keys=(MEDIA_DIR JELLYFIN_URL JELLYFIN_USER_ID JELLYFIN_TOKEN_FILE
     HDR10_FILE FILM_1080P24_FILE FILM_2160P24_FILE UHD60_FILE AC3_FILE EAC3_FILE TRUEHD_FILE ASS_FILE
     HDR10_ITEM FILM_1080P24_ITEM FILM_2160P24_ITEM UHD60_ITEM AC3_ITEM EAC3_ITEM TRUEHD_ITEM ASS_ITEM HI10P_ITEM
-    HDR10_HZ FILM_1080P24_HZ FILM_2160P24_HZ UHD60_HZ DRM_DEVICE DRM_CONNECTOR MPV_HWDEC AUDIO_DEVICE
+    HDR10_HZ FILM_1080P24_HZ FILM_2160P24_HZ UHD60_HZ UHD60_SDR_VIDEO_OVERLAY DRM_DEVICE DRM_CONNECTOR MPV_HWDEC AUDIO_DEVICE
     CEC_DEVICE WOLF_HOST WOLF_APP PLAY_SECONDS CEC_SECONDS)
 allowed_keys=" ${keys[*]} "
 for key in "${keys[@]}"; do
@@ -153,6 +153,9 @@ check_video() {
     local args=(--mode="$mode" --seconds="$PLAY_SECONDS"
         --drm-device="$DRM_DEVICE" --connector="$DRM_CONNECTOR"
         --hwdec="$MPV_HWDEC" --audio-device="$AUDIO_DEVICE")
+    if [[ $key == UHD60 && $UHD60_SDR_VIDEO_OVERLAY == 1 ]]; then
+        args+=(--sdr-video-overlay)
+    fi
     if [[ -n ${!file_key:-} && -n ${!item_key} ]]; then
         record FAIL "$name" "Set either $file_key or $item_key."
         return
