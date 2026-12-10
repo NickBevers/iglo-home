@@ -138,6 +138,10 @@ on the TV, like the Pi test runner in home-setup did.
 
 After the order of work above, in no fixed order yet:
 
+- **TV Music Queue and Library.** Bring the artwork, typography and visual
+  hierarchy of Now Playing into the Queue and Library screens. Keep list
+  editing and album browsing comfortable with the TV remote.
+
 - **Add-ons.** Other programs that add a tile or a screen, like a weather
   view or a camera feed. Go has no safe way to load code into a running
   program, so an add-on is its own process that iglo-home talks to over a
