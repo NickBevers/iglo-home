@@ -1,3 +1,4 @@
+// Package paint fills rectangles, rounded shapes and strokes.
 package paint
 
 import (
@@ -12,6 +13,12 @@ func Fill(dst *image.RGBA, rect image.Rectangle, ink color.RGBA) {
 
 func Rounded(dst *image.RGBA, rect image.Rectangle, radius int, ink color.RGBA) {
 	rounded(dst, rect, radius, image.NewUniform(ink))
+}
+
+// Outlined fills a rounded rectangle and draws a border of width inside it.
+func Outlined(dst *image.RGBA, rect image.Rectangle, radius, width int, border, fill color.RGBA) {
+	Rounded(dst, rect, radius, border)
+	Rounded(dst, rect.Inset(width), max(0, radius-width), fill)
 }
 
 func rounded(dst *image.RGBA, rect image.Rectangle, radius int, ink *image.Uniform) {

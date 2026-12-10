@@ -1,3 +1,4 @@
+// Package theme holds every colour, size and position of the TV menus.
 package theme
 
 import (
@@ -6,44 +7,112 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display"
 )
 
+// The menus draw at 1920 by 1080. Nothing important sits within 5 percent
+// of an edge, because TVs can crop that much.
 const (
 	Width  = display.Width
 	Height = display.Height
+	SafeX  = Width / 20
 	SafeY  = Height / 20
+	Left   = SafeX
+	Right  = Width - SafeX
+	Bottom = Height - SafeY
 
-	ColumnWidth = 760
-	ColumnLeft  = (Width - ColumnWidth) / 2
-	ColumnRight = ColumnLeft + ColumnWidth
+	// The smallest text anywhere on screen, readable from the sofa.
+	MinText = 28
+)
 
-	HeaderY        = 176
-	HeaderBaseline = 246
-	TitleSize      = 72
-	ClockSize      = 32
-	ClockWidth     = 130
-
-	MenuY            = 352
-	MenuRowHeight    = 110
-	MenuLabelSize    = 48
-	MenuPadding      = 32
-	MenuRadius       = 12
-	MenuDivider      = 2
-	MenuMarkerWidth  = 5
-	MenuMarkerHeight = 42
-
-	BodySize       = 36
-	ListRowHeight  = 80
-	ListRowPadding = 32
-	ListRowRadius  = 12
-	ListFocusWidth = 5
+// Header: where you are on the left, the date and time on the right.
+const (
+	HeaderBaseline = SafeY + 54
+	HeaderSize     = 40
+	HeaderWidth    = 900
+	ClockSize      = 40
+	DateSize       = MinText
+	DateGap        = 28
+	ClockWidth     = 640
+	HeaderSpacing  = 18
 
 	ClockFormat = "15:04"
+	DateFormat  = "Monday 2 January"
+	Separator   = "  ›  "
+)
+
+// Body: the rail of destinations on the left, the open section on the right.
+const (
+	BodyTop    = 180
+	BodyBottom = 950
+
+	RailWidth     = 520
+	RailRowHeight = 120
+	RailRowGap    = 16
+	RailLabelSize = 44
+	RailLabelY    = 58
+	RailDetailY   = 96
+
+	RowPadding   = 40
+	RowRadius    = 16
+	FocusRing    = 4
+	MarkerInset  = 16
+	MarkerWidth  = 6
+	MarkerHeight = 48
+
+	// Text in the section lines up at PaneLeft. Its rows start RowPadding
+	// before it, at PaneEdge, so their labels line up with the title.
+	PaneLeft  = Left + RailWidth + 96
+	PaneEdge  = PaneLeft - RowPadding
+	PaneRight = Right
+
+	TitleSize     = 64
+	TitleBaseline = BodyTop + RailLabelY
+	StatusSize    = 32
+	StatusY       = TitleBaseline + 66
+	StatusDot     = 14
+	StatusGap     = 18
+
+	SummarySize  = 34
+	SummaryWidth = 1000
+	SummaryY     = StatusY + 84
+	SummaryLine  = 50
+	PlannedGap   = 84
+	PlannedSize  = 34
+	PlannedLine  = 56
+	CaptionSize  = MinText
+
+	GroupTop       = StatusY + 52
+	GroupWidth     = 360
+	GroupRowHeight = 88
+	GroupRowGap    = 8
+	GroupLabelSize = 36
+	GroupLabelY    = 56
+	FactsLeft      = PaneLeft + GroupWidth + 64
+	FactLabelY     = 30
+	FactValueY     = 76
+	FactValueSize  = 36
+	FactPitch      = 104
+)
+
+// Hints: the keys that do something on the current screen.
+const (
+	HintTop        = Bottom - HintHeight
+	HintHeight     = 48
+	HintBaseline   = 34
+	HintSize       = MinText
+	HintCapPadding = 16
+	HintCapRadius  = 10
+	HintCapBorder  = 2
+	HintLabelGap   = 16
+	HintGap        = 48
 )
 
 var (
-	Background   = color.RGBA{R: 18, G: 20, B: 23, A: 255}
-	FocusSurface = color.RGBA{R: 35, G: 41, B: 49, A: 255}
-	Divider      = color.RGBA{R: 48, G: 53, B: 61, A: 255}
-	Text         = color.RGBA{R: 245, G: 247, B: 250, A: 255}
-	Secondary    = color.RGBA{R: 192, G: 200, B: 211, A: 255}
-	Focus        = color.RGBA{R: 173, G: 216, B: 244, A: 255}
+	Background      = color.RGBA{R: 18, G: 20, B: 23, A: 255}
+	SelectedSurface = color.RGBA{R: 29, G: 33, B: 39, A: 255}
+	FocusSurface    = color.RGBA{R: 38, G: 46, B: 56, A: 255}
+	KeyBorder       = color.RGBA{R: 96, G: 104, B: 116, A: 255}
+	Text            = color.RGBA{R: 245, G: 247, B: 250, A: 255}
+	Secondary       = color.RGBA{R: 186, G: 194, B: 205, A: 255}
+	Focus           = color.RGBA{R: 173, G: 216, B: 244, A: 255}
+	Ready           = color.RGBA{R: 138, G: 212, B: 160, A: 255}
+	Pending         = color.RGBA{R: 232, G: 188, B: 112, A: 255}
 )

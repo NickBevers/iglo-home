@@ -1,9 +1,11 @@
-// Package app connects the menu, display and shared input actions.
+// Package app runs the shell: it turns input actions into moves of the focus
+// and sends the changed parts of the frame to the display.
 package app
 
 import (
 	"context"
 	"image"
+	"runtime"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/display"
@@ -12,29 +14,26 @@ import (
 )
 
 func Run(ctx context.Context, screen display.Display, actions <-chan input.Action, version, mode string) error {
-	menu, err := home.New()
+	sections := home.Sections(home.Build{
+		Version:  version,
+		Output:   mode,
+		Platform: runtime.GOOS + " " + runtime.GOARCH,
+		Go:       runtime.Version(),
+	})
+	return run(ctx, screen, actions, sections, time.Now)
+}
+
+func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time) error {
+	shell, err := home.New(sections)
 	if err != nil {
 		return err
 	}
 	frame := image.NewRGBA(display.Bounds())
-	focus := 0
-	panel := false
-	redraw := func() error {
-		now := time.Now()
-		if !panel {
-			return screen.Present(frame, menu.Draw(frame, focus, now))
-		}
-		title := home.TileLabel(focus)
-		lines := []string{"Coming in phase 2."}
-		if focus == home.Settings {
-			lines = []string{"Version  " + version, "Display  " + mode}
-		}
-		return screen.Present(frame, menu.DrawPanel(frame, title, lines, now))
-	}
-	if err := redraw(); err != nil {
+	var view home.View
+	if err := screen.Present(frame, shell.Draw(frame, view, now())); err != nil {
 		return err
 	}
-	clock := time.NewTimer(untilNextMinute())
+	clock := time.NewTimer(untilNextMinute(now()))
 	defer clock.Stop()
 
 	for {
@@ -42,45 +41,58 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		case <-ctx.Done():
 			return nil
 		case <-clock.C:
-			if err := screen.Present(frame, menu.DrawTime(frame, time.Now())); err != nil {
+			if err := screen.Present(frame, shell.DrawTime(frame, now())); err != nil {
 				return err
 			}
-			clock.Reset(untilNextMinute())
+			clock.Reset(untilNextMinute(now()))
 		case action, ok := <-actions:
 			if !ok {
 				return nil
 			}
-			previous := focus
-			wasPanel := panel
-			switch action.Kind {
-			case input.Up, input.Left:
-				if !panel {
-					focus = max(0, focus-1)
-				}
-			case input.Down, input.Right:
-				if !panel {
-					focus = min(home.TileCount-1, focus+1)
-				}
-			case input.OK:
-				panel = true
-			case input.Back, input.Home:
-				panel = false
+			next := navigate(view, action.Kind, sections)
+			if next == view {
+				continue
 			}
-			if panel != wasPanel {
-				if err := redraw(); err != nil {
-					return err
-				}
-			} else if focus != previous {
-				regions := menu.DrawFocus(frame, previous, focus)
-				if err := screen.Present(frame, regions...); err != nil {
-					return err
-				}
+			damage := shell.Update(frame, view, next)
+			view = next
+			if err := screen.Present(frame, damage...); err != nil {
+				return err
 			}
 		}
 	}
 }
 
-func untilNextMinute() time.Duration {
-	now := time.Now()
+// navigate moves the focus. Up and Down move within the rail or the open
+// section. Right and OK enter a section that has something to choose; Left
+// and Back leave it. Home returns to the start from anywhere.
+func navigate(view home.View, kind input.Kind, sections []home.Section) home.View {
+	switch kind {
+	case input.Home:
+		return home.View{}
+	case input.Up, input.Down:
+		step := 1
+		if kind == input.Up {
+			step = -1
+		}
+		if view.InPane {
+			view.Group = clamp(view.Group+step, len(sections[view.Section].Groups))
+		} else if next := clamp(view.Section+step, len(sections)); next != view.Section {
+			view = home.View{Section: next}
+		}
+	case input.Right, input.OK:
+		if sections[view.Section].Enterable() {
+			view.InPane = true
+		}
+	case input.Left, input.Back:
+		view.InPane = false
+	}
+	return view
+}
+
+func clamp(index, count int) int {
+	return max(0, min(count-1, index))
+}
+
+func untilNextMinute(now time.Time) time.Duration {
 	return now.Truncate(time.Minute).Add(time.Minute).Sub(now)
 }

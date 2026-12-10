@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"strings"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/opentype"
@@ -50,6 +51,28 @@ func (f *Fonts) Width(size int, label string) int {
 	return font.MeasureString(f.face(size), label).Ceil()
 }
 
+// Wrap breaks label into lines no wider than width, at spaces. A word wider
+// than width keeps its own line.
+func (f *Fonts) Wrap(size, width int, label string) []string {
+	var lines []string
+	line := ""
+	for _, word := range strings.Fields(label) {
+		next := word
+		if line != "" {
+			next = line + " " + word
+		}
+		if line != "" && f.Width(size, next) > width {
+			lines = append(lines, line)
+			next = word
+		}
+		line = next
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	return lines
+}
+
 func (f *Fonts) Draw(dst *image.RGBA, baseline image.Point, size int, ink color.RGBA, label string) {
 	d := font.Drawer{Dst: dst, Src: image.NewUniform(ink), Face: f.face(size), Dot: fixed.P(baseline.X, baseline.Y)}
 	d.DrawString(label)
@@ -73,7 +96,11 @@ type cachedFace struct {
 
 func (f *cachedFace) Glyph(dot fixed.Point26_6, char rune) (image.Rectangle, image.Image, image.Point, fixed.Int26_6, bool) {
 	origin := image.Pt(dot.X.Floor(), dot.Y.Floor())
-	key := glyphKey{char: char, dot: dot.Sub(fixed.P(origin.X, origin.Y))}
+	// Quarter pixel steps look the same from the sofa and keep a paragraph
+	// within the cache, where 1/64 steps would clear it on every screen.
+	const quarter = fixed.Int26_6(16)
+	fraction := dot.Sub(fixed.P(origin.X, origin.Y))
+	key := glyphKey{char: char, dot: fixed.Point26_6{X: fraction.X / quarter * quarter, Y: fraction.Y / quarter * quarter}}
 	g, ok := f.glyphs[key]
 	if !ok {
 		rect, mask, offset, advance, found := f.Face.Glyph(key.dot, char)
