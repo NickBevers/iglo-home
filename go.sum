@@ -1,3 +1,5 @@
+github.com/NickBevers/iglo-music v0.0.0-20261210102737-3ba1343c768b h1:vIqRjDn38d/7OLjFWQRo8zsyHIdSTBIAoIN1m4b6z70=
+github.com/NickBevers/iglo-music v0.0.0-20261210102737-3ba1343c768b/go.mod h1:wgn+DwbZhFLpcWXIDUmWnFpD9xmeSXKodY3gjvCoU6w=
 golang.org/x/image v0.49.0 h1:Qtqdy1fMtVp/Lg1555q6Xv/m6KmImY62ehi5b+qsbxI=
 golang.org/x/image v0.49.0/go.mod h1:Z/n6QWDp5NMaE+pq/cGnoSYXTDNMrrvXbw32qa2azgM=
 golang.org/x/sys v0.51.0 h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=

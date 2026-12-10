@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"image"
 	"runtime"
 	"time"
@@ -13,17 +14,36 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 )
 
-func Run(ctx context.Context, screen display.Display, actions <-chan input.Action, version, mode string) error {
-	sections := home.Sections(home.Build{
-		Version:  version,
-		Output:   mode,
-		Platform: runtime.GOOS + " " + runtime.GOARCH,
-		Go:       runtime.Version(),
-	})
-	return run(ctx, screen, actions, sections, time.Now)
+type Options struct {
+	Version string
+	Mode    string
+	TV      bool
+	Play    func(context.Context, <-chan input.Action) error
+	Films   FilmsOptions
 }
 
-func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time) error {
+func Run(ctx context.Context, screen display.Display, actions <-chan input.Action, options Options) error {
+	sections := home.Sections(home.Build{
+		Version:  options.Version,
+		Output:   options.Mode,
+		Platform: runtime.GOOS + " " + runtime.GOARCH,
+		Go:       runtime.Version(),
+		TV:       options.TV,
+	})
+	var media [home.SectionCount]catalogLoader
+	if options.Films.Client != nil {
+		media[home.Films] = newFilms(options.Films).root
+		sections[home.Films].Launch = true
+		sections[home.Films].Ready = true
+		sections[home.Films].Status = "Jellyfin"
+		sections[home.Films].Summary = "Continue watching, browse your libraries or find a film or series."
+		sections[home.Films].Planned = nil
+		sections[home.Settings].Groups[3].Facts[0].Value = "Configured"
+	}
+	return run(ctx, screen, actions, sections, time.Now, options.Play, media)
+}
+
+func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader) error {
 	shell, err := home.New(sections)
 	if err != nil {
 		return err
@@ -35,6 +55,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	clock := time.NewTimer(untilNextMinute(now()))
 	defer clock.Stop()
+	var notice bool
 
 	for {
 		select {
@@ -49,7 +70,50 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if !ok {
 				return nil
 			}
+			if action.Kind == input.Menu && play != nil {
+				err := play(ctx, actions)
+				if errors.Is(err, display.ErrRestore) {
+					return err
+				}
+				if ctx.Err() != nil {
+					return nil
+				}
+				shell.Draw(frame, view, now())
+				notice = err != nil
+				if notice {
+					shell.DrawNotice(frame, "Could not play this file. Check the terminal.")
+				}
+				if err := screen.Present(frame); err != nil {
+					return err
+				}
+				clock.Reset(untilNextMinute(now()))
+				continue
+			}
+			if open := media[view.Section]; open != nil && (action.Kind == input.OK || action.Kind == input.Right) {
+				toHome, err := (catalogContext{screen, frame, actions}).run(ctx, sections[view.Section].Label, open)
+				if err != nil {
+					return err
+				}
+				if toHome {
+					view = home.View{}
+				}
+				notice = false
+				shell.Draw(frame, view, now())
+				if err := screen.Present(frame); err != nil {
+					return err
+				}
+				clock.Reset(untilNextMinute(now()))
+				continue
+			}
 			next := navigate(view, action.Kind, sections)
+			if notice {
+				notice = false
+				view = next
+				if err := screen.Present(frame, shell.Draw(frame, view, now())); err != nil {
+					return err
+				}
+				continue
+			}
 			if next == view {
 				continue
 			}

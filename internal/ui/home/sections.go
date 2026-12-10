@@ -21,6 +21,7 @@ type Section struct {
 	Label   string
 	Status  string
 	Ready   bool
+	Launch  bool
 	Summary string
 	Planned []string
 	Groups  []Group
@@ -48,12 +49,24 @@ type Build struct {
 	Output   string
 	Platform string
 	Go       string
+	TV       bool
 }
 
 const plannedCaption = "Planned"
 
 // Sections returns the destinations with their real state in this build.
 func Sections(build Build) []Section {
+	inputFacts := []Fact{
+		{Label: "In this build", Value: "Keyboard in the web view"},
+		{Label: "OK", Value: "Enter"},
+		{Label: "Back", Value: "Backspace or Escape"},
+		{Label: "Home", Value: "Home key"},
+	}
+	if build.TV {
+		inputFacts[0].Value = "HDMI CEC and Linux input"
+		inputFacts[1].Value = "OK or Enter"
+		inputFacts[2].Value = "Back or Backspace"
+	}
 	return []Section{
 		Films: {
 			Label:   "Films and series",
@@ -102,13 +115,7 @@ func Sections(build Build) []Section {
 					{Label: "Safe area", Value: fmt.Sprintf("%d percent of each edge", 100*theme.SafeX/theme.Width)},
 					{Label: "Smallest text", Value: fmt.Sprintf("%d px", theme.MinText)},
 				}},
-				{Label: "Input", Facts: []Fact{
-					{Label: "In this build", Value: "Keyboard in the web view"},
-					{Label: "OK", Value: "Enter"},
-					{Label: "Back", Value: "Backspace or Escape"},
-					{Label: "Home", Value: "Home key"},
-					{Label: "TV remote and controllers", Value: "Not built yet"},
-				}},
+				{Label: "Input", Facts: inputFacts},
 				{Label: "Services", Facts: []Fact{
 					{Label: "Jellyfin", Value: "Coming in phase 2"},
 					{Label: "iglo-music-player", Value: "Coming in phase 3"},

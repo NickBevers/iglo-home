@@ -103,6 +103,13 @@ func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 	return topbar.DrawTime(dst, s.fonts, now)
 }
 
+func (s *Screen) DrawNotice(dst *image.RGBA, message string) {
+	area := hints.Bounds()
+	paint.Fill(dst, area, theme.Background)
+	clipped := dst.SubImage(area).(*image.RGBA)
+	s.fonts.Draw(clipped, image.Pt(area.Min.X, area.Min.Y+theme.HintBaseline), theme.HintSize, theme.Pending, message)
+}
+
 func (s *Screen) drawLocation(dst *image.RGBA, view View) image.Rectangle {
 	if view.InPane {
 		return topbar.DrawLocation(dst, s.fonts, s.sections[view.Section].Label)
@@ -114,7 +121,7 @@ func hintSet(sections []Section, view View) int {
 	switch {
 	case view.InPane:
 		return paneHints
-	case sections[view.Section].Enterable():
+	case sections[view.Section].Enterable() || sections[view.Section].Launch:
 		return openHints
 	}
 	return railHints

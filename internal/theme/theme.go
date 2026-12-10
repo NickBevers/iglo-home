@@ -116,3 +116,29 @@ var (
 	Ready           = color.RGBA{R: 138, G: 212, B: 160, A: 255}
 	Pending         = color.RGBA{R: 232, G: 188, B: 112, A: 255}
 )
+
+// Browser: list, details and poster on media screens.
+const (
+	BrowserTitleY       = 238
+	BrowserNoticeY      = 302
+	BrowserRowsY        = 342
+	BrowserRows         = 7
+	BrowserRowHeight    = 84
+	BrowserListWidth    = 880
+	BrowserGutter       = 64
+	BrowserLabelSize    = 36
+	BrowserLabelY       = 36
+	BrowserSingleY      = 53
+	BrowserDetailY      = 68
+	BrowserDetailSize   = 34
+	BrowserDetailLine   = 50
+	BrowserPosterWidth  = 320
+	BrowserPosterHeight = 480
+)
+
+// Search keyboard dimensions.
+const (
+	SearchKeyWidth  = 110
+	SearchKeyHeight = 84
+	SearchKeyGap    = 8
+)

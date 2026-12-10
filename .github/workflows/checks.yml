@@ -16,12 +16,44 @@ concurrency:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    env:
+      GOPRIVATE: github.com/NickBevers/iglo-music
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+          # The module cache includes private source.
+          cache: false
+
+      - name: Fetch the music API
+        shell: bash
+        env:
+          IGLO_MUSIC_DEPLOY_KEY: ${{ secrets.IGLO_MUSIC_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$IGLO_MUSIC_DEPLOY_KEY" ]]; then
+            printf '%s\n' 'The read-only iglo-music deploy key is unavailable.' >&2
+            exit 1
+          fi
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$IGLO_MUSIC_DEPLOY_KEY" > "$ssh_dir/key"
+          unset IGLO_MUSIC_DEPLOY_KEY
+
+          # Public Ed25519 host key from GitHub Docs, checked 2026-12-10.
+          # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
+          printf '%s\n' 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          printf -v GIT_SSH_COMMAND 'ssh -o BatchMode=yes -o IdentitiesOnly=yes -o IdentityAgent=none -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null -o HostKeyAlgorithms=ssh-ed25519 -o UserKnownHostsFile=%q -i %q' "$ssh_dir/known_hosts" "$ssh_dir/key"
+          export GIT_SSH_COMMAND
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=url.ssh://git@github.com/NickBevers/iglo-music.insteadOf
+          export GIT_CONFIG_VALUE_0=https://github.com/NickBevers/iglo-music
+          go mod download github.com/NickBevers/iglo-music
 
       - name: Formatting
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }

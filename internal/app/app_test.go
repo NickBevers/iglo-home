@@ -57,7 +57,7 @@ func TestRunPresentsEachMove(t *testing.T) {
 		actions <- input.Action{Kind: kind}
 	}
 	close(actions)
-	if err := run(context.Background(), screen, actions, sections, now); err != nil {
+	if err := run(context.Background(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}); err != nil {
 		t.Fatal(err)
 	}
 
