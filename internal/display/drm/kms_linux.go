@@ -308,9 +308,17 @@ func menuModes(modes []modeInfo) []modeInfo {
 	}
 	sorted := slices.DeleteFunc(slices.Clone(modes), rm)
 	slices.SortStableFunc(sorted, func(a, b modeInfo) int {
-		// Prefer a responsive mode at each resolution.
-		if area := int(b.width)*int(b.height) - int(a.width)*int(a.height); area != 0 {
-			return area
+		// Compare the visible menu area. A wider cinema mode adds bars
+		// without increasing the displayed area of a 16:9 interface.
+		left, right := destination(a), destination(b)
+		leftArea, rightArea := left.Dx()*left.Dy(), right.Dx()*right.Dy()
+		if leftArea != rightArea {
+			return rightArea - leftArea
+		}
+		leftBars := int(a.width)*int(a.height) - leftArea
+		rightBars := int(b.width)*int(b.height) - rightArea
+		if leftBars != rightBars {
+			return leftBars - rightBars
 		}
 		if a.refresh != b.refresh {
 			return int(b.refresh) - int(a.refresh)
