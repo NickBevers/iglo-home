@@ -16,18 +16,20 @@ import (
 )
 
 type Row struct {
+	ArtKey  string
 	Title   string
 	Detail  string
 	Summary string
 }
 
 type Page struct {
-	Section string
-	Title   string
-	Notice  string
-	Query   string
-	Typing  bool
-	Rows    []Row
+	Section    string
+	Title      string
+	Notice     string
+	Query      string
+	Typing     bool
+	Rows       []Row
+	Thumbnails map[string]image.Image
 }
 
 type Screen struct {
@@ -50,8 +52,8 @@ func (s *Screen) Draw(dst *image.RGBA, page Page, focus int, poster image.Image,
 	if page.Notice != "" {
 		s.fonts.Draw(dst.SubImage(noticeBounds()).(*image.RGBA), image.Pt(theme.Left, theme.BrowserNoticeY), theme.StatusSize, theme.Secondary, page.Notice)
 	}
-	for i := firstVisible(len(page.Rows), focus); i < min(firstVisible(len(page.Rows), focus)+theme.BrowserRows, len(page.Rows)); i++ {
-		s.drawRow(dst, page.Rows[i], i-firstVisible(len(page.Rows), focus), i == focus)
+	for i := FirstVisible(len(page.Rows), focus); i < min(FirstVisible(len(page.Rows), focus)+theme.BrowserRows, len(page.Rows)); i++ {
+		s.drawRow(dst, page, page.Rows[i], i-FirstVisible(len(page.Rows), focus), i == focus)
 	}
 	s.DrawDetails(dst, page, focus, poster)
 	if page.Typing {
@@ -66,18 +68,18 @@ func (s *Screen) Draw(dst *image.RGBA, page Page, focus int, poster image.Image,
 }
 
 func (s *Screen) DrawFocus(dst *image.RGBA, page Page, previous, focus int) []image.Rectangle {
-	before, after := firstVisible(len(page.Rows), previous), firstVisible(len(page.Rows), focus)
+	before, after := FirstVisible(len(page.Rows), previous), FirstVisible(len(page.Rows), focus)
 	if before == after {
 		return []image.Rectangle{
-			s.drawRow(dst, page.Rows[previous], previous-before, false),
-			s.drawRow(dst, page.Rows[focus], focus-after, true),
+			s.drawRow(dst, page, page.Rows[previous], previous-before, false),
+			s.drawRow(dst, page, page.Rows[focus], focus-after, true),
 			s.DrawDetails(dst, page, focus, nil),
 		}
 	}
 	rows := image.Rect(theme.Left, theme.BrowserRowsY, theme.Left+theme.BrowserListWidth, theme.BrowserRowsY+theme.BrowserRows*theme.BrowserRowHeight)
 	paint.Fill(dst, rows, theme.Background)
 	for i := after; i < min(after+theme.BrowserRows, len(page.Rows)); i++ {
-		s.drawRow(dst, page.Rows[i], i-after, i == focus)
+		s.drawRow(dst, page, page.Rows[i], i-after, i == focus)
 	}
 	return []image.Rectangle{rows, s.DrawDetails(dst, page, focus, nil)}
 }
@@ -124,10 +126,10 @@ func (s *Screen) DrawChanges(dst *image.RGBA, before, after Page, focus int, pos
 		s.fonts.Draw(dst.SubImage(area).(*image.RGBA), image.Pt(theme.Left, theme.BrowserNoticeY), theme.StatusSize, theme.Secondary, after.Notice)
 		changes = append(changes, area)
 	}
-	first := firstVisible(len(after.Rows), focus)
+	first := FirstVisible(len(after.Rows), focus)
 	for i := first; i < min(first+theme.BrowserRows, len(after.Rows)); i++ {
 		if before.Rows[i] != after.Rows[i] {
-			changes = append(changes, s.drawRow(dst, after.Rows[i], i-first, i == focus))
+			changes = append(changes, s.drawRow(dst, after, after.Rows[i], i-first, i == focus))
 			if i == focus {
 				changes = append(changes, s.DrawDetails(dst, after, focus, poster))
 			}
@@ -148,7 +150,7 @@ func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 	return topbar.DrawTime(dst, s.fonts, now)
 }
 
-func (s *Screen) drawRow(dst *image.RGBA, row Row, index int, focused bool) image.Rectangle {
+func (s *Screen) drawRow(dst *image.RGBA, page Page, row Row, index int, focused bool) image.Rectangle {
 	top := theme.BrowserRowsY + index*theme.BrowserRowHeight
 	area := image.Rect(theme.Left, top, theme.Left+theme.BrowserListWidth, top+theme.BrowserRowHeight)
 	look := list.Plain
@@ -158,6 +160,16 @@ func (s *Screen) drawRow(dst *image.RGBA, row Row, index int, focused bool) imag
 	ink := list.Row(dst, area, look)
 	clipped := dst.SubImage(area.Inset(theme.FocusRing)).(*image.RGBA)
 	left := area.Min.X + theme.RowPadding
+	if row.ArtKey != "" {
+		slot := image.Rect(area.Min.X+theme.BrowserThumbInset, top+theme.BrowserThumbInset/2,
+			area.Min.X+theme.BrowserThumbInset+theme.BrowserThumbWidth, top+theme.BrowserThumbInset/2+theme.BrowserThumbHeight)
+		if thumb := page.Thumbnails[row.ArtKey]; thumb != nil {
+			size := thumb.Bounds().Size()
+			origin := image.Pt(slot.Min.X+(slot.Dx()-size.X)/2, slot.Min.Y+(slot.Dy()-size.Y)/2)
+			draw.Draw(clipped, image.Rectangle{Min: origin, Max: origin.Add(size)}, thumb, thumb.Bounds().Min, draw.Over)
+		}
+		left = slot.Max.X + theme.BrowserThumbInset
+	}
 	baseline := top + theme.BrowserLabelY
 	if row.Detail == "" {
 		baseline = top + theme.BrowserSingleY
@@ -169,7 +181,20 @@ func (s *Screen) drawRow(dst *image.RGBA, row Row, index int, focused bool) imag
 	return area
 }
 
-func firstVisible(length, focus int) int {
+// DrawThumbnail redraws only visible rows that use the changed artwork.
+func (s *Screen) DrawThumbnail(dst *image.RGBA, page Page, focus int, key string) []image.Rectangle {
+	first := FirstVisible(len(page.Rows), focus)
+	var damage []image.Rectangle
+	for i := first; i < min(first+theme.BrowserRows, len(page.Rows)); i++ {
+		if page.Rows[i].ArtKey == key {
+			damage = append(damage, s.drawRow(dst, page, page.Rows[i], i-first, i == focus))
+		}
+	}
+	return damage
+}
+
+// FirstVisible gives the first row in the viewport for a focused index.
+func FirstVisible(length, focus int) int {
 	return min(max(0, focus-theme.BrowserRows+1), max(0, length-theme.BrowserRows))
 }
 

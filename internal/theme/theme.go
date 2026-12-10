@@ -119,26 +119,31 @@ var (
 
 // Browser: list, details and poster on media screens.
 const (
-	BrowserTitleY       = 238
-	BrowserNoticeY      = 302
-	BrowserRowsY        = 342
-	BrowserRows         = 7
-	BrowserRowHeight    = 84
-	BrowserListWidth    = 880
-	BrowserGutter       = 64
-	BrowserLabelSize    = 36
-	BrowserLabelY       = 36
-	BrowserSingleY      = 53
-	BrowserDetailY      = 68
-	BrowserDetailSize   = 34
-	BrowserDetailLine   = 50
-	BrowserPosterWidth  = 320
-	BrowserPosterHeight = 480
+	BrowserTitleY        = 238
+	BrowserNoticeY       = 302
+	BrowserRowsY         = 342
+	BrowserRows          = 6
+	BrowserRowHeight     = 100
+	BrowserListWidth     = 880
+	BrowserGutter        = 64
+	BrowserLabelSize     = 36
+	BrowserLabelY        = 42
+	BrowserSingleY       = 59
+	BrowserDetailY       = 75
+	BrowserDetailSize    = 34
+	BrowserDetailLine    = 50
+	BrowserPosterWidth   = 320
+	BrowserPosterHeight  = 480
+	BrowserEpisodeHeight = 180
+	BrowserThumbWidth    = 100
+	BrowserThumbHeight   = 84
+	BrowserThumbInset    = 12
 )
 
 // Search keyboard dimensions.
 const (
-	SearchKeyWidth  = 110
-	SearchKeyHeight = 84
-	SearchKeyGap    = 8
+	SearchKeyWidth    = 110
+	SearchKeyHeight   = 84
+	SearchKeyGap      = 8
+	SearchKeyBaseline = 53
 )
