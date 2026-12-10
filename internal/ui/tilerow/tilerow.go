@@ -2,7 +2,6 @@ package tilerow
 
 import (
 	"image"
-	"image/color"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
@@ -10,15 +9,16 @@ import (
 )
 
 type Tile struct {
-	Label         string
-	Icon          Icon
-	Accent        color.RGBA
-	AccentSurface color.RGBA
+	Label string
+	Icon  Icon
 }
 
 type Row []Tile
 
 func (r Row) Draw(dst *image.RGBA, fonts *text.Fonts, focus int) {
+	bounds := navigationBounds()
+	paint.Rounded(dst, bounds, theme.NavigationRadius, theme.Border)
+	paint.Rounded(dst, bounds.Inset(theme.NavigationBorder), theme.NavigationRadius-theme.NavigationBorder, theme.Navigation)
 	for index := range r {
 		r.drawTile(dst, fonts, index, index == focus)
 	}
@@ -41,26 +41,28 @@ func (r Row) DrawFocus(dst *image.RGBA, fonts *text.Fonts, previous, next int) [
 
 func (r Row) drawTile(dst *image.RGBA, fonts *text.Fonts, index int, focused bool) image.Rectangle {
 	tile := r[index]
-	focusMargin := theme.FocusGap + theme.FocusWidth
-	available := theme.Width - 2*(theme.SafeX+focusMargin) - (len(r)-1)*theme.TileGap
-	width := available / len(r)
-	x := theme.SafeX + focusMargin + index*(width+theme.TileGap)
-	bounds := image.Rect(x, theme.TileY, x+width, theme.TileY+theme.TileHeight)
-	damage := bounds.Inset(-focusMargin)
-	paint.Fill(dst, damage, theme.Background)
+	row := navigationBounds().Inset(theme.NavigationInset)
+	x := row.Min.X + index*row.Dx()/len(r)
+	right := row.Min.X + (index+1)*row.Dx()/len(r)
+	bounds := image.Rect(x, row.Min.Y, right, row.Max.Y)
+	paint.Fill(dst, bounds, theme.Navigation)
 
-	fill := theme.Surface
+	ink := theme.Text
 	if focused {
-		paint.Rounded(dst, damage, theme.TileRadius+focusMargin, theme.Focus)
-		paint.Rounded(dst, damage.Inset(theme.FocusWidth), theme.TileRadius+theme.FocusGap, theme.Background)
-		fill = theme.FocusSurface
+		paint.Rounded(dst, bounds, theme.TileRadius, theme.Selected)
+		ink = theme.SelectedInk
 	}
-	paint.Rounded(dst, bounds, theme.TileRadius, fill)
 
-	accentMin := bounds.Min.Add(image.Pt(theme.TilePadding, theme.TileIconOffset))
-	accent := image.Rectangle{Min: accentMin, Max: accentMin.Add(image.Pt(theme.TileAccent, theme.TileAccent))}
-	paint.Rounded(dst, accent, theme.TileRadius, tile.AccentSurface)
-	drawIcon(dst, accent, tile.Icon, tile.Accent)
-	fonts.Draw(dst, image.Pt(bounds.Min.X+theme.TilePadding, bounds.Max.Y-theme.TileLabelLift), theme.BodySize, theme.Text, tile.Label)
-	return damage
+	labelWidth := fonts.Width(theme.TileLabelSize, tile.Label)
+	contentWidth := theme.IconSize + theme.TileIconGap + labelWidth
+	left := bounds.Min.X + (bounds.Dx()-contentWidth)/2
+	centerY := bounds.Min.Y + bounds.Dy()/2
+	icon := image.Rect(left, centerY-theme.IconSize/2, left+theme.IconSize, centerY+theme.IconSize/2)
+	drawIcon(dst, icon, tile.Icon, ink)
+	fonts.Draw(dst, image.Pt(icon.Max.X+theme.TileIconGap, centerY+theme.TileLabelSize/3), theme.TileLabelSize, ink, tile.Label)
+	return bounds
+}
+
+func navigationBounds() image.Rectangle {
+	return image.Rect(theme.SafeX, theme.NavigationY, theme.Width-theme.SafeX, theme.NavigationY+theme.NavigationHeight)
 }

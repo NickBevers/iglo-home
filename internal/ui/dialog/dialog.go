@@ -13,7 +13,7 @@ import (
 func Draw(dst *image.RGBA, fonts *text.Fonts, title string, lines []string) image.Rectangle {
 	titleHeight := theme.TitleSize + theme.PanelGap
 	height := 2*theme.PanelPadding + titleHeight + len(lines)*theme.ListRowHeight
-	left := (theme.Width - theme.PanelWidth) / 2
+	left := theme.SafeX
 	bounds := image.Rect(left, theme.PanelY, left+theme.PanelWidth, min(theme.PanelY+height, theme.Height-theme.SafeY))
 	paint.Rounded(dst, bounds, theme.PanelRadius, theme.Surface)
 	content := bounds.Inset(theme.PanelPadding)

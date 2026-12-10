@@ -1,12 +1,15 @@
 package home
 
 import (
+	"bytes"
+	_ "embed"
 	"image"
+	"image/draw"
+	"image/jpeg"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/dialog"
-	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 	"github.com/NickBevers/iglo-home/internal/ui/tilerow"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
@@ -21,11 +24,14 @@ const (
 )
 
 var tiles = [TileCount]tilerow.Tile{
-	Films:    {Label: "Films and series", Icon: tilerow.Film, Accent: theme.FilmAccent, AccentSurface: theme.FilmSurface},
-	Music:    {Label: "Music", Icon: tilerow.Music, Accent: theme.MusicAccent, AccentSurface: theme.MusicSurface},
-	Games:    {Label: "Games", Icon: tilerow.Games, Accent: theme.GamesAccent, AccentSurface: theme.GamesSurface},
-	Settings: {Label: "Settings", Icon: tilerow.Settings, Accent: theme.SettingsAccent, AccentSurface: theme.SettingsSurface},
+	Films:    {Label: "Films and series", Icon: tilerow.Film},
+	Music:    {Label: "Music", Icon: tilerow.Music},
+	Games:    {Label: "Games", Icon: tilerow.Games},
+	Settings: {Label: "Settings", Icon: tilerow.Settings},
 }
+
+//go:embed aurora.jpg
+var aurora []byte
 
 func TileLabel(index int) string {
 	if index < 0 || index >= TileCount {
@@ -36,7 +42,8 @@ func TileLabel(index int) string {
 
 // Screen draws the home screen and its panels into a caller-owned buffer.
 type Screen struct {
-	fonts *text.Fonts
+	fonts    *text.Fonts
+	backdrop *image.RGBA
 }
 
 func New() (*Screen, error) {
@@ -44,12 +51,19 @@ func New() (*Screen, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Screen{fonts: fonts}, nil
+	photo, err := jpeg.Decode(bytes.NewReader(aurora))
+	if err != nil {
+		return nil, err
+	}
+	backdrop := image.NewRGBA(photo.Bounds())
+	draw.Draw(backdrop, backdrop.Bounds(), photo, photo.Bounds().Min, draw.Src)
+	return &Screen{fonts: fonts, backdrop: backdrop}, nil
 }
 
 func (s *Screen) Draw(dst *image.RGBA, focus int, now time.Time) image.Rectangle {
-	paint.Fill(dst, dst.Bounds(), theme.Background)
-	topbar.Draw(dst, s.fonts, now)
+	draw.Draw(dst, dst.Bounds(), s.backdrop, dst.Bounds().Min, draw.Src)
+	s.fonts.Draw(dst, image.Pt(theme.SafeX, theme.HomeTitleBaseline), theme.HomeTitleSize, theme.Text, "Iglo Home")
+	s.DrawTime(dst, now)
 	tilerow.Row(tiles[:]).Draw(dst, s.fonts, focus)
 	return dst.Bounds()
 }
@@ -63,7 +77,7 @@ func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 }
 
 func (s *Screen) DrawPanel(dst *image.RGBA, title string, lines []string, now time.Time) image.Rectangle {
-	paint.Fill(dst, dst.Bounds(), theme.Background)
+	draw.Draw(dst, dst.Bounds(), s.backdrop, dst.Bounds().Min, draw.Src)
 	topbar.Draw(dst, s.fonts, now)
 	dialog.Draw(dst, s.fonts, title, lines)
 	return dst.Bounds()
