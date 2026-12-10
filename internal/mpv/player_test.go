@@ -203,14 +203,44 @@ func TestMPVProcessHelper(t *testing.T) {
 	var watched []string
 	var nextID int64
 	headerReceived := false
+	progressSeen := false
 	for {
-		var req command
-		if err := dec.Decode(&req); err != nil {
+		var wire struct {
+			Arguments json.RawMessage `json:"command"`
+			RequestID int64           `json:"request_id"`
+		}
+		if err := dec.Decode(&wire); err != nil {
 			t.Fatal(err)
 		}
 		nextID++
-		if req.RequestID != nextID || len(req.Arguments) == 0 {
-			t.Fatalf("out of order or empty command: %v", req)
+		if wire.RequestID != nextID || len(wire.Arguments) == 0 {
+			t.Fatalf("out of order or empty command: %s", wire.Arguments)
+		}
+		if wire.Arguments[0] == '{' {
+			var overlay struct {
+				Name   string `json:"name"`
+				Format string `json:"format"`
+				ASS    string `json:"data"`
+				Width  int    `json:"res_x"`
+				Height int    `json:"res_y"`
+			}
+			if err := json.Unmarshal(wire.Arguments, &overlay); err != nil {
+				t.Fatal(err)
+			}
+			if overlay.Name != "osd-overlay" || overlay.Format != "ass-events" || overlay.Width != 1920 ||
+				overlay.Height != 1080 || !strings.Contains(overlay.ASS, `\pos(0,972)`) {
+				t.Fatalf("unexpected timeline command %s", wire.Arguments)
+			}
+			send(message{RequestID: wire.RequestID, Error: "success"})
+			if !progressSeen {
+				progressSeen = true
+				send(message{Event: PropertyChanged, Name: "duration", Data: json.RawMessage("90")})
+			}
+			continue
+		}
+		req := command{RequestID: wire.RequestID}
+		if err := json.Unmarshal(wire.Arguments, &req.Arguments); err != nil || len(req.Arguments) == 0 {
+			t.Fatalf("invalid command: %s", wire.Arguments)
 		}
 		var sendAfterReply []message
 		switch req.Arguments[0] {
@@ -250,13 +280,8 @@ func TestMPVProcessHelper(t *testing.T) {
 			}
 			// A pending event can arrive before the reply.
 			send(message{Event: PropertyChanged, Name: "pause", Data: json.RawMessage("true")})
-		case "show-progress":
-			if len(req.Arguments) != 1 {
-				t.Fatalf("unexpected progress command %v", req.Arguments)
-			}
-			sendAfterReply = append(sendAfterReply, message{Event: PropertyChanged, Name: "duration", Data: json.RawMessage("90")})
-		case "osd-msg-bar":
-			if !reflect.DeepEqual(req.Arguments[1:], []any{"seek", float64(10), "relative"}) {
+		case "no-osd":
+			if !progressSeen || !reflect.DeepEqual(req.Arguments[1:], []any{"seek", float64(10), "relative"}) {
 				t.Fatalf("unexpected seek command %v", req.Arguments)
 			}
 			sendAfterReply = append(sendAfterReply, message{Event: PropertyChanged, Name: "time-pos", Data: json.RawMessage("13.5")})

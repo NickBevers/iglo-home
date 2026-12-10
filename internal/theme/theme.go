@@ -202,3 +202,22 @@ var (
 	MusicOnMint     = color.RGBA{R: 11, G: 59, B: 40, A: 255}
 	MusicRangeTrack = color.RGBA{R: 95, G: 112, B: 107, A: 255}
 )
+
+// Playback uses the bottom tenth of mpv's 1920 by 1080 layout.
+const (
+	PlaybackPanelHeight  = Height / 10
+	PlaybackGradientStep = 2
+	PlaybackTimeY        = Height - 73
+	PlaybackTrackY       = Height - 55
+	PlaybackTrackHeight  = 8
+	PlaybackThumbWidth   = 4
+	PlaybackThumbHeight  = 16
+	PlaybackTextOutline  = 2
+	PlaybackVisibility   = 4 * time.Second
+)
+
+var (
+	PlaybackShade            = color.RGBA{R: 32, G: 33, B: 36, A: 255}
+	PlaybackTrack            = color.RGBA{R: 112, G: 122, B: 136, A: 255}
+	PlaybackTextOutlineColor = color.RGBA{R: 13, G: 15, B: 18, A: 255}
+)
