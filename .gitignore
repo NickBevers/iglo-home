@@ -1,0 +1,5 @@
+# Binaries from go build in the repository root.
+/iglo-home
+/drmtest
+/cectest
+/dist/
