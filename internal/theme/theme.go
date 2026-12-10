@@ -165,3 +165,40 @@ const (
 	LauncherPanPeriod      = 28 * time.Second
 	LauncherPanInterval    = 160 * time.Millisecond
 )
+
+// Music uses the dark palette of the dedicated Iglo Music web player.
+const (
+	MusicTabsTop       = 156
+	MusicTabsWidth     = 780
+	MusicTabHeight     = 72
+	MusicTabGap        = 12
+	MusicCoverTop      = 294
+	MusicCoverSize     = 580
+	MusicPanelLeft     = Left + MusicCoverSize + 104
+	MusicTitleTop      = 385
+	MusicTitleSize     = 72
+	MusicMetaSize      = 36
+	MusicArtistY       = 462
+	MusicAlbumY        = 510
+	MusicProgressY     = 576
+	MusicProgressH     = 10
+	MusicTimeY         = 632
+	MusicControlsY     = 690
+	MusicControlSize   = 100
+	MusicControlGap    = 32
+	MusicControlLabelY = 846
+	MusicNoticeY       = 932
+	MusicIconSize      = 30
+	MusicIconStroke    = 6
+)
+
+var (
+	MusicBackground = color.RGBA{R: 14, G: 21, B: 20, A: 255}
+	MusicSurface    = color.RGBA{R: 23, G: 33, B: 32, A: 255}
+	MusicRaised     = color.RGBA{R: 32, G: 45, B: 43, A: 255}
+	MusicText       = color.RGBA{R: 238, G: 244, B: 241, A: 255}
+	MusicMuted      = color.RGBA{R: 165, G: 181, B: 175, A: 255}
+	MusicMint       = color.RGBA{R: 155, G: 224, B: 191, A: 255}
+	MusicOnMint     = color.RGBA{R: 11, G: 59, B: 40, A: 255}
+	MusicRangeTrack = color.RGBA{R: 95, G: 112, B: 107, A: 255}
+)

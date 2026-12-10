@@ -48,7 +48,7 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	var control func(context.Context, input.Kind) error
 	if options.Music != nil {
-		media[home.Music] = (musicScreen{options.Music}).root
+		media[home.Music] = (musicScreen{options.Music}).nowPlaying
 		enableSection(sections, home.Music, "iglo-music-player", "Browse your library, manage the queue and see what is playing.")
 		control = func(ctx context.Context, action input.Kind) error { return ControlMusic(ctx, options.Music, action) }
 	}

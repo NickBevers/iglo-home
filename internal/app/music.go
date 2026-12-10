@@ -5,22 +5,23 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"math"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/music"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-music/api"
 )
 
 type musicScreen struct{ client *music.Client }
 
-func (m musicScreen) root(context.Context) (catalogPage, error) {
-	return catalogPage{title: "Music", entries: []catalogEntry{
-		link("Now playing", "Cover, progress and playback controls", m.nowPlaying),
-		link("Queue", "View and edit what plays next", m.queue),
-		link("Artists", "", m.artists),
+func (m musicScreen) library(context.Context) (catalogPage, error) {
+	return catalogPage{title: "Library", entries: []catalogEntry{
 		link("Albums", "", m.albums),
+		link("Artists", "", m.artists),
 		link("Genres", "", m.genres),
 		link("Playlists", "", m.playlists),
 		link("Search", "Artists, albums and tracks", searchPage(m.search)),
@@ -28,33 +29,48 @@ func (m musicScreen) root(context.Context) (catalogPage, error) {
 }
 
 func (m musicScreen) nowPlaying(ctx context.Context) (catalogPage, error) {
+	player := &musicplayer.State{}
+	page := catalogPage{title: "Now playing", refresh: 2 * time.Second, player: player, entries: []catalogEntry{
+		{row: browser.Row{Title: "Now playing"}, reload: true},
+		link("Queue", "", m.queue),
+		link("Library", "", m.library),
+	}}
 	state, err := m.client.State(ctx)
 	if err != nil {
-		return catalogPage{}, err
+		return page, nil
 	}
-	page := catalogPage{title: "Now playing", refresh: 2 * time.Second}
+	player.Connected = true
 	if state.Track == nil {
-		page.notice = "Choose music to start playback."
+		page.notice = "Choose a track from Library."
 		return page, nil
 	}
 	track := *state.Track
-	label := "Play"
-	if state.State == api.Playing || state.State == api.Loading {
-		label = "Pause"
+	if state.Index >= 0 && state.Index < len(state.Queue)-1 {
+		player.Upcoming = state.Queue[state.Index+1].Title
 	}
-	page.notice = fmt.Sprintf("%s · %s", track.Title, track.Artist)
+	player.Title, player.Artist, player.Album = track.Title, track.Artist, track.Album
+	if player.Title == "" {
+		player.Title = "Unknown track"
+	}
+	player.Playing = state.State == api.Playing || state.State == api.Loading
+	player.Position, player.Duration = trackTime(state.Position), trackTime(track.Duration)
+	if track.Duration > 0 {
+		player.Progress = int(math.Round(1000 * min(1, max(0, state.Position/track.Duration))))
+	}
 	if state.Error != "" {
 		page.notice = "The player could not finish this track."
 	}
-	transport := m.act(label, m.client.Toggle)
-	transport.row.Detail = fmt.Sprintf("%s / %s", trackTime(state.Position), trackTime(track.Duration))
-	transport.row.Summary = track.Album
-	page.entries = []catalogEntry{
-		m.cover(track.AlbumID, transport),
-		m.cover(track.AlbumID, m.act("Previous track", m.client.Previous)),
-		m.cover(track.AlbumID, m.act("Next track", m.client.Next)),
-		m.cover(track.AlbumID, m.act("Stop", m.client.Stop)),
-		link("Queue", "", m.queue),
+	page.entries = append(page.entries,
+		m.act("Previous", m.client.Previous),
+		m.act("Play or pause", m.client.Toggle),
+		m.act("Next", m.client.Next),
+		m.act("Stop", m.client.Stop),
+	)
+	page.initialFocus = musicplayer.Toggle
+	for i, entry := range page.entries {
+		entry = m.cover(track.AlbumID, entry)
+		entry.artSize = image.Pt(theme.MusicCoverSize, theme.MusicCoverSize)
+		page.entries[i] = entry
 	}
 	return page, nil
 }
