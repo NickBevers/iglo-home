@@ -1,3 +1,4 @@
+// Package topbar draws where you are and the date and time.
 package topbar
 
 import (
@@ -9,16 +10,34 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
-func Draw(dst *image.RGBA, fonts *text.Fonts, title string, now time.Time) {
-	fonts.Draw(dst, image.Pt(theme.ColumnLeft+theme.MenuPadding, theme.HeaderBaseline), theme.TitleSize, theme.Text, title)
-	DrawTime(dst, fonts, now)
+const root = "Home"
+
+// DrawLocation draws Home, or Home and the open section after it.
+func DrawLocation(dst *image.RGBA, fonts *text.Fonts, section string) image.Rectangle {
+	damage := image.Rect(theme.Left, theme.SafeY, theme.Left+theme.HeaderWidth, theme.HeaderBaseline+theme.HeaderSpacing)
+	paint.Fill(dst, damage, theme.Background)
+	at := image.Pt(theme.Left, theme.HeaderBaseline)
+	if section == "" {
+		fonts.Draw(dst, at, theme.HeaderSize, theme.Text, root)
+		return damage
+	}
+	fonts.Draw(dst, at, theme.HeaderSize, theme.Secondary, root)
+	at.X += fonts.Width(theme.HeaderSize, root)
+	fonts.Draw(dst, at, theme.HeaderSize, theme.Secondary, theme.Separator)
+	at.X += fonts.Width(theme.HeaderSize, theme.Separator)
+	fonts.Draw(dst, at, theme.HeaderSize, theme.Text, section)
+	return damage
 }
 
+// DrawTime draws the date and the time against the right edge.
 func DrawTime(dst *image.RGBA, fonts *text.Fonts, now time.Time) image.Rectangle {
-	right := theme.ColumnRight - theme.MenuPadding
-	damage := image.Rect(right-theme.ClockWidth, theme.HeaderY, right, theme.HeaderBaseline+theme.ClockSize/3)
+	damage := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.Right, theme.HeaderBaseline+theme.HeaderSpacing)
 	paint.Fill(dst, damage, theme.Background)
-	label := now.Format(theme.ClockFormat)
-	fonts.Draw(dst, image.Pt(right-fonts.Width(theme.ClockSize, label), theme.HeaderBaseline), theme.ClockSize, theme.Secondary, label)
+	clock := now.Format(theme.ClockFormat)
+	x := theme.Right - fonts.Width(theme.ClockSize, clock)
+	fonts.Draw(dst, image.Pt(x, theme.HeaderBaseline), theme.ClockSize, theme.Text, clock)
+	date := now.Format(theme.DateFormat)
+	x -= theme.DateGap + fonts.Width(theme.DateSize, date)
+	fonts.Draw(dst, image.Pt(x, theme.HeaderBaseline), theme.DateSize, theme.Secondary, date)
 	return damage
 }
