@@ -10,9 +10,11 @@ import (
 )
 
 type Config struct {
-	DRM   DRM   `json:"drm"`
-	Input Input `json:"input"`
-	MPV   MPV   `json:"mpv"`
+	StateDir string   `json:"state_dir"`
+	Jellyfin Jellyfin `json:"jellyfin"`
+	DRM      DRM      `json:"drm"`
+	Input    Input    `json:"input"`
+	MPV      MPV      `json:"mpv"`
 }
 
 type DRM struct {
@@ -32,6 +34,20 @@ type MPV struct {
 	DRMMode     string `json:"drm_mode"`
 	HWDec       string `json:"hwdec"`
 	AudioDevice string `json:"audio_device"`
+	DRMFormat   string `json:"drm_format"`
+	AudioSPDIF  string `json:"audio_spdif"`
+}
+
+type LanguagePreference struct {
+	Audio     string `json:"audio"`
+	Subtitles string `json:"subtitles"`
+}
+
+type Jellyfin struct {
+	Libraries        map[string]LanguagePreference `json:"libraries"`
+	URL              string                        `json:"url"`
+	AudioLanguage    string                        `json:"audio_language"`
+	SubtitleLanguage string                        `json:"subtitle_language"`
 }
 
 // Load returns the defaults when path is empty.

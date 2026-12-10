@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/NickBevers/iglo-home/internal/discovery"
 )
 
 const maxResponse = 16 << 20
@@ -37,10 +39,16 @@ func New(rawURL, deviceID, version string) (*Client, error) {
 		return nil, errors.New("Jellyfin needs a device ID")
 	}
 	base.Path = strings.TrimRight(base.Path, "/")
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	if strings.HasSuffix(strings.ToLower(strings.TrimSuffix(base.Hostname(), ".")), ".local") {
+		transport.Proxy = nil
+		transport.DialContext = (&discovery.Dialer{}).DialContext
+	}
 	return &Client{
 		base: base, device: deviceID, version: version,
 		http: &http.Client{
-			Timeout: 10 * time.Second,
+			Timeout:   10 * time.Second,
+			Transport: transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},

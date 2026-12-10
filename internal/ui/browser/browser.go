@@ -1,0 +1,155 @@
+// Package browser draws shared media navigation for the television.
+package browser
+
+import (
+	"image"
+	"image/draw"
+	"time"
+
+	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/hints"
+	"github.com/NickBevers/iglo-home/internal/ui/list"
+	"github.com/NickBevers/iglo-home/internal/ui/paint"
+	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
+	"github.com/NickBevers/iglo-home/internal/ui/text"
+	"github.com/NickBevers/iglo-home/internal/ui/topbar"
+)
+
+type Row struct {
+	Title   string
+	Detail  string
+	Summary string
+}
+
+type Page struct {
+	Section string
+	Title   string
+	Notice  string
+	Query   string
+	Typing  bool
+	Rows    []Row
+}
+
+type Screen struct {
+	fonts *text.Fonts
+}
+
+func New() (*Screen, error) {
+	fonts, err := text.New()
+	if err != nil {
+		return nil, err
+	}
+	return &Screen{fonts: fonts}, nil
+}
+
+func (s *Screen) Draw(dst *image.RGBA, page Page, focus int, poster image.Image, now time.Time) image.Rectangle {
+	paint.Fill(dst, dst.Bounds(), theme.Background)
+	topbar.DrawLocation(dst, s.fonts, page.Section)
+	topbar.DrawTime(dst, s.fonts, now)
+	s.fonts.Draw(dst.SubImage(titleBounds()).(*image.RGBA), image.Pt(theme.Left, theme.BrowserTitleY), theme.TitleSize, theme.Text, page.Title)
+	if page.Notice != "" {
+		s.fonts.Draw(dst.SubImage(noticeBounds()).(*image.RGBA), image.Pt(theme.Left, theme.BrowserNoticeY), theme.StatusSize, theme.Secondary, page.Notice)
+	}
+	for i := firstVisible(len(page.Rows), focus); i < min(firstVisible(len(page.Rows), focus)+theme.BrowserRows, len(page.Rows)); i++ {
+		s.drawRow(dst, page.Rows[i], i-firstVisible(len(page.Rows), focus), i == focus)
+	}
+	s.DrawDetails(dst, page, focus, poster)
+	if page.Typing {
+		searchkeys.Draw(dst, s.fonts, focus)
+		hints.Draw(dst, s.fonts, []hints.Hint{{Key: "OK", Action: "Choose key"}, {Key: "Back", Action: "Delete or return"}, {Key: "Home", Action: "Home"}})
+	} else if len(page.Rows) > 0 {
+		hints.Draw(dst, s.fonts, []hints.Hint{{Key: "Up and Down", Action: "Move"}, {Key: "OK", Action: "Open"}, {Key: "Back", Action: "Return"}})
+	} else {
+		hints.Draw(dst, s.fonts, []hints.Hint{{Key: "Back", Action: "Return"}, {Key: "Home", Action: "Home"}})
+	}
+	return dst.Bounds()
+}
+
+func (s *Screen) DrawFocus(dst *image.RGBA, page Page, previous, focus int) []image.Rectangle {
+	before, after := firstVisible(len(page.Rows), previous), firstVisible(len(page.Rows), focus)
+	if before == after {
+		return []image.Rectangle{
+			s.drawRow(dst, page.Rows[previous], previous-before, false),
+			s.drawRow(dst, page.Rows[focus], focus-after, true),
+			s.DrawDetails(dst, page, focus, nil),
+		}
+	}
+	rows := image.Rect(theme.Left, theme.BrowserRowsY, theme.Left+theme.BrowserListWidth, theme.BrowserRowsY+theme.BrowserRows*theme.BrowserRowHeight)
+	paint.Fill(dst, rows, theme.Background)
+	for i := after; i < min(after+theme.BrowserRows, len(page.Rows)); i++ {
+		s.drawRow(dst, page.Rows[i], i-after, i == focus)
+	}
+	return []image.Rectangle{rows, s.DrawDetails(dst, page, focus, nil)}
+}
+
+func (s *Screen) DrawDetails(dst *image.RGBA, page Page, focus int, poster image.Image) image.Rectangle {
+	area := detailsBounds()
+	paint.Fill(dst, area, theme.Background)
+	if page.Typing {
+		clipped := dst.SubImage(area).(*image.RGBA)
+		s.fonts.Draw(clipped, image.Pt(area.Min.X, area.Min.Y+theme.StatusSize), theme.StatusSize, theme.Text, page.Query)
+		return area
+	}
+	if focus < 0 || focus >= len(page.Rows) {
+		return area
+	}
+	row := page.Rows[focus]
+	textArea := area
+	if poster != nil {
+		rect := image.Rectangle{Min: image.Pt(area.Max.X-theme.BrowserPosterWidth, area.Min.Y)}
+		rect.Max = rect.Min.Add(poster.Bounds().Size())
+		draw.Draw(dst, rect.Intersect(area), poster, poster.Bounds().Min, draw.Over)
+		textArea.Max.X = rect.Min.X - theme.BrowserGutter
+	}
+	clipped := dst.SubImage(textArea).(*image.RGBA)
+	y := textArea.Min.Y + theme.BrowserDetailSize
+	for _, line := range s.fonts.Wrap(theme.BrowserDetailSize, textArea.Dx(), row.Summary) {
+		if y >= textArea.Max.Y {
+			break
+		}
+		s.fonts.Draw(clipped, image.Pt(textArea.Min.X, y), theme.BrowserDetailSize, theme.Secondary, line)
+		y += theme.BrowserDetailLine
+	}
+	return area
+}
+
+func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
+	return topbar.DrawTime(dst, s.fonts, now)
+}
+
+func (s *Screen) drawRow(dst *image.RGBA, row Row, index int, focused bool) image.Rectangle {
+	top := theme.BrowserRowsY + index*theme.BrowserRowHeight
+	area := image.Rect(theme.Left, top, theme.Left+theme.BrowserListWidth, top+theme.BrowserRowHeight)
+	look := list.Plain
+	if focused {
+		look = list.Focused
+	}
+	ink := list.Row(dst, area, look)
+	clipped := dst.SubImage(area.Inset(theme.FocusRing)).(*image.RGBA)
+	left := area.Min.X + theme.RowPadding
+	baseline := top + theme.BrowserLabelY
+	if row.Detail == "" {
+		baseline = top + theme.BrowserSingleY
+	}
+	s.fonts.Draw(clipped, image.Pt(left, baseline), theme.BrowserLabelSize, ink, row.Title)
+	if row.Detail != "" {
+		s.fonts.Draw(clipped, image.Pt(left, top+theme.BrowserDetailY), theme.MinText, theme.Secondary, row.Detail)
+	}
+	return area
+}
+
+func firstVisible(length, focus int) int {
+	return min(max(0, focus-theme.BrowserRows+1), max(0, length-theme.BrowserRows))
+}
+
+func titleBounds() image.Rectangle {
+	return image.Rect(theme.Left, theme.BodyTop, theme.Right, theme.BrowserNoticeY-theme.StatusSize)
+}
+
+func noticeBounds() image.Rectangle {
+	return image.Rect(theme.Left, theme.BrowserNoticeY-theme.StatusSize, theme.Right, theme.BrowserRowsY)
+}
+
+func detailsBounds() image.Rectangle {
+	return image.Rect(theme.Left+theme.BrowserListWidth+theme.BrowserGutter, theme.BrowserRowsY, theme.Right, theme.BodyBottom)
+}

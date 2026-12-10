@@ -21,6 +21,7 @@ type Section struct {
 	Label   string
 	Status  string
 	Ready   bool
+	Launch  bool
 	Summary string
 	Planned []string
 	Groups  []Group

@@ -24,6 +24,35 @@ type PlaybackState struct {
 	Failed   bool
 }
 
+type Languages struct {
+	Audio     string
+	Subtitles string
+}
+
+type playbackInfo struct {
+	PlaySessionID string
+	MediaSources  []struct {
+		ID                 string
+		SupportsDirectPlay bool
+		TranscodingURL     string
+		MediaStreams       []struct {
+			Index    int
+			Type     string
+			Language string
+		}
+	}
+}
+
+// PlaybackInfoDto checked against Jellyfin v12.4 on 2026-12-10.
+type playbackRequest struct {
+	UserID                                                  string
+	DeviceProfile                                           profile
+	EnableDirectPlay, EnableDirectStream, EnableTranscoding bool
+	MediaSourceID                                           string `json:",omitempty"`
+	AudioStreamIndex, SubtitleStreamIndex                   *int   `json:",omitempty"`
+	AlwaysBurnInSubtitleWhenTranscoding                     bool   `json:",omitempty"`
+}
+
 type profile struct {
 	Name                string
 	MaxStreamingBitrate int
@@ -68,25 +97,17 @@ func piProfile() profile {
 // PreparePlayback negotiates a direct or HLS playback URL. Authorization
 // stays in the request header even when Jellyfin returns it in the URL.
 func (c *Client) PreparePlayback(ctx context.Context, itemID string) (Playback, error) {
+	return c.PreparePlaybackWithLanguages(ctx, itemID, Languages{})
+}
+
+func (c *Client) PreparePlaybackWithLanguages(ctx context.Context, itemID string, languages Languages) (Playback, error) {
 	if c.token == "" || !validSegment(itemID) {
 		return Playback{}, errors.New("invalid Jellyfin playback request")
 	}
-	body := struct {
-		UserID             string
-		DeviceProfile      profile
-		EnableDirectPlay   bool
-		EnableDirectStream bool
-		EnableTranscoding  bool
-	}{c.userID, piProfile(), true, false, true}
-	var result struct {
-		PlaySessionID string
-		MediaSources  []struct {
-			ID                 string
-			SupportsDirectPlay bool
-			TranscodingURL     string
-		}
-	}
-	if err := c.json(ctx, http.MethodPost, "/Items/"+itemID+"/PlaybackInfo", nil, body, &result); err != nil {
+	body := playbackRequest{UserID: c.userID, DeviceProfile: piProfile(), EnableDirectPlay: true, EnableTranscoding: true}
+	var result playbackInfo
+	path := "/Items/" + itemID + "/PlaybackInfo"
+	if err := c.json(ctx, http.MethodPost, path, nil, body, &result); err != nil {
 		return Playback{}, err
 	}
 	for _, source := range result.MediaSources {
@@ -103,11 +124,50 @@ func (c *Client) PreparePlayback(ctx context.Context, itemID string) (Playback, 
 			continue
 		}
 		address := c.transcodeURL(itemID, source.TranscodingURL)
-		if address != "" {
-			return Playback{URL: address, Headers: c.headers(), ItemID: itemID, SourceID: source.ID, SessionID: result.PlaySessionID, Method: "Transcode"}, nil
+		if address == "" {
+			continue
 		}
+		selected := Playback{URL: address, Headers: c.headers(), ItemID: itemID, SourceID: source.ID, SessionID: result.PlaySessionID, Method: "Transcode"}
+		if strings.EqualFold(languages.Subtitles, "off") {
+			disabled := -1
+			body.SubtitleStreamIndex = &disabled
+		}
+		for _, stream := range source.MediaStreams {
+			index := stream.Index
+			switch {
+			case body.AudioStreamIndex == nil && stream.Type == "Audio" && matchesLanguage(stream.Language, languages.Audio):
+				body.AudioStreamIndex = &index
+			case body.SubtitleStreamIndex == nil && stream.Type == "Subtitle" && matchesLanguage(stream.Language, languages.Subtitles):
+				body.SubtitleStreamIndex = &index
+				body.AlwaysBurnInSubtitleWhenTranscoding = true
+			}
+		}
+		if body.AudioStreamIndex == nil && body.SubtitleStreamIndex == nil {
+			return selected, nil
+		}
+		body.MediaSourceID = source.ID
+		var preferred playbackInfo
+		if err := c.json(ctx, http.MethodPost, path, nil, body, &preferred); err != nil {
+			return Playback{}, err
+		}
+		for _, value := range preferred.MediaSources {
+			if url := c.transcodeURL(itemID, value.TranscodingURL); value.ID == source.ID && url != "" {
+				selected.URL, selected.SessionID = url, preferred.PlaySessionID
+				return selected, nil
+			}
+		}
+		return Playback{}, errors.New("Jellyfin could not use the requested audio or subtitles.")
 	}
 	return Playback{}, errors.New("Jellyfin did not provide a playable source")
+}
+
+func matchesLanguage(language, preference string) bool {
+	for _, choice := range strings.Split(preference, ",") {
+		if language != "" && strings.EqualFold(language, strings.TrimSpace(choice)) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Client) transcodeURL(itemID, rawURL string) string {

@@ -121,7 +121,7 @@ func hintSet(sections []Section, view View) int {
 	switch {
 	case view.InPane:
 		return paneHints
-	case sections[view.Section].Enterable():
+	case sections[view.Section].Enterable() || sections[view.Section].Launch:
 		return openHints
 	}
 	return railHints
