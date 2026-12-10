@@ -61,6 +61,7 @@ input::placeholder, .quiet { color: var(--quiet); }
 form { display: grid; gap: .5rem; }
 .actions { display: grid; gap: .5rem; }
 .actions.three { grid-template-columns: repeat(3, 1fr); }
+.actions.four { grid-template-columns: .9fr 1.3fr .8fr .9fr; }
 .actions button { min-width: 0; font-size: .875rem; }
 .feedback { color: var(--quiet); font-size: .875rem; }
 .feedback:empty { display: none; }
