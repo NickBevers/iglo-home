@@ -9,18 +9,16 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
-func Draw(dst *image.RGBA, fonts *text.Fonts, now time.Time) {
-	fonts.Draw(dst, image.Pt(theme.SafeX, theme.SafeY+theme.BrandSize), theme.BrandSize, theme.Text, "Iglo Home")
+func Draw(dst *image.RGBA, fonts *text.Fonts, title string, now time.Time) {
+	fonts.Draw(dst, image.Pt(theme.ColumnLeft+theme.MenuPadding, theme.HeaderBaseline), theme.TitleSize, theme.Text, title)
 	DrawTime(dst, fonts, now)
 }
 
 func DrawTime(dst *image.RGBA, fonts *text.Fonts, now time.Time) image.Rectangle {
-	right := theme.Width - theme.SafeX
-	damage := image.Rect(right-theme.ClockWidth, theme.SafeY, right, theme.SafeY+theme.ClockHeight)
-	paint.Rounded(dst, damage, theme.NavigationRadius, theme.Navigation)
+	right := theme.ColumnRight - theme.MenuPadding
+	damage := image.Rect(right-theme.ClockWidth, theme.HeaderY, right, theme.HeaderBaseline+theme.ClockSize/3)
+	paint.Fill(dst, damage, theme.Background)
 	label := now.Format(theme.ClockFormat)
-	x := damage.Min.X + (damage.Dx()-fonts.Width(theme.ClockSize, label))/2
-	y := damage.Min.Y + damage.Dy()/2 + theme.ClockSize/3
-	fonts.Draw(dst, image.Pt(x, y), theme.ClockSize, theme.Text, label)
+	fonts.Draw(dst, image.Pt(right-fonts.Width(theme.ClockSize, label), theme.HeaderBaseline), theme.ClockSize, theme.Secondary, label)
 	return damage
 }

@@ -11,8 +11,8 @@ screen on a Raspberry Pi 4 for films and series (Jellyfin), music
 go run ./cmd/iglo-home -display web
 ```
 
-Open `http://127.0.0.1:8080`. Use Left and Right to move through the home
-tiles, Enter to open one, and Backspace or Escape to return. Use `-listen`
+Open `http://127.0.0.1:8080`. Use Up and Down to move through the menu,
+Enter to open a screen, and Backspace or Escape to return. Use `-listen`
 to choose a different loopback address or port.
 
 ## Phase 0
