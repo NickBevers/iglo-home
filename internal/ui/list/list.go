@@ -19,7 +19,7 @@ func Draw(dst *image.RGBA, fonts *text.Fonts, bounds image.Rectangle, rows []str
 		if index == focus {
 			row := image.Rect(bounds.Min.X, y, bounds.Max.X, y+theme.ListRowHeight)
 			paint.Rounded(dst, row, theme.ListRowRadius, theme.FocusSurface)
-			paint.Fill(dst, image.Rect(row.Min.X, row.Min.Y+theme.ListRowRadius, row.Min.X+theme.FocusWidth, row.Max.Y-theme.ListRowRadius), theme.Focus)
+			paint.Fill(dst, image.Rect(row.Min.X, row.Min.Y+theme.ListRowRadius, row.Min.X+theme.ListFocusWidth, row.Max.Y-theme.ListRowRadius), theme.Focus)
 		}
 		baseline := y + (theme.ListRowHeight+theme.BodySize)/2
 		fonts.Draw(dst, image.Pt(bounds.Min.X+theme.ListRowPadding, baseline), theme.BodySize, theme.Text, label)

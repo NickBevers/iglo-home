@@ -17,24 +17,24 @@ const (
 	BrandSize = 42
 	ClockSize = 36
 
-	TopBarHeight = 100
-	RuleWidth    = 2
+	HomeTitleSize     = 112
+	HomeTitleBaseline = 548
 
-	TileY          = 326
-	TileHeight     = 352
-	TileGap        = 32
-	TilePadding    = 30
-	TileIconOffset = 28
-	TileLabelLift  = 44
-	TileAccent     = 112
-	TileRadius     = 24
-	FocusGap       = 7
-	FocusWidth     = 7
+	ClockWidth  = 150
+	ClockHeight = 66
 
-	IconSize   = 72
-	IconStroke = 6
+	NavigationY      = 848
+	NavigationHeight = 124
+	NavigationRadius = 24
+	NavigationInset  = 10
+	NavigationBorder = 2
+	TileRadius       = 16
+	TileLabelSize    = 36
+	TileIconGap      = 16
+	IconSize         = 42
+	IconStroke       = 4
 
-	PanelY       = 232
+	PanelY       = 320
 	PanelWidth   = 920
 	PanelPadding = 44
 	PanelRadius  = 24
@@ -43,26 +43,18 @@ const (
 	ListRowHeight  = 68
 	ListRowPadding = 16
 	ListRowRadius  = 12
+	ListFocusWidth = 7
 
 	ClockFormat = "15:04"
 )
 
 var (
-	Background   = color.RGBA{R: 13, G: 19, B: 31, A: 255}
 	Surface      = color.RGBA{R: 24, G: 34, B: 51, A: 255}
 	FocusSurface = color.RGBA{R: 33, G: 49, B: 67, A: 255}
 	Border       = color.RGBA{R: 52, G: 68, B: 88, A: 255}
 	Text         = color.RGBA{R: 246, G: 249, B: 253, A: 255}
-	Secondary    = color.RGBA{R: 181, G: 198, B: 217, A: 255}
 	Focus        = color.RGBA{R: 111, G: 226, B: 220, A: 255}
-
-	FilmAccent     = color.RGBA{R: 174, G: 203, B: 251, A: 255}
-	MusicAccent    = color.RGBA{R: 222, G: 184, B: 252, A: 255}
-	GamesAccent    = color.RGBA{R: 173, G: 234, B: 198, A: 255}
-	SettingsAccent = color.RGBA{R: 246, G: 213, B: 169, A: 255}
-
-	FilmSurface     = color.RGBA{R: 36, G: 56, B: 82, A: 255}
-	MusicSurface    = color.RGBA{R: 55, G: 43, B: 78, A: 255}
-	GamesSurface    = color.RGBA{R: 32, G: 58, B: 56, A: 255}
-	SettingsSurface = color.RGBA{R: 64, G: 53, B: 47, A: 255}
+	Navigation   = color.RGBA{R: 10, G: 22, B: 32, A: 255}
+	Selected     = color.RGBA{R: 213, G: 249, B: 244, A: 255}
+	SelectedInk  = color.RGBA{R: 12, G: 36, B: 42, A: 255}
 )

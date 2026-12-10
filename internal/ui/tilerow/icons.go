@@ -3,6 +3,9 @@ package tilerow
 import (
 	"image"
 	"image/color"
+	"image/draw"
+
+	xdraw "golang.org/x/image/draw"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
@@ -18,19 +21,33 @@ const (
 )
 
 func drawIcon(dst *image.RGBA, bounds image.Rectangle, icon Icon, ink color.RGBA) {
+	draw.DrawMask(dst, bounds, image.NewUniform(ink), image.Point{}, iconMasks[icon], image.Point{}, draw.Over)
+}
+
+var iconMasks = [...]*image.Alpha{
+	Film:     rasterizeIcon(Film),
+	Music:    rasterizeIcon(Music),
+	Games:    rasterizeIcon(Games),
+	Settings: rasterizeIcon(Settings),
+}
+
+func rasterizeIcon(icon Icon) *image.Alpha {
+	const samples = 4
+	size := theme.IconSize * samples
+	stroke := theme.IconStroke * samples
+	dst := image.NewRGBA(image.Rect(0, 0, size, size))
+	ink := theme.Text
 	// Paths use a 24 unit design grid and scale with the theme.
-	origin := bounds.Min.Add(image.Pt((bounds.Dx()-theme.IconSize)/2, (bounds.Dy()-theme.IconSize)/2))
 	point := func(x, y int) image.Point {
-		return origin.Add(image.Pt(x*theme.IconSize/24, y*theme.IconSize/24))
+		return image.Pt(x*size/24, y*size/24)
 	}
 	path := func(points ...image.Point) {
 		for i := 1; i < len(points); i++ {
-			paint.Stroke(dst, points[i-1], points[i], theme.IconStroke, ink)
+			paint.Stroke(dst, points[i-1], points[i], stroke, ink)
 		}
 	}
 	dot := func(p image.Point) {
-		size := theme.IconStroke
-		paint.Rounded(dst, image.Rectangle{Min: p, Max: p}.Inset(-size), size, ink)
+		paint.Rounded(dst, image.Rectangle{Min: p, Max: p}.Inset(-stroke), stroke, ink)
 	}
 
 	switch icon {
@@ -57,4 +74,7 @@ func drawIcon(dst *image.RGBA, bounds image.Rectangle, icon Icon, ink color.RGBA
 			dot(point(control, y))
 		}
 	}
+	mask := image.NewAlpha(image.Rect(0, 0, theme.IconSize, theme.IconSize))
+	xdraw.CatmullRom.Scale(mask, mask.Bounds(), dst, dst.Bounds(), draw.Src, nil)
+	return mask
 }
