@@ -3,6 +3,7 @@ package theme
 
 import (
 	"image/color"
+	"time"
 
 	"github.com/NickBevers/iglo-home/internal/display"
 )
@@ -146,4 +147,21 @@ const (
 	SearchKeyHeight   = 84
 	SearchKeyGap      = 8
 	SearchKeyBaseline = 53
+)
+
+// The launcher keeps navigation outside the animated part of the frame.
+const (
+	LauncherHeroTop        = 216
+	LauncherHeroHeight     = 454
+	LauncherSettingsWidth  = 180
+	LauncherSettingsTop    = 138
+	LauncherSettingsBottom = 194
+	LauncherSettingsLabel  = 37
+	LauncherCardTop        = 700
+	LauncherCardBottom     = 910
+	LauncherCardGap        = 24
+	LauncherCardLabel      = 92
+	LauncherCardStatus     = 145
+	LauncherPanPeriod      = 28 * time.Second
+	LauncherPanInterval    = 160 * time.Millisecond
 )

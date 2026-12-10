@@ -13,18 +13,21 @@ import (
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/music"
+	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
+	"github.com/NickBevers/iglo-home/internal/ui/homecards"
 )
 
 type Options struct {
-	Version string
-	Mode    string
-	TV      bool
-	Play    func(context.Context, <-chan input.Action) error
-	Films   FilmsOptions
-	Music   *music.Client
-	Games   *games.Client
-	Phone   string
+	Version        string
+	Mode           string
+	TV             bool
+	Play           func(context.Context, <-chan input.Action) error
+	Films          FilmsOptions
+	Music          *music.Client
+	Games          *games.Client
+	Phone          string
+	AppearancePath string
 }
 
 func Run(ctx context.Context, screen display.Display, actions <-chan input.Action, options Options) error {
@@ -57,29 +60,79 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		group := &sections[home.Settings].Groups[3]
 		group.Facts = append(group.Facts, home.Fact{Label: "Phone remote", Value: options.Phone})
 	}
-	return run(ctx, screen, actions, sections, time.Now, options.Play, media, control)
+	look, err := readAppearance(options.AppearancePath)
+	if err != nil {
+		return err
+	}
+	settings := &sections[home.Settings]
+	settings.Status = "About this device"
+	settings.Groups = append(settings.Groups, look.group())
+	return run(ctx, screen, actions, sections, time.Now, options.Play, media, control, look)
 }
 
-func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error) error {
+func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error, look appearance) error {
 	shell, err := home.New(sections)
+	if err != nil {
+		return err
+	}
+	launcher, err := homecards.New(sections)
 	if err != nil {
 		return err
 	}
 	frame := image.NewRGBA(display.Bounds())
 	var view home.View
-	if err := screen.Present(frame, shell.Draw(frame, view, now())); err != nil {
+	var started time.Time
+	draw := func() image.Rectangle {
+		if view.InPane {
+			return shell.Draw(frame, view, now())
+		}
+		elapsed := time.Duration(0)
+		if look.animated {
+			elapsed = time.Since(started)
+		}
+		return launcher.Draw(frame, view.Section, now(), elapsed)
+	}
+	if look.animated {
+		started = time.Now()
+	}
+	if err := screen.Present(frame, draw()); err != nil {
 		return err
 	}
 	clock := time.NewTimer(untilNextMinute(now()))
 	defer clock.Stop()
+	motion := time.NewTimer(theme.LauncherPanInterval)
+	motion.Stop()
+	defer motion.Stop()
+	var tick <-chan time.Time
+	updateMotion := func() {
+		if !view.InPane && look.animated {
+			motion.Reset(theme.LauncherPanInterval)
+			tick = motion.C
+		} else {
+			motion.Stop()
+			tick = nil
+		}
+	}
+	updateMotion()
 	var notice bool
 
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-tick:
+			if damage := launcher.DrawBackground(frame, time.Since(started)); !damage.Empty() {
+				if err := screen.Present(frame, damage); err != nil {
+					return err
+				}
+			}
+			updateMotion()
 		case <-clock.C:
-			if err := screen.Present(frame, shell.DrawTime(frame, now())); err != nil {
+			drawTime := launcher.DrawTime
+			if view.InPane {
+				drawTime = shell.DrawTime
+			}
+			if err := screen.Present(frame, drawTime(frame, now())); err != nil {
 				return err
 			}
 			clock.Reset(untilNextMinute(now()))
@@ -89,7 +142,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			}
 			if control != nil && mediaKey(action.Kind) {
 				if err := control(ctx, action.Kind); err != nil {
-					shell.Draw(frame, view, now())
+					draw()
 					shell.DrawNotice(frame, err.Error())
 					notice = true
 					if err := screen.Present(frame); err != nil {
@@ -106,7 +159,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				if ctx.Err() != nil {
 					return nil
 				}
-				shell.Draw(frame, view, now())
+				draw()
 				notice = err != nil
 				if notice {
 					shell.DrawNotice(frame, "Could not play this file. Check the terminal.")
@@ -117,7 +170,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				clock.Reset(untilNextMinute(now()))
 				continue
 			}
-			if open := media[view.Section]; open != nil && (action.Kind == input.OK || action.Kind == input.Right) {
+			if open := media[view.Section]; open != nil && action.Kind == input.OK {
 				toHome, err := (catalogContext{screen, frame, actions, control}).run(ctx, sections[view.Section].Label, open)
 				if err != nil {
 					return err
@@ -126,18 +179,34 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					view = home.View{}
 				}
 				notice = false
-				shell.Draw(frame, view, now())
+				draw()
 				if err := screen.Present(frame); err != nil {
 					return err
 				}
 				clock.Reset(untilNextMinute(now()))
 				continue
 			}
+			if view.InPane && action.Kind == input.OK && sections[view.Section].Groups[view.Group].Label == appearanceLabel {
+				if err := look.toggle(); err != nil {
+					shell.DrawNotice(frame, "Could not save appearance settings.")
+					notice = true
+				} else {
+					sections[view.Section].Groups[view.Group] = look.group()
+					started = time.Now()
+					draw()
+					notice = false
+				}
+				if err := screen.Present(frame); err != nil {
+					return err
+				}
+				continue
+			}
 			next := navigate(view, action.Kind, sections)
-			if notice {
+			if notice || view.InPane != next.InPane {
 				notice = false
 				view = next
-				if err := screen.Present(frame, shell.Draw(frame, view, now())); err != nil {
+				updateMotion()
+				if err := screen.Present(frame, draw()); err != nil {
 					return err
 				}
 				continue
@@ -145,7 +214,16 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if next == view {
 				continue
 			}
-			damage := shell.Update(frame, view, next)
+			var damage []image.Rectangle
+			if view.InPane {
+				damage = shell.Update(frame, view, next)
+			} else if view.Section != next.Section {
+				damage = launcher.Move(frame, view.Section, next.Section)
+			}
+			if len(damage) == 0 {
+				view = next
+				continue
+			}
 			view = next
 			if err := screen.Present(frame, damage...); err != nil {
 				return err
@@ -154,29 +232,38 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 }
 
-// navigate moves the focus. Up and Down move within the rail or the open
-// section. Right and OK enter a section that has something to choose; Left
-// and Back leave it. Home returns to the start from anywhere.
+// navigate moves horizontally across the launcher. Settings sits above Games.
 func navigate(view home.View, kind input.Kind, sections []home.Section) home.View {
-	switch kind {
-	case input.Home:
+	if kind == input.Home {
 		return home.View{}
-	case input.Up, input.Down:
-		step := 1
-		if kind == input.Up {
-			step = -1
+	}
+	if view.InPane {
+		switch kind {
+		case input.Up:
+			view.Group = clamp(view.Group-1, len(sections[view.Section].Groups))
+		case input.Down:
+			view.Group = clamp(view.Group+1, len(sections[view.Section].Groups))
+		case input.Left, input.Back:
+			view.InPane = false
 		}
-		if view.InPane {
-			view.Group = clamp(view.Group+step, len(sections[view.Section].Groups))
-		} else if next := clamp(view.Section+step, len(sections)); next != view.Section {
-			view = home.View{Section: next}
-		}
-	case input.Right, input.OK:
-		if sections[view.Section].Enterable() {
+		return view
+	}
+	if view.Section == home.Settings {
+		switch kind {
+		case input.Down:
+			return home.View{Section: home.Games}
+		case input.OK:
 			view.InPane = true
 		}
-	case input.Left, input.Back:
-		view.InPane = false
+		return view
+	}
+	switch kind {
+	case input.Left:
+		view.Section = clamp(view.Section-1, home.Settings)
+	case input.Right:
+		view.Section = clamp(view.Section+1, home.Settings)
+	case input.Up:
+		return home.View{Section: home.Settings}
 	}
 	return view
 }

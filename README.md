@@ -35,20 +35,22 @@ HDR HDMI signal, but the Pi renders at the lower resolution and scales the
 picture to the output mode. The HDMI refresh rate can be set with
 `mpv.drm_mode`.
 
-The home screen has a rail of destinations on the left. Each shows its state
-in this build, and the section beside the rail says what it holds. The top
-left says where you are. The bottom row shows only the keys that do something
-on that screen.
+The home screen shows cards for Films and series, Music, and Games. Open
+Settings from the upper right for build, display, input and service details.
+Under **Appearance**, press **OK** to turn the animated forest background
+on or off. Motion is off by default. Iglo Home saves the choice in its
+state directory.
 
 | Remote | Web view keyboard | What it does |
 | --- | --- | --- |
-| Up, Down | Arrow keys | Move along the rail, or through the open section |
-| Right, OK | Right arrow, Enter | Open the section, when it has something to choose |
-| Left, Back | Left arrow, Backspace, Escape | Close the section and return to the rail |
-| Home | Home | Go back to the start from anywhere |
+| Left, Right | Left and right arrows | Move across app cards |
+| Up, Down | Up and down arrows | Reach Settings, return to the cards, or move through a list |
+| OK | Enter | Open the selected app or row |
+| Back | Backspace, Escape | Return to the previous screen |
+| Home | Home | Go back to the start |
 
-Configure Films and series, Music and Games as described below. Settings
-shows the build, display, input keys and service status.
+Jellyfin rows display posters or episode stills when available. Music rows
+show cover art when the music library provides it.
 
 The menus draw at 1920 by 1080 and the DRM backend scales them to the
 TV output mode. See [the Raspberry Pi installer](deploy/README.md) for
