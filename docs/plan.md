@@ -133,10 +133,27 @@ on the TV, like the Pi test runner in home-setup did.
 - **The files and Jellyfin are the truth.** Iglo-home keeps settings and a
   cache only.
 
-## Out
+## Later
 
-Add-ons, skins, live TV, a second library database, and anything Jellyfin's
-web app already does well, like managing libraries.
+After the order of work above, in no fixed order yet:
+
+- **Add-ons.** Other programs that add a tile or a screen, like a weather
+  view or a camera feed. Go has no safe way to load code into a running
+  program, so an add-on is its own process that iglo-home talks to over a
+  small local API, and that it can stop when it misbehaves.
+- **Skins.** Colours, fonts, spacing and layouts from a theme file, not from
+  the code. The menus are drawn by iglo-home, so a theme is a set of values
+  they read. Phase 1 keeps all of those in one place for that reason.
+- **Live TV.** Jellyfin has live TV and recordings, from a tuner or an IPTV
+  list. Iglo-home shows its guide and channels through the Jellyfin API, and
+  mpv plays them, like a film.
+- **Its own library cache.** A copy of what it shows from Jellyfin and
+  iglo-music on the Pi, so browsing is instant and works while Iglo-OS
+  restarts. Jellyfin stays the truth: the cache follows its changes and can
+  always be thrown away.
+- **Managing the library from the TV.** Fix a wrong match, choose artwork,
+  refresh a series, mark watched, through the Jellyfin API. Jellyfin's web
+  app keeps the rest, like adding libraries and users.
 
 ## Risks
 
