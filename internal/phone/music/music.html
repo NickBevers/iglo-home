@@ -1,0 +1,24 @@
+{{define "music"}}
+<section id="music" class="music-view" aria-label="Music" hidden>
+  <div class="track" aria-live="polite">
+    <h2 id="track-title">Now playing</h2>
+    <p id="track-artist" class="quiet"></p>
+    <div id="track-time" class="track-time" hidden>
+      <progress id="track-progress" max="1" value="0" aria-label="Track progress"></progress>
+      <span id="elapsed"></span>
+      <span id="duration"></span>
+    </div>
+  </div>
+  <div id="music-actions" class="actions four" role="group" aria-label="Music playback" hidden>
+    <button type="button" data-action="previous">Previous</button>
+    <button type="button" data-action="play-pause">Play / pause</button>
+    <button type="button" data-action="stop">Stop</button>
+    <button type="button" data-action="next">Next</button>
+  </div>
+  <p id="music-feedback" class="feedback" role="status"></p>
+  <section id="queue" aria-labelledby="queue-title" hidden>
+    <h2 id="queue-title">Queue</h2>
+    <ol id="queue-items"></ol>
+  </section>
+</section>
+{{end}}
