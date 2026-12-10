@@ -137,6 +137,15 @@ func runTV(ctx context.Context, cfg config.Config, source string) (result error)
 
 func appOptions(screen display.Display, cfg config.Config, source, mode string, tv bool) (app.Options, error) {
 	options := app.Options{Version: version(), Mode: mode, TV: tv}
+	stateDir := cfg.StateDir
+	if stateDir == "" {
+		base, err := os.UserConfigDir()
+		if err != nil {
+			return options, err
+		}
+		stateDir = filepath.Join(base, "iglo-home")
+	}
+	options.AppearancePath = filepath.Join(stateDir, "animated-background")
 	player := &mpv.Player{
 		Display: screen, DRM: tv, Binary: cfg.MPV.Binary,
 		DRMDevice: cfg.DRM.Device, DRMConnector: cfg.DRM.Connector, DRMMode: cfg.MPV.DRMMode,
@@ -149,14 +158,6 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		jellyfinURL = "https://jellyfin.iglo.local"
 	}
 	if jellyfinURL != "" {
-		stateDir := cfg.StateDir
-		if stateDir == "" {
-			base, err := os.UserConfigDir()
-			if err != nil {
-				return options, err
-			}
-			stateDir = filepath.Join(base, "iglo-home")
-		}
 		host, err := os.Hostname()
 		if err != nil {
 			return options, err
