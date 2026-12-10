@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Iglo Home</title>
+  <style>
+    html { color-scheme: dark; }
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; }
+    canvas { display: block; width: min(100vw, 100dvh * 16 / 9); height: auto; }
+  </style>
+</head>
+<body>
+  <canvas width="1920" height="1080" aria-label="Iglo Home TV display"></canvas>
+  <script>
+    const canvas = document.querySelector("canvas");
+    const context = canvas.getContext("2d");
+    const frames = new EventSource("/frames");
+    let drawing = Promise.resolve();
+    frames.addEventListener("frame", ({ data }) => {
+      drawing = drawing.then(async () => {
+        const patches = JSON.parse(data);
+        const bitmaps = await Promise.all(patches.map(({ png }) => {
+          const bytes = Uint8Array.from(atob(png), (character) => character.charCodeAt(0));
+          return createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        }));
+        patches.forEach(({ x, y }, index) => {
+          const bitmap = bitmaps[index];
+          context.clearRect(x, y, bitmap.width, bitmap.height);
+          context.drawImage(bitmap, x, y);
+          bitmap.close();
+        });
+      }).catch(console.error);
+    });
+
+    let input = Promise.resolve();
+    window.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      if (event.repeat && !event.key.startsWith("Arrow")) return;
+      if (!event.key.startsWith("Arrow") && !event.key.startsWith("Media") &&
+          !["Enter", "Backspace", "Escape", "Home", "ContextMenu"].includes(event.key) &&
+          Array.from(event.key).length !== 1) return;
+      event.preventDefault();
+      input = input.then(() => fetch("/keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Iglo-Request": "1" },
+        body: JSON.stringify(event.key),
+      })).catch(console.error);
+    });
+  </script>
+</body>
+</html>
