@@ -13,7 +13,9 @@ import (
 	"io"
 	"math"
 	"mime"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -22,10 +24,10 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 )
 
-//go:embed shell/* remote/* music/*
+//go:embed shell/* remote/*
 var assets embed.FS
 
-var page = template.Must(template.ParseFS(assets, "shell/index.html", "remote/remote.html", "music/music.html"))
+var page = template.Must(template.ParseFS(assets, "shell/index.html", "remote/remote.html"))
 
 const (
 	maxRequestBytes = 2048
@@ -39,6 +41,7 @@ const (
 type Config struct {
 	Actions     chan<- input.Action
 	AccessKey   string
+	MusicURL    string
 	MusicState  func(context.Context) (MusicState, error)
 	MusicAction func(context.Context, input.Kind) error
 }
@@ -69,6 +72,7 @@ type server struct {
 	config    Config
 	key       [sha256.Size]byte
 	protected bool
+	musicURL  *url.URL
 }
 
 // New serves a phone page at /. It can also be mounted with http.StripPrefix.
@@ -76,19 +80,18 @@ func New(config Config) http.Handler {
 	s := server{
 		key:       sha256.Sum256([]byte(config.AccessKey)),
 		protected: config.AccessKey != "",
+		musicURL:  parseMusicURL(config.MusicURL),
 	}
 	// The long-lived handler only needs the digest.
 	config.AccessKey = ""
 	s.config = config
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", renderPage)
+	mux.HandleFunc("GET /{$}", s.renderPage)
 	mux.HandleFunc("GET /shell/phone.css", static("shell/phone.css", "text/css"))
 	mux.HandleFunc("GET /shell/phone.js", static("shell/phone.js", "text/javascript"))
 	mux.HandleFunc("GET /remote/remote.css", static("remote/remote.css", "text/css"))
 	mux.HandleFunc("GET /remote/remote.js", static("remote/remote.js", "text/javascript"))
-	mux.HandleFunc("GET /music/music.css", static("music/music.css", "text/css"))
-	mux.HandleFunc("GET /music/music.js", static("music/music.js", "text/javascript"))
 	mux.HandleFunc("GET /api/info", s.api(false, s.info))
 	mux.HandleFunc("GET /api/music", s.api(false, s.music))
 	mux.HandleFunc("POST /api/action", s.api(true, s.action))
@@ -101,14 +104,48 @@ func New(config Config) http.Handler {
 	})
 }
 
-func renderPage(w http.ResponseWriter, _ *http.Request) {
+func (s server) renderPage(w http.ResponseWriter, r *http.Request) {
 	var html bytes.Buffer
-	if err := page.ExecuteTemplate(&html, "index.html", nil); err != nil {
+	data := struct{ MusicURL string }{s.musicLink(r.Host)}
+	if err := page.ExecuteTemplate(&html, "index.html", data); err != nil {
 		http.Error(w, "Remote is unavailable", http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(html.Bytes())
+}
+
+func parseMusicURL(raw string) *url.URL {
+	target, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || target.Hostname() == "" || (target.Scheme != "http" && target.Scheme != "https") ||
+		target.User != nil || target.RawQuery != "" || target.ForceQuery || target.Fragment != "" {
+		return nil
+	}
+	return target
+}
+
+func (s server) musicLink(requestHost string) string {
+	if s.musicURL == nil {
+		return ""
+	}
+	target := *s.musicURL
+	configuredHost := target.Hostname()
+	if strings.EqualFold(strings.TrimSuffix(configuredHost, "."), "localhost") || net.ParseIP(configuredHost).IsLoopback() {
+		// The player and remote run on the Pi. From a phone, loopback would
+		// connect to the phone itself, so use the host from the remote URL.
+		host := (&url.URL{Host: requestHost}).Hostname()
+		if host == "" {
+			return ""
+		}
+		target.Host = strings.TrimSuffix(net.JoinHostPort(host, target.Port()), ":")
+	}
+	if target.Path != "" && !strings.HasSuffix(target.Path, "/") {
+		target.Path += "/"
+		if target.RawPath != "" {
+			target.RawPath += "/"
+		}
+	}
+	return target.String()
 }
 
 func static(path, contentType string) http.HandlerFunc {

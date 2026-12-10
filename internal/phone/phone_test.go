@@ -20,7 +20,6 @@ func TestPhonePage(t *testing.T) {
 		"/shell/phone.css":  "color-scheme",
 		"/shell/phone.js":   "X-Iglo-Request",
 		"/remote/remote.js": "ArrowRight",
-		"/music/music.js":   "track-progress",
 	} {
 		got := call(handler, http.MethodGet, path, "", "", "")
 		if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), want) {
@@ -31,6 +30,33 @@ func TestPhonePage(t *testing.T) {
 		}
 		if got.Header().Get("Access-Control-Allow-Origin") != "" {
 			t.Errorf("%s enables cross-origin access", path)
+		}
+	}
+}
+
+func TestMusicLink(t *testing.T) {
+	for _, sample := range []struct {
+		configured, remote, want string
+	}{
+		{"http://127.0.0.1:8791", "http://192.168.0.100:8090/", "http://192.168.0.100:8791"},
+		{"http://[::1]:8791", "http://[fd00::10]:8090/", "http://[fd00::10]:8791"},
+		{"https://music.example/player", "http://iglo.local:8090/", "https://music.example/player/"},
+		{"http://secret@music.example/", "http://iglo.local:8090/", ""},
+		{"", "http://iglo.local:8090/", ""},
+	} {
+		handler := New(Config{MusicURL: sample.configured})
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, httptest.NewRequest(http.MethodGet, sample.remote, nil))
+		html := res.Body.String()
+		if sample.want == "" {
+			if strings.Contains(html, "Open Iglo Music") {
+				t.Errorf("unexpected music link for %q", sample.configured)
+			}
+		} else if !strings.Contains(html, `href="`+sample.want+`"`) || !strings.Contains(html, "Open Iglo Music") {
+			t.Errorf("music link for %q should open %s", sample.configured, sample.want)
+		}
+		if strings.Contains(html, "data-view=") {
+			t.Error("phone remote still has music tabs")
 		}
 	}
 }

@@ -16,15 +16,15 @@ import (
 	"github.com/NickBevers/iglo-music/api"
 )
 
-func runApp(ctx context.Context, screen display.Display, actions chan input.Action, options app.Options, cfg config.Phone) error {
-	if cfg.Listen == "" {
+func runApp(ctx context.Context, screen display.Display, actions chan input.Action, options app.Options, cfg config.Config) error {
+	if cfg.Phone.Listen == "" {
 		return app.Run(ctx, screen, actions, options)
 	}
-	key, err := config.ReadSecret(cfg.AccessKeyFile)
+	key, err := config.ReadSecret(cfg.Phone.AccessKeyFile)
 	if err != nil {
 		return err
 	}
-	listener, err := net.Listen("tcp", cfg.Listen)
+	listener, err := net.Listen("tcp", cfg.Phone.Listen)
 	if err != nil {
 		return err
 	}
@@ -34,6 +34,7 @@ func runApp(ctx context.Context, screen display.Display, actions chan input.Acti
 	defer stop()
 	remote := phone.Config{Actions: actions, AccessKey: key}
 	if player := options.Music; player != nil {
+		remote.MusicURL = cfg.Music.URL
 		remote.MusicState = func(ctx context.Context) (phone.MusicState, error) {
 			state, err := player.State(ctx)
 			if err != nil {
