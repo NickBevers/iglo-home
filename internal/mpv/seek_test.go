@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,7 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		decoder, encoder := json.NewDecoder(server), json.NewEncoder(server)
+		paused := false
 		for {
 			var wire struct {
 				Arguments any   `json:"command"`
@@ -56,6 +58,12 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 				return
 			}
 			commands <- wire.Arguments
+			if reflect.DeepEqual(wire.Arguments, []any{"cycle", "pause"}) {
+				paused = !paused
+				if encoder.Encode(message{Event: PropertyChanged, Name: "pause", Data: json.RawMessage(strconv.FormatBool(paused))}) != nil {
+					return
+				}
+			}
 			if encoder.Encode(message{RequestID: wire.RequestID, Error: "success"}) != nil {
 				return
 			}
@@ -72,12 +80,14 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 			return nil
 		}
 	}
-	expectOverlay := func(format, label string) {
+	expectOverlay := func(format, label string) string {
 		t.Helper()
 		got, ok := next().(map[string]any)
-		if !ok || got["format"] != format || !strings.Contains(got["data"].(string), label) {
+		ass, _ := got["data"].(string)
+		if !ok || got["format"] != format || !strings.Contains(ass, label) {
 			t.Fatalf("expected %s overlay containing %q", format, label)
 		}
+		return ass
 	}
 	send := func(kind input.Kind) { actions <- input.Action{Kind: kind} }
 	send(input.Right)
@@ -107,6 +117,21 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 	expectOverlay("none", "")
 	send(input.Up)
 	expectOverlay("ass-events", "0:51")
+	send(input.Back)
+	expectOverlay("none", "")
+	const circle = `\pos(902,482)`
+	for _, symbol := range []string{`\pos(940,520)`, `\pos(945,520)`} {
+		send(input.OK)
+		if got := next(); !reflect.DeepEqual(got, []any{"cycle", "pause"}) {
+			t.Fatalf("middle button must toggle playback, got %v", got)
+		}
+		if ass := expectOverlay("ass-events", circle); !strings.Contains(ass, symbol) {
+			t.Fatalf("expected the matching play or pause symbol %q", symbol)
+		}
+	}
+	if ass := expectOverlay("ass-events", "0:51"); strings.Contains(ass, circle) {
+		t.Fatal("the central play/pause icon did not time out")
+	}
 	send(input.Back)
 	expectOverlay("none", "")
 	send(input.Back)

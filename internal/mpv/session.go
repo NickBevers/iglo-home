@@ -183,6 +183,15 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 	visibility.Stop()
 	defer visibility.Stop()
 	var hideAt <-chan time.Time
+	feedback := time.NewTimer(theme.PlaybackFeedbackTime)
+	feedback.Stop()
+	defer feedback.Stop()
+	var feedbackAt <-chan time.Time
+	clearFeedback := func() {
+		feedback.Stop()
+		feedbackAt = nil
+		s.timeline.clearTransport()
+	}
 	show := func() {
 		visibility.Reset(theme.PlaybackVisibility)
 		hideAt = visibility.C
@@ -190,6 +199,7 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 	hide := func() {
 		visibility.Stop()
 		hideAt = nil
+		clearFeedback()
 		s.hideTimeline(ctx)
 	}
 	seekTimer := time.NewTimer(seekTapWindow)
@@ -207,6 +217,8 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 			return ctx.Err()
 		case <-hideAt:
 			hide()
+		case <-feedbackAt:
+			clearFeedback()
 		case <-seekAt:
 			seekAt = nil
 			burst = tapSeek{}
@@ -289,11 +301,16 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 					burst = tapSeek{}
 					s.timeline.preview = false
 				}
+				wasPaused := s.timeline.state.Paused
 				if err := s.call(ctx, args...); err != nil {
 					if !errors.Is(err, errCommandRejected) {
 						return err
 					}
 					jump = 0
+				} else if action.Kind == input.OK || action.Kind == input.PlayPause {
+					s.timeline.showTransport(wasPaused)
+					feedback.Reset(theme.PlaybackFeedbackTime)
+					feedbackAt = feedback.C
 				}
 				if !s.timeline.preview {
 					s.timeline.state.Jump = jump

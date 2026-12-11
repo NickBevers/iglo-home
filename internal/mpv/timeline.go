@@ -39,6 +39,17 @@ func (t *timelineOverlay) observe(name string, data json.RawMessage) {
 	}
 }
 
+func (t *timelineOverlay) showTransport(wasPaused bool) {
+	t.state.Transport = playback.ShowPause
+	if wasPaused {
+		t.state.Transport = playback.ShowPlay
+	}
+}
+
+func (t *timelineOverlay) clearTransport() {
+	t.state.Transport = playback.NoTransport
+}
+
 // osd-overlay takes named parameters. ASS events and their fixed resolution
 // were checked against mpv 0.40.0 input.rst on 2026-12-10.
 func (s *session) drawTimeline(ctx context.Context) error {

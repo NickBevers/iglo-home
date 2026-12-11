@@ -11,10 +11,11 @@ import (
 
 // Timeline uses whole seconds so normal playback repaints at most once a second.
 type Timeline struct {
-	Position int
-	Duration int
-	Jump     int
-	Paused   bool
+	Position  int
+	Duration  int
+	Jump      int
+	Paused    bool
+	Transport Transport
 }
 
 var gradient = drawGradient()
@@ -44,6 +45,7 @@ func (t Timeline) ASS() string {
 		top := theme.PlaybackTrackY - (theme.PlaybackThumbHeight-theme.PlaybackTrackHeight)/2
 		rect(&out, left, top, left+theme.PlaybackThumbWidth, top+theme.PlaybackThumbHeight, theme.Text, 0)
 	}
+	out.WriteString(transportArt[t.Transport])
 	return out.String()
 }
 
