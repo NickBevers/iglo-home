@@ -18,10 +18,12 @@ import (
 type Display struct {
 	mu     sync.Mutex
 	fd     int
+	device string
 	pipe   pipeline
 	mode   modeInfo
 	blob   uint32
 	saved  savedState
+	hdr    hdrState
 	buf    [2]buffer
 	front  int
 	master bool
@@ -29,7 +31,7 @@ type Display struct {
 	closed bool
 }
 
-var _ display.LoadingDisplay = (*Display)(nil)
+var _ display.HDR10Display = (*Display)(nil)
 
 type buffer struct {
 	id, handle uint32
@@ -67,7 +69,7 @@ func openCard(device, connector string) (*Display, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Display{fd: fd}
+	d := &Display{fd: fd, device: device}
 	opened := false
 	defer func() {
 		if !opened {
@@ -286,6 +288,14 @@ func (d *Display) Release() error {
 }
 
 func (d *Display) ReleaseWithFrame(frame *image.RGBA) error {
+	return d.releaseFrame(frame, false)
+}
+
+func (d *Display) ReleaseHDR10Frame(frame *image.RGBA) error {
+	return d.releaseFrame(frame, true)
+}
+
+func (d *Display) releaseFrame(frame *image.RGBA, hdr bool) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -301,18 +311,30 @@ func (d *Display) ReleaseWithFrame(frame *image.RGBA) error {
 	// Checked in drm_common.c on 2026-12-11. Park the spare buffer on HDMI
 	// and keep the original menu buffer ready for the return.
 	front, spare := d.buf[d.front], d.buf[1-d.front]
+	var updates []change
+	if hdr {
+		var err error
+		d.hdr, updates, err = d.prepareHDR10()
+		if err != nil {
+			return err
+		}
+	}
 	clear(spare.pixels.Pix)
 	if frame != nil {
-		copyPixels(spare.pixels, frame, frame.Bounds(), d.pipe.format == formatXRGB)
+		d.copyReleasedPixels(spare.pixels, frame)
 	}
-	if err := d.flip(spare); err != nil {
+	err := d.flipTransition(spare, updates)
+	if err != nil {
 		copyPixels(spare.pixels, front.pixels, display.Bounds(), false)
-		return fmt.Errorf("show playback transition: %w", err)
+		return fmt.Errorf("show playback transition: %w", errors.Join(err, d.clearHDR()))
 	}
 	if err := ioctl(d.fd, ioDropMaster, nil); err != nil {
-		reapply := d.flip(front)
+		reapply := d.flipTransition(front, d.hdr.restore)
 		if reapply == nil {
 			copyPixels(spare.pixels, front.pixels, display.Bounds(), false)
+			err = errors.Join(err, d.clearHDR())
+		} else {
+			err = errors.Join(err, display.ErrRestore)
 		}
 		d.active = reapply == nil
 		return fmt.Errorf("drop DRM master: %w", errors.Join(err, reapply))
@@ -333,7 +355,33 @@ func (d *Display) UpdateReleasedFrame(frame *image.RGBA) {
 		clear(spare.Pix)
 		return
 	}
-	copyPixels(spare, frame, frame.Bounds(), d.pipe.format == formatXRGB)
+	d.copyReleasedPixels(spare, frame)
+}
+
+func (d *Display) flipTransition(buffer buffer, updates []change) error {
+	if len(updates) == 0 {
+		return d.flip(buffer)
+	}
+	updates = append(updates, d.pipe.plane.change(value("FB_ID", uint64(buffer.id))))
+	if err := set(d.fd, atomicTestOnly|atomicAllowModeset, updates...); err != nil {
+		return err
+	}
+	return set(d.fd, atomicAllowModeset, updates...)
+}
+
+func (d *Display) clearHDR() error {
+	err := d.hdr.close(d.fd)
+	d.hdr = hdrState{}
+	return err
+}
+
+func (d *Display) copyReleasedPixels(dst, src *image.RGBA) {
+	swap := d.pipe.format == formatXRGB
+	if d.hdr.output != 0 {
+		copyPQ(dst, src, swap)
+		return
+	}
+	copyPixels(dst, src, src.Bounds(), swap)
 }
 
 func (d *Display) flip(buffer buffer) error {
@@ -358,7 +406,7 @@ func (d *Display) Acquire() error {
 	oldMode := d.blob
 	overlays, err := d.activeOverlays()
 	if err == nil {
-		err = d.activate(disablePlanes(overlays))
+		err = d.activate(append(disablePlanes(overlays), d.hdr.restore...))
 	}
 	if err != nil {
 		drop := ioctl(d.fd, ioDropMaster, nil)
@@ -366,7 +414,7 @@ func (d *Display) Acquire() error {
 		return errors.Join(fmt.Errorf("take back DRM display: %w", err), drop)
 	}
 	copyPixels(d.buf[1-d.front].pixels, d.buf[d.front].pixels, display.Bounds(), false)
-	return deleteBlob(d.fd, oldMode)
+	return errors.Join(deleteBlob(d.fd, oldMode), d.clearHDR())
 }
 
 func (d *Display) Close() error {
@@ -378,12 +426,12 @@ func (d *Display) Close() error {
 	d.closed = true
 	var err error
 	if d.master && d.blob != 0 {
-		err = set(d.fd, atomicAllowModeset, d.saved.restore...)
+		err = set(d.fd, atomicAllowModeset, append(d.saved.restore, d.hdr.restore...)...)
 	}
 	for _, buffer := range d.buf {
 		err = errors.Join(err, buffer.close(d.fd))
 	}
-	return errors.Join(err, d.clearModes(), unix.Close(d.fd))
+	return errors.Join(err, d.clearHDR(), d.clearModes(), unix.Close(d.fd))
 }
 
 func (d *Display) clearModes() error {

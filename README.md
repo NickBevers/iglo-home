@@ -34,15 +34,21 @@ and `connector`. The `input` section accepts `cec_device`, `evdev_paths`,
 `disable_cec`, and `disable_evdev`. The `mpv` section accepts `binary`,
 `hwdec`, `drm_mode`, `drm_format`, `audio_device`, and `audio_spdif`. Omit
 values to use the defaults. For a Pi 4 used for SDR playback, set
-`mpv.sdr_video_overlay` to `true` to send hardware decoded video directly
-to the display plane. Direct Jellyfin streams identified as HDR use the
-HDR renderer even when SDR overlay is enabled.
+`mpv.sdr_video_overlay` to `true` to send hardware decoded SDR video directly
+to the display plane.
 
-On a Pi 4, set `mpv.hdr_render_size` to `"1280x720"` if full resolution
-HDR playback drops frames. Direct Jellyfin HDR streams still use a 10 bit
-HDR HDMI signal, but the Pi renders at the lower resolution and scales the
-picture to the output mode. The HDMI refresh rate can be set with
-`mpv.drm_mode`.
+On a Pi 4 with an HDR10 TV, compatible HEVC HDR10 and HDR10+ video uses the
+same direct scanout path at the source resolution. HDR10+ uses its HDR10
+base layer. The dashboard returns to its SDR mode when you exit playback.
+Jellyfin provides the stream metadata. Local files use `ffprobe` when it is
+installed.
+
+For HDR, Iglo Home uses an available HDMI refresh rate that matches the
+video cadence at the current output resolution. Use `mpv.drm_mode` to select
+a fixed mode. Other HDR formats and failed scanout attempts use the GPU
+renderer. Set `mpv.hdr_render_size` to `"1280x720"` if that renderer drops
+frames. Set `mpv.disable_hdr10_scanout` to `true` to use the GPU renderer
+for all HDR formats.
 
 The home screen shows cards for Films and series, Music, and Games. Open
 Settings from the upper right for build, display, input and service details.

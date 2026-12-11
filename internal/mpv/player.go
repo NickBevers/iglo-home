@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,6 +23,8 @@ import (
 
 type Request struct {
 	HDR               bool
+	HDR10Scanout      bool
+	FrameRate         float64
 	Source            string
 	Start             time.Duration
 	Headers           http.Header
@@ -49,18 +52,19 @@ type Event struct {
 
 // Player runs at most one session at a time. Binary defaults to mpv.
 type Player struct {
-	Display         display.Display
-	Binary          string
-	DRM             bool
-	SDRVideoOverlay bool
-	HDRRenderSize   string
-	DRMDevice       string
-	DRMConnector    string
-	DRMMode         string
-	DRMFormat       string
-	HWDec           string
-	AudioDevice     string
-	AudioSPDIF      string
+	Display             display.Display
+	Binary              string
+	DRM                 bool
+	SDRVideoOverlay     bool
+	DisableHDR10Scanout bool
+	HDRRenderSize       string
+	DRMDevice           string
+	DRMConnector        string
+	DRMMode             string
+	DRMFormat           string
+	HWDec               string
+	AudioDevice         string
+	AudioSPDIF          string
 
 	mu sync.Mutex
 }
@@ -92,8 +96,29 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 	}
 	defer os.RemoveAll(dir)
 	socket := filepath.Join(dir, "ipc")
-	return p.withLoadingDisplay(request.Loading, func(ready func()) error {
-		proc, err := startProcess(p.Binary, p.arguments(socket, request))
+	if p.canUseHDR10Scanout(request) {
+		started, err := p.playAttempt(ctx, request, actions, notify, headers, socket+"-hdr", true)
+		if err == nil || started || ctx.Err() != nil || errors.Is(err, display.ErrRestore) {
+			return err
+		}
+		log.Print("HDR10 scanout unavailable. Retrying with the GPU renderer.")
+	}
+	_, err = p.playAttempt(ctx, request, actions, notify, headers, socket, false)
+	return err
+}
+
+func (p *Player) canUseHDR10Scanout(request Request) bool {
+	_, canSignalHDR := p.Display.(display.HDR10Display)
+	return request.HDR && request.HDR10Scanout && p.DRM && canSignalHDR && !p.DisableHDR10Scanout &&
+		(p.HWDec == "" || p.HWDec == "drm") && (p.DRMFormat == "" || p.DRMFormat == "xrgb8888")
+}
+
+func (p *Player) playAttempt(ctx context.Context, request Request, actions <-chan input.Action, notify func(Event),
+	headers []string, socket string, scanout bool) (bool, error) {
+	args := p.argumentsFor(socket, request, scanout)
+	started := false
+	err := p.withLoadingDisplay(request.Loading, scanout, func(ready func()) error {
+		proc, err := startProcess(p.Binary, args)
 		if err != nil {
 			return err
 		}
@@ -103,8 +128,11 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 			return err
 		}
 		session := newSession(conn, func(event Event) {
-			if event.Kind == PlaybackStarted && ready != nil {
-				ready()
+			if event.Kind == PlaybackStarted {
+				started = true
+				if ready != nil {
+					ready()
+				}
 			}
 			if notify != nil {
 				notify(event)
@@ -112,21 +140,37 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 		})
 		defer session.close()
 		session.cancelOnOK = ready != nil
+		if scanout {
+			session.validateStart = func(ctx context.Context) error {
+				if err := session.validateHDR10Decoder(ctx); err != nil {
+					return err
+				}
+				if ready != nil {
+					ready()
+				}
+				return session.call(ctx, "set_property", "pause", false)
+			}
+		}
 
 		if err := session.prepare(ctx, request, headers); err != nil {
 			return err
 		}
 		err = session.play(ctx, actions)
-		if errors.Is(err, errConnectionClosed) && proc.wait(100*time.Millisecond) && proc.err == nil && session.loaded {
+		if errors.Is(err, errConnectionClosed) && proc.wait(100*time.Millisecond) && proc.err == nil && session.loaded && (!scanout || started) {
 			return nil
 		}
 		return err
 	})
+	return started, err
 }
 
 // Options and DRM output checked against mpv 0.40.0 on 2026-12-10.
 // Raspberry Pi OS Trixie ships 0.40.0-3+deb13u1.
 func (p *Player) arguments(socket string, request Request) []string {
+	return p.argumentsFor(socket, request, false)
+}
+
+func (p *Player) argumentsFor(socket string, request Request, scanout bool) []string {
 	hwdec := p.HWDec
 	if hwdec == "" {
 		hwdec = "auto-safe"
@@ -156,11 +200,16 @@ func (p *Player) arguments(socket string, request Request) []string {
 	format := p.DRMFormat
 	if p.DRM {
 		args = append(args, "--gpu-context=drm", "--hwdec-codecs=all")
-		if p.SDRVideoOverlay && !request.HDR {
+		if scanout || (p.SDRVideoOverlay && !request.HDR) {
 			// mpv 0.40 on Pi 4 can scan out DRM PRIME video directly.
+			surface := "1920x1080"
+			if scanout {
+				surface, format = "1280x720", "xrgb8888"
+				args = append(args, "--pause=yes")
+			}
 			args = append(args, "--vo=gpu", "--gpu-api=opengl", "--profile=fast",
 				"--gpu-hwdec-interop=drmprime-overlay", "--drm-draw-plane=overlay",
-				"--drm-drmprime-video-plane=primary", "--drm-draw-surface-size=1920x1080")
+				"--drm-drmprime-video-plane=primary", "--drm-draw-surface-size="+surface)
 		} else {
 			args = append(args, "--vo=gpu-next", "--target-colorspace-hint=yes")
 			if request.HDR && p.HDRRenderSize != "" {
@@ -174,14 +223,26 @@ func (p *Player) arguments(socket string, request Request) []string {
 			}
 		}
 	}
-	if p.DRMDevice != "" {
-		args = append(args, "--drm-device="+p.DRMDevice)
+	mode, device, connector := p.DRMMode, p.DRMDevice, p.DRMConnector
+	if p.DRM && mode == "" && request.HDR && request.FrameRate > 0 {
+		if output, ok := p.Display.(interface {
+			PlaybackMode(float64) (string, string, string)
+		}); ok {
+			var matchedDevice, matchedConnector string
+			mode, matchedDevice, matchedConnector = output.PlaybackMode(request.FrameRate)
+			if mode != "" {
+				device, connector = matchedDevice, matchedConnector
+			}
+		}
 	}
-	if p.DRMConnector != "" {
-		args = append(args, "--drm-connector="+p.DRMConnector)
+	if device != "" {
+		args = append(args, "--drm-device="+device)
 	}
-	if p.DRMMode != "" {
-		args = append(args, "--drm-mode="+p.DRMMode)
+	if connector != "" {
+		args = append(args, "--drm-connector="+connector)
+	}
+	if mode != "" {
+		args = append(args, "--drm-mode="+mode)
 	}
 	if format != "" {
 		args = append(args, "--drm-format="+format)

@@ -9,7 +9,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/playback/loading"
 )
 
-func (p *Player) withLoadingDisplay(details loading.Details, run func(ready func()) error) error {
+func (p *Player) withLoadingDisplay(details loading.Details, hdr10 bool, run func(ready func()) error) error {
 	output, ok := p.Display.(display.LoadingDisplay)
 	if !ok {
 		return display.WithRelease(p.Display, func() error { return run(nil) })
@@ -18,7 +18,7 @@ func (p *Player) withLoadingDisplay(details loading.Details, run func(ready func
 	if err != nil {
 		return err
 	}
-	return display.WithLoadingFrame(output, frame, func() error {
+	return display.WithLoadingFrame(output, frame, hdr10, func() error {
 		frame = nil
 		stop := make(chan struct{})
 		done := make(chan struct{})

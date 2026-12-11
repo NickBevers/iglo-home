@@ -17,15 +17,29 @@ type LoadingDisplay interface {
 	UpdateReleasedFrame(*image.RGBA)
 }
 
+// HDR10Display can signal PQ and BT.2020 during a playback handoff.
+type HDR10Display interface {
+	LoadingDisplay
+	ReleaseHDR10Frame(*image.RGBA) error
+}
+
 // WithRelease gives run exclusive use of the screen and takes it back when
 // run returns. run must stop using the screen before it returns.
 func WithRelease(screen Display, run func() error) error {
 	return withRelease(screen, screen.Release, run)
 }
 
-func WithLoadingFrame(screen LoadingDisplay, frame *image.RGBA, run func() error) error {
+func WithLoadingFrame(screen LoadingDisplay, frame *image.RGBA, hdr10 bool, run func() error) error {
+	release := screen.ReleaseWithFrame
+	if hdr10 {
+		output, ok := screen.(HDR10Display)
+		if !ok {
+			return errors.New("display does not support HDR10 scanout")
+		}
+		release = output.ReleaseHDR10Frame
+	}
 	return withRelease(screen, func() error {
-		err := screen.ReleaseWithFrame(frame)
+		err := release(frame)
 		frame = nil
 		return err
 	}, run)
