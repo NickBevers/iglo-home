@@ -19,12 +19,13 @@ type artResult struct {
 }
 
 type catalogArt struct {
-	cache  *artwork.Cache
-	keys   []string
-	thumbs map[string]image.Image
-	poster image.Image
-	cancel context.CancelFunc
-	ready  <-chan artResult
+	cache   *artwork.Cache
+	keys    []string
+	gallery bool
+	thumbs  map[string]image.Image
+	poster  image.Image
+	cancel  context.CancelFunc
+	ready   <-chan artResult
 }
 
 const coverLimit = 2 << 20
@@ -46,31 +47,41 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 		return
 	}
 	focused := route.page.entries[route.focus]
-	if focused.art != nil {
+	gallery := route.page.gallery != nil
+	if focused.art != nil && !gallery {
 		a.poster = a.load(focused.artID, mediaArtSize(focused), nil)
 	}
 	first := browser.FirstVisible(len(route.page.entries), route.focus)
-	entries := route.page.entries[first:min(first+theme.BrowserRows, len(route.page.entries))]
+	end := min(first+theme.BrowserRows, len(route.page.entries))
+	if gallery {
+		first, end = route.page.gallery.Visible(len(route.page.entries), route.focus)
+	}
+	entries := route.page.entries[first:end]
 	keys := make([]string, len(entries))
 	for i, entry := range entries {
 		keys[i] = entry.artID
 	}
-	if slices.Equal(a.keys, keys) {
+	if a.gallery == gallery && slices.Equal(a.keys, keys) {
 		return
 	}
 	poster := a.poster
 	a.reset()
 	a.poster = poster
 	a.keys = keys
+	a.gallery = gallery
 	a.thumbs = make(map[string]image.Image, len(entries))
 	var jobs []catalogEntry
 	seen := make(map[string]bool, len(entries))
-	for _, entry := range append([]catalogEntry{focused}, entries...) {
+	candidates := entries
+	if !gallery || route.focus >= first {
+		candidates = append([]catalogEntry{focused}, entries...)
+	}
+	for _, entry := range candidates {
 		if entry.art == nil || seen[entry.artID] {
 			continue
 		}
 		seen[entry.artID] = true
-		thumb := a.load(entry.artID, thumbnailSize(entry), nil)
+		thumb := a.load(entry.artID, thumbnailSize(entry, gallery), nil)
 		if thumb != nil {
 			a.thumbs[entry.artID] = thumb
 		} else {
@@ -101,12 +112,12 @@ func (a *catalogArt) receive(result artResult, route *catalogRoute) bool {
 	if len(result.data) == 0 {
 		return false
 	}
-	thumbnail := a.load(entry.artID, thumbnailSize(entry), result.data)
+	thumbnail := a.load(entry.artID, thumbnailSize(entry, a.gallery), result.data)
 	if thumbnail == nil {
 		return false
 	}
 	a.thumbs[entry.artID] = thumbnail
-	if selectedArt(route) == entry.artID {
+	if !a.gallery && selectedArt(route) == entry.artID {
 		a.poster = a.load(entry.artID, mediaArtSize(entry), result.data)
 	}
 	return true
@@ -135,8 +146,12 @@ func readArt(ctx context.Context, entry catalogEntry) []byte {
 	return data
 }
 
-func thumbnailSize(entry catalogEntry) image.Point {
+func thumbnailSize(entry catalogEntry, gallery bool) image.Point {
 	size := mediaArtSize(entry)
-	width := min(theme.BrowserThumbWidth, theme.BrowserThumbHeight*size.X/size.Y)
+	maxWidth, maxHeight := theme.BrowserThumbWidth, theme.BrowserThumbHeight
+	if gallery {
+		maxWidth, maxHeight = theme.FilmTileWidth-2*theme.FilmTileInset, theme.FilmArtHeight
+	}
+	width := min(maxWidth, maxHeight*size.X/size.Y)
 	return image.Pt(width, width*size.Y/size.X)
 }
