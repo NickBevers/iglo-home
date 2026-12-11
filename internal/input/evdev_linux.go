@@ -283,7 +283,7 @@ func (e *evdevInput) key(code uint16, value int32) Action {
 		return Action{}
 	}
 	if binding.action != Text {
-		return Action{Kind: binding.action}
+		return Action{Kind: binding.action, Repeat: value == 2}
 	}
 	if bit(e.keys[:], leftCtrl) || bit(e.keys[:], rightCtrl) ||
 		bit(e.keys[:], leftAlt) || bit(e.keys[:], rightAlt) ||

@@ -64,8 +64,9 @@ type Track struct {
 }
 
 type remoteRequest struct {
-	Kind input.Kind `json:"kind"`
-	Text string     `json:"text,omitempty"`
+	Kind   input.Kind `json:"kind"`
+	Text   string     `json:"text,omitempty"`
+	Repeat bool       `json:"repeat,omitempty"`
 }
 
 type server struct {
@@ -216,7 +217,7 @@ func (s server) action(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), actionTimeout)
 	defer cancel()
 	select {
-	case s.config.Actions <- input.Action{Kind: request.Kind, Text: request.Text}:
+	case s.config.Actions <- input.Action{Kind: request.Kind, Text: request.Text, Repeat: request.Repeat}:
 		w.WriteHeader(http.StatusNoContent)
 	case <-ctx.Done():
 		fail(w, http.StatusServiceUnavailable, "TV is busy. Try again.")

@@ -71,7 +71,7 @@ func TestPlayObservesAndHandlesInput(t *testing.T) {
 	if err := player.Play(ctx, request, actions, func(event Event) {
 		events = append(events, event)
 		if event.Kind == FileLoaded {
-			for _, kind := range []input.Kind{input.PlayPause, input.Up, input.Right, input.Home} {
+			for _, kind := range []input.Kind{input.PlayPause, input.Up, input.Left, input.Home} {
 				actions <- input.Action{Kind: kind}
 			}
 		}
@@ -262,6 +262,10 @@ func TestMPVProcessHelper(t *testing.T) {
 			if err := json.Unmarshal(wire.Arguments, &overlay); err != nil {
 				t.Fatal(err)
 			}
+			if overlay.Name == "osd-overlay" && overlay.Format == "none" && overlay.ASS == "" {
+				send(message{RequestID: wire.RequestID, Error: "success"})
+				continue
+			}
 			if overlay.Name != "osd-overlay" || overlay.Format != "ass-events" || overlay.Width != 1920 ||
 				overlay.Height != 1080 || !strings.Contains(overlay.ASS, `\pos(0,972)`) {
 				t.Fatalf("unexpected timeline command %s", wire.Arguments)
@@ -316,7 +320,7 @@ func TestMPVProcessHelper(t *testing.T) {
 			// A pending event can arrive before the reply.
 			send(message{Event: PropertyChanged, Name: "pause", Data: json.RawMessage("true")})
 		case "no-osd":
-			if !progressSeen || !reflect.DeepEqual(req.Arguments[1:], []any{"seek", float64(10), "relative"}) {
+			if !progressSeen || !reflect.DeepEqual(req.Arguments[1:], []any{"seek", float64(-10), "relative+exact"}) {
 				t.Fatalf("unexpected seek command %v", req.Arguments)
 			}
 			sendAfterReply = append(sendAfterReply, message{Event: PropertyChanged, Name: "time-pos", Data: json.RawMessage("13.5")})

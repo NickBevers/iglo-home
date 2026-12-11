@@ -11,9 +11,13 @@ import (
 const timelineID = 1
 
 type timelineOverlay struct {
-	state playback.Timeline
-	drawn playback.Timeline
-	shown bool
+	state    playback.Timeline
+	drawn    playback.Timeline
+	shown    bool
+	position float64
+	duration float64
+	preview  bool
+	target   float64
 }
 
 func (t *timelineOverlay) observe(name string, data json.RawMessage) {
@@ -24,8 +28,10 @@ func (t *timelineOverlay) observe(name string, data json.RawMessage) {
 			return
 		}
 		if name == "time-pos" {
+			t.position = *seconds
 			t.state.Position = int(*seconds)
 		} else {
+			t.duration = *seconds
 			t.state.Duration = int(*seconds)
 		}
 	case "pause":
@@ -37,10 +43,13 @@ func (t *timelineOverlay) observe(name string, data json.RawMessage) {
 // were checked against mpv 0.40.0 input.rst on 2026-12-10.
 func (s *session) drawTimeline(ctx context.Context) error {
 	t := &s.timeline
-	if t.shown && t.state == t.drawn {
+	state := t.state
+	if t.preview {
+		state.Position = int(t.target)
+	}
+	if t.shown && state == t.drawn {
 		return nil
 	}
-	state := t.state
 	err := s.callCommand(ctx, "osd-overlay", map[string]any{
 		"name": "osd-overlay", "id": timelineID, "format": "ass-events",
 		"data": state.ASS(), "res_x": theme.Width, "res_y": theme.Height,

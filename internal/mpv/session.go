@@ -179,10 +179,24 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 	load := time.NewTimer(loadTimeout)
 	defer load.Stop()
 	loadAlarm := load.C
-	timeline := time.NewTimer(theme.PlaybackVisibility)
-	timeline.Stop()
-	defer timeline.Stop()
+	visibility := time.NewTimer(theme.PlaybackVisibility)
+	visibility.Stop()
+	defer visibility.Stop()
 	var hideAt <-chan time.Time
+	show := func() {
+		visibility.Reset(theme.PlaybackVisibility)
+		hideAt = visibility.C
+	}
+	hide := func() {
+		visibility.Stop()
+		hideAt = nil
+		s.hideTimeline(ctx)
+	}
+	forwardTimer := time.NewTimer(forwardTapWindow)
+	forwardTimer.Stop()
+	defer forwardTimer.Stop()
+	var seekAt <-chan time.Time
+	var forward forwardSeek
 	for !s.ended {
 		if s.loaded && loadAlarm != nil {
 			load.Stop()
@@ -192,8 +206,26 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-hideAt:
-			hideAt = nil
-			s.hideTimeline(ctx)
+			hide()
+		case <-seekAt:
+			seekAt = nil
+			forward = forwardSeek{}
+			target := s.timeline.target
+			// mpv 0.40.0 input.rst documents exact seeks and combined flags.
+			// Checked on 2026-12-11.
+			err := s.call(ctx, "no-osd", "seek", target, "absolute+exact")
+			s.timeline.preview = false
+			if err == nil {
+				s.timeline.position = target
+				s.timeline.state.Position = int(target)
+			} else if errors.Is(err, errCommandRejected) {
+				s.timeline.state.Jump = 0
+			} else {
+				return err
+			}
+			if hideAt != nil {
+				show()
+			}
 		case <-loadAlarm:
 			return errors.New("timed out waiting for mpv to load the media")
 		case m, ok := <-s.messages:
@@ -206,30 +238,68 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 				actions = nil
 				continue
 			}
-			switch action.Kind {
-			case input.Back, input.Home, input.Stop:
+			if action.Kind == input.Back && hideAt != nil {
+				hide()
+				continue
+			}
+			if action.Kind == input.Back || action.Kind == input.Home || action.Kind == input.Stop {
 				return s.stopPlayback(ctx)
-			default:
-				args, jump := control(action.Kind)
-				if !s.loaded || (len(args) == 0 && action.Kind != input.Up) {
+			}
+			if !s.loaded {
+				continue
+			}
+			switch action.Kind {
+			case input.Up:
+				if action.Repeat {
 					continue
 				}
-				if len(args) != 0 {
-					if err := s.call(ctx, args...); err != nil {
-						if !errors.Is(err, errCommandRejected) {
-							return err
-						}
-						jump = 0
+				if hideAt != nil {
+					hide()
+				} else {
+					if !s.timeline.preview {
+						s.timeline.state.Jump = 0
 					}
+					show()
 				}
+			case input.Down:
+				hide()
+			case input.Right:
+				if action.Repeat {
+					continue
+				}
+				jump := forward.tap(s.timeline.position)
+				s.timeline.target = forward.target(jump, s.timeline.duration)
+				s.timeline.preview = true
 				s.timeline.state.Jump = jump
-				timeline.Reset(theme.PlaybackVisibility)
-				hideAt = timeline.C
+				forwardTimer.Reset(forwardTapWindow)
+				seekAt = forwardTimer.C
+				show()
+			default:
+				args, jump := control(action.Kind)
+				if len(args) == 0 {
+					continue
+				}
+				if jump != 0 && seekAt != nil {
+					forwardTimer.Stop()
+					seekAt = nil
+					forward = forwardSeek{}
+					s.timeline.preview = false
+				}
+				if err := s.call(ctx, args...); err != nil {
+					if !errors.Is(err, errCommandRejected) {
+						return err
+					}
+					jump = 0
+				}
+				if !s.timeline.preview {
+					s.timeline.state.Jump = jump
+				}
+				show()
 			}
 		}
 		if hideAt != nil && !s.ended {
 			if err := s.drawTimeline(ctx); err != nil {
-				timeline.Stop()
+				visibility.Stop()
 				hideAt = nil
 				_ = s.call(ctx, "show-progress")
 			}
@@ -268,8 +338,6 @@ func control(kind input.Kind) (args []any, jump int) {
 		return []any{"cycle", "pause"}, 0
 	case input.Left:
 		jump = -seekSeconds
-	case input.Right:
-		jump = seekSeconds
 	case input.Previous:
 		jump = -longSeekSeconds
 	case input.Next:
@@ -278,5 +346,5 @@ func control(kind input.Kind) (args []any, jump int) {
 	if jump == 0 {
 		return nil, 0
 	}
-	return []any{"no-osd", "seek", jump, "relative"}, jump
+	return []any{"no-osd", "seek", jump, "relative+exact"}, jump
 }
