@@ -120,3 +120,28 @@ func decode(reader io.Reader) (image.Image, error) {
 	source, _, err := image.Decode(io.MultiReader(&header, reader))
 	return source, err
 }
+
+// Crop scales artwork to fill size while preserving its aspect ratio.
+func Crop(reader io.Reader, size image.Point) (image.Image, error) {
+	if !valid(size) {
+		return nil, fmt.Errorf("invalid artwork size %v", size)
+	}
+	source, err := decode(reader)
+	if err != nil {
+		return nil, err
+	}
+	bounds := source.Bounds()
+	width, height := bounds.Dx(), bounds.Dy()
+	if int64(width)*int64(size.Y) > int64(height)*int64(size.X) {
+		crop := max(1, int(int64(height)*int64(size.X)/int64(size.Y)))
+		bounds.Min.X += (width - crop) / 2
+		bounds.Max.X = bounds.Min.X + crop
+	} else {
+		crop := max(1, int(int64(width)*int64(size.Y)/int64(size.X)))
+		bounds.Min.Y += (height - crop) / 2
+		bounds.Max.Y = bounds.Min.Y + crop
+	}
+	scaled := image.NewRGBA(image.Rectangle{Max: size})
+	draw.BiLinear.Scale(scaled, scaled.Bounds(), source, bounds, draw.Src, nil)
+	return scaled, nil
+}

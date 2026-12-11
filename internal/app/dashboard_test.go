@@ -1,0 +1,98 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+
+	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/jellyfin"
+	"github.com/NickBevers/iglo-home/internal/ui/home"
+	"github.com/NickBevers/iglo-home/internal/ui/homecards"
+)
+
+func TestDashboardFilms(t *testing.T) {
+	var state atomic.Int32
+	const itemPage = `{"Items":[{"Id":"episode","Type":"Episode","Name":"An episode","IndexNumber":2,"ParentIndexNumber":1,"RunTimeTicks":12000000000,"UserData":{"PlaybackPositionTicks":3000000000}}]}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/UserItems/Resume" || r.URL.Query().Get("limit") != "4" {
+			t.Errorf("unexpected resume request %s", r.URL)
+		}
+		switch state.Load() {
+		case 1:
+			fmt.Fprint(w, `{"Items":[]}`)
+		case 2:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			fmt.Fprint(w, itemPage)
+		}
+	}))
+	defer server.Close()
+	client, err := jellyfin.New(server.URL, "dashboard-test", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := filepath.Join(t.TempDir(), "jellyfin.json")
+	films := newFilms(FilmsOptions{Client: client, SessionPath: session})
+	ctx := context.Background()
+	if got := films.dashboard(ctx, dashboardFilms{}); got.library != homecards.SignIn {
+		t.Fatalf("dashboard without a session has state %v", got.library)
+	}
+	if err := jellyfin.StoreSession(session, jellyfin.Session{Server: server.URL, DeviceID: "dashboard-test", UserID: "user", Token: "token"}); err != nil {
+		t.Fatal(err)
+	}
+	got := films.dashboard(ctx, dashboardFilms{})
+	if got.library != homecards.Connected || len(got.items) != 1 || len(got.play) != 1 {
+		t.Fatalf("dashboard resume result %+v", got)
+	}
+	if row := got.items[0]; row.Title != "An episode" || row.Detail != "S1 E2 · Resume at 5:00" || row.Progress != 0.25 {
+		t.Fatalf("dashboard resume card %+v", row)
+	}
+	state.Store(1)
+	if got := films.dashboard(ctx, got); got.library != homecards.Connected || len(got.items) != 0 {
+		t.Fatalf("dashboard empty result %+v", got)
+	}
+	state.Store(2)
+	if got := films.dashboard(ctx, got); got.library != homecards.Disconnected {
+		t.Fatalf("dashboard unavailable result %+v", got)
+	}
+}
+
+func TestDashboardFocusFollowsVisibleRows(t *testing.T) {
+	content := homecards.Content{
+		Library: homecards.Connected,
+		Music:   homecards.Music{Title: "Track"},
+		Resume:  []homecards.Resume{{Title: "Film"}, {Title: "Episode"}},
+	}
+	focus := home.Films
+	for _, move := range []struct {
+		key  input.Kind
+		want int
+	}{
+		{input.Down, homecards.NowPlaying},
+		{input.Down, homecards.FirstResume},
+		{input.Right, homecards.FirstResume + 1},
+		{input.Right, homecards.FirstResume + 1},
+		{input.Up, homecards.NowPlaying},
+		{input.Up, home.Music},
+		{input.Up, home.Settings},
+	} {
+		focus = content.Move(focus, move.key)
+		if focus != move.want {
+			t.Fatalf("move %v focused %d, want %d", move.key, focus, move.want)
+		}
+	}
+	content.Music = homecards.Music{}
+	content.Resume = nil
+	content.Library = homecards.Disconnected
+	if got := content.Move(home.Films, input.Down); got != homecards.FirstResume {
+		t.Fatalf("move to retry focused %v", got)
+	}
+	if got := content.ClampFocus(homecards.NowPlaying); got != home.Music {
+		t.Fatalf("hidden music row left focus on %v", got)
+	}
+}

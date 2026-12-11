@@ -149,21 +149,47 @@ const (
 	SearchKeyBaseline = 53
 )
 
-// The launcher keeps navigation outside the animated part of the frame.
+// Dashboard positions follow the TV's safe area.
 const (
-	LauncherHeroTop        = 216
-	LauncherHeroHeight     = 454
-	LauncherSettingsWidth  = 180
-	LauncherSettingsTop    = 138
-	LauncherSettingsBottom = 194
-	LauncherSettingsLabel  = 37
-	LauncherCardTop        = 700
-	LauncherCardBottom     = 910
-	LauncherCardGap        = 24
-	LauncherCardLabel      = 92
-	LauncherCardStatus     = 145
-	LauncherPanPeriod      = 28 * time.Second
-	LauncherPanInterval    = 160 * time.Millisecond
+	DashboardHeaderHeight     = 150
+	DashboardSettingsWidth    = 216
+	DashboardSettingsTop      = 55
+	DashboardSettingsBottom   = 122
+	DashboardCardTop          = 164
+	DashboardCardBottom       = 328
+	DashboardCardGap          = 30
+	DashboardCardTitle        = 66
+	DashboardCardDetail       = 118
+	DashboardMusicTop         = 360
+	DashboardMusicBottom      = 458
+	DashboardMusicCover       = 62
+	DashboardChipHeight       = 42
+	DashboardChipPadding      = 14
+	DashboardIconSize         = 32
+	DashboardIconStroke       = 4
+	DashboardShelfTitle       = 527
+	DashboardShelfTop         = 556
+	DashboardShelfBottom      = 920
+	DashboardTiles            = 4
+	DashboardTileGap          = 30
+	DashboardTileWidth        = (Right - Left - (DashboardTiles-1)*DashboardTileGap) / DashboardTiles
+	DashboardArtHeight        = 221
+	DashboardProgressHeight   = 7
+	DashboardTileTitle        = 284
+	DashboardTileDetail       = 330
+	DashboardPanelActionWidth = 318
+	DashboardPaneInset        = 28
+	DashboardPanPeriod        = 28 * time.Second
+	DashboardPanInterval      = 180 * time.Millisecond
+	DashboardMusicRefresh     = 5 * time.Second
+	DashboardFilmsRefresh     = 30 * time.Second
+	DashboardForestStrength   = 48
+)
+
+var (
+	DashboardBorder  = color.RGBA{R: 55, G: 63, B: 74, A: 255}
+	DashboardTrack   = color.RGBA{R: 59, G: 69, B: 83, A: 255}
+	DashboardOffline = color.RGBA{R: 236, G: 171, B: 154, A: 255}
 )
 
 // Music uses the dark palette of the dedicated Iglo Music web player.

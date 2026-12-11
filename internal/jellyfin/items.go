@@ -22,6 +22,8 @@ type Item struct {
 	ParentIndexNumber int
 	Overview          string
 	ImageTags         map[string]string
+	BackdropImageTags []string
+	RunTimeTicks      int64
 	UserData          struct {
 		PlaybackPositionTicks int64
 		Played                bool
@@ -122,10 +124,20 @@ func (c *Client) Item(ctx context.Context, id string) (Item, error) {
 
 // Poster returns the image body. The caller closes it.
 func (c *Client) Poster(ctx context.Context, id string, width, height int) (io.ReadCloser, error) {
+	return c.itemImage(ctx, id, "Primary", width, height)
+}
+
+// Backdrop returns the first backdrop using the route checked on Jellyfin
+// 12.4.0 on 2026-12-11. The caller closes the body.
+func (c *Client) Backdrop(ctx context.Context, id string, width, height int) (io.ReadCloser, error) {
+	return c.itemImage(ctx, id, "Backdrop/0", width, height)
+}
+
+func (c *Client) itemImage(ctx context.Context, id, kind string, width, height int) (io.ReadCloser, error) {
 	if c.token == "" || !validSegment(id) {
-		return nil, errors.New("invalid Jellyfin poster request")
+		return nil, errors.New("invalid Jellyfin image request")
 	}
-	response, err := c.request(ctx, http.MethodGet, "/Items/"+id+"/Images/Primary", url.Values{
+	response, err := c.request(ctx, http.MethodGet, "/Items/"+id+"/Images/"+kind, url.Values{
 		"maxWidth":  {strconv.Itoa(min(max(1, width), 1920))},
 		"maxHeight": {strconv.Itoa(min(max(1, height), 1080))},
 	}, nil)
