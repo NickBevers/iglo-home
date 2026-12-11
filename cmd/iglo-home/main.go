@@ -149,7 +149,7 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 	player := &mpv.Player{
 		Display: screen, DRM: tv, Binary: cfg.MPV.Binary,
 		DRMDevice: cfg.DRM.Device, DRMConnector: cfg.DRM.Connector, DRMMode: cfg.MPV.DRMMode,
-		SDRVideoOverlay: cfg.MPV.SDRVideoOverlay, HDRRenderSize: cfg.MPV.HDRRenderSize,
+		SDRVideoOverlay: cfg.MPV.SDRVideoOverlay, DisableHDR10Scanout: cfg.MPV.DisableHDR10Scanout, HDRRenderSize: cfg.MPV.HDRRenderSize,
 		HWDec: cfg.MPV.HWDec, AudioDevice: cfg.MPV.AudioDevice, DRMFormat: cfg.MPV.DRMFormat, AudioSPDIF: cfg.MPV.AudioSPDIF,
 	}
 	jellyfinURL := cfg.Jellyfin.URL
@@ -202,7 +202,7 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		return options, nil
 	}
 	options.Play = func(ctx context.Context, actions <-chan input.Action) error {
-		err := player.Play(ctx, mpv.Request{Source: source}, actions, nil)
+		err := player.Play(ctx, mpv.LocalRequest(ctx, source), actions, nil)
 		if err != nil && ctx.Err() == nil {
 			log.Printf("Playback: %v", err)
 		}

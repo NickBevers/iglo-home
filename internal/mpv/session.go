@@ -43,12 +43,13 @@ type command struct {
 // JSON messages, loadfile arguments, and event names checked against mpv
 // 0.40.0 DOCS/man/ipc.rst and DOCS/man/input.rst on 2026-12-10.
 type session struct {
-	conn     net.Conn
-	messages chan message
-	closed   chan struct{}
-	drained  chan struct{}
-	encoder  *json.Encoder
-	notify   func(Event)
+	conn          net.Conn
+	messages      chan message
+	closed        chan struct{}
+	drained       chan struct{}
+	encoder       *json.Encoder
+	notify        func(Event)
+	validateStart func(context.Context) error
 
 	nextID     int64
 	loaded     bool
@@ -111,6 +112,9 @@ func (s *session) dispatch(m message) {
 			return
 		}
 		s.started = true
+		if s.validateStart != nil {
+			return
+		}
 	case EndFile:
 		event.Reason = m.Reason
 		if m.Reason != "redirect" {
@@ -132,40 +136,58 @@ func (s *session) call(ctx context.Context, args ...any) error {
 }
 
 func (s *session) callCommand(ctx context.Context, name string, args any) error {
+	_, err := s.reply(ctx, name, args)
+	return err
+}
+
+func (s *session) reply(ctx context.Context, name string, args any) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, commandTimeout)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
-		return err
+		return nil, err
 	}
 	deadline, _ := ctx.Deadline()
 	if err := s.conn.SetWriteDeadline(deadline); err != nil {
-		return errConnectionClosed
+		return nil, errConnectionClosed
 	}
 	s.nextID++
 	if err := s.encoder.Encode(struct {
 		Arguments any   `json:"command"`
 		RequestID int64 `json:"request_id"`
 	}{args, s.nextID}); err != nil {
-		return errConnectionClosed
+		return nil, errConnectionClosed
 	}
 
 	for {
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("waiting for mpv command %s: %w", name, ctx.Err())
+			return nil, fmt.Errorf("waiting for mpv command %s: %w", name, ctx.Err())
 		case m, ok := <-s.messages:
 			if !ok {
-				return errConnectionClosed
+				return nil, errConnectionClosed
 			}
 			if m.RequestID == s.nextID {
 				if m.Error != "success" {
-					return fmt.Errorf("%w: %s", errCommandRejected, name)
+					return nil, fmt.Errorf("%w: %s", errCommandRejected, name)
 				}
-				return nil
+				return m.Data, nil
 			}
 			s.dispatch(m)
 		}
 	}
+}
+
+// Checked against mpv 0.40.0 input.rst on 2026-12-11.
+func (s *session) validateHDR10Decoder(ctx context.Context) error {
+	data, err := s.reply(ctx, "get_property", []any{"get_property", "hwdec-current"})
+	if err != nil {
+		return err
+	}
+	var decoder string
+	if err := json.Unmarshal(data, &decoder); err != nil || decoder != "drm" {
+		return errors.New("HDR10 scanout needs the DRM hardware decoder")
+	}
+	return nil
 }
 
 func (s *session) prepare(ctx context.Context, request Request, headers []string) error {
@@ -217,6 +239,15 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 	var seekAt <-chan time.Time
 	var burst tapSeek
 	for !s.ended {
+		if s.started && s.validateStart != nil {
+			if err := s.validateStart(ctx); err != nil {
+				return err
+			}
+			s.validateStart = nil
+			if s.notify != nil {
+				s.notify(Event{Kind: PlaybackStarted})
+			}
+		}
 		if (s.started || (s.loaded && !s.cancelOnOK)) && loadAlarm != nil {
 			load.Stop()
 			loadAlarm = nil

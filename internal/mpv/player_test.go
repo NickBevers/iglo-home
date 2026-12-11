@@ -130,6 +130,33 @@ func TestHDRKeepsTheHDRRendererWhenSDROverlayIsEnabled(t *testing.T) {
 	}
 }
 
+type hdrTestDisplay struct {
+	loadingTestDisplay
+}
+
+func (d *hdrTestDisplay) ReleaseHDR10Frame(frame *image.RGBA) error {
+	d.transitions = append(d.transitions, "hdr")
+	return d.ReleaseWithFrame(frame)
+}
+
+func TestHDR10ScanoutFallsBackBeforeReportingPlayback(t *testing.T) {
+	screen := &hdrTestDisplay{}
+	player := Player{Display: screen, DRM: true, Binary: fakeBinary(t, "hdr-software")}
+	request := Request{Source: "/film.mkv", HDR: true, HDR10Scanout: true}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	starts := 0
+	err := player.Play(ctx, request, nil, func(event Event) {
+		if event.Kind == PlaybackStarted {
+			starts++
+		}
+	})
+	if err != nil || starts != 1 || !slices.Equal(screen.transitions,
+		[]string{"hdr", "loading", "release", "acquire", "loading", "release", "acquire"}) {
+		t.Fatalf("playback starts = %d, display calls %v, error %v", starts, screen.transitions, err)
+	}
+}
+
 func TestPlayObservesAndHandlesInput(t *testing.T) {
 	screen := &testDisplay{}
 	player := Player{Display: screen, Binary: fakeBinary(t, "control")}
@@ -385,6 +412,12 @@ func TestMPVProcessHelper(t *testing.T) {
 			if mode == "eof" {
 				sendAfterReply = append(sendAfterReply, message{Event: EndFile, Reason: "eof"})
 			}
+			if mode == "hdr-software" {
+				sendAfterReply = append(sendAfterReply, message{Event: PlaybackStarted})
+				if !strings.HasSuffix(socket, "-hdr") {
+					sendAfterReply = append(sendAfterReply, message{Event: EndFile, Reason: "eof"})
+				}
+			}
 			if mode == "loading" {
 				sendAfterReply = append(sendAfterReply, message{Event: PlaybackStarted},
 					message{Event: PropertyChanged, Name: "time-pos", Data: json.RawMessage("1")},
@@ -393,6 +426,12 @@ func TestMPVProcessHelper(t *testing.T) {
 			if mode == "control" {
 				sendAfterReply = append(sendAfterReply, message{Event: PropertyChanged, Name: "track-list", Data: json.RawMessage(`[{"id":1,"type":"audio"}]`)})
 			}
+		case "get_property":
+			if mode != "hdr-software" || !reflect.DeepEqual(req.Arguments[1:], []any{"hwdec-current"}) {
+				t.Fatalf("unexpected property query %v", req.Arguments)
+			}
+			send(message{RequestID: req.RequestID, Error: "success", Data: json.RawMessage(`"no"`)})
+			continue
 		case "cycle":
 			if !reflect.DeepEqual(req.Arguments[1:], []any{"pause"}) {
 				t.Fatalf("unexpected pause command %v", req.Arguments)
@@ -418,5 +457,28 @@ func TestMPVProcessHelper(t *testing.T) {
 		if mode == "close" && req.Arguments[0] == "loadfile" {
 			return
 		}
+	}
+}
+
+type cadenceDisplay struct{ testDisplay }
+
+func (d *cadenceDisplay) PlaybackMode(float64) (string, string, string) {
+	return "3840x2160@25.00", "/dev/dri/card1", "HDMI-A-1"
+}
+
+func TestPlaybackModeKeepsExplicitOverride(t *testing.T) {
+	player := Player{DRM: true, Display: &cadenceDisplay{}}
+	request := Request{HDR: true, FrameRate: 25}
+	if args := player.arguments("ipc", request); !slices.Contains(args, "--drm-mode=3840x2160@25.00") || !slices.Contains(args, "--drm-device=/dev/dri/card1") || !slices.Contains(args, "--drm-connector=HDMI-A-1") {
+		t.Errorf("HDR playback missed supported source cadence: %v", args)
+	}
+	player.DRMMode = "3840x2160@60"
+	if args := player.arguments("ipc", request); !slices.Contains(args, "--drm-mode=3840x2160@60") {
+		t.Errorf("explicit mode was ignored: %v", args)
+	}
+	player.DRMMode = ""
+	request.HDR = false
+	if args := player.arguments("ipc", request); slices.Contains(args, "--drm-mode=3840x2160@25.00") {
+		t.Errorf("SDR unexpectedly used the HDR mode: %v", args)
 	}
 }

@@ -101,7 +101,9 @@ func TestPlaybackAndProgress(t *testing.T) {
 			if len(profiles) != 1 || profiles[0].Format != "ass" || profiles[0].Method != "Embed" {
 				t.Errorf("PlaybackInfo must declare embedded ASS support, got %+v", profiles)
 			}
-			io.WriteString(w, `{"PlaySessionId":"play-2","MediaSources":[{"Id":"source","SupportsDirectPlay":true,"MediaStreams":[{"Type":"Video","VideoRange":"HDR","VideoRangeType":"HLG"}]}]}`)
+			io.WriteString(w, `{"PlaySessionId":"play-2","MediaSources":[{"Id":"source","SupportsDirectPlay":true,"MediaStreams":[{"Type":"Video","VideoRange":"HDR","VideoRangeType":"HLG","RealFrameRate":50,"AverageFrameRate":25}]}]}`)
+		case "/jf/Items/hdr10-plus/PlaybackInfo":
+			io.WriteString(w, `{"PlaySessionId":"play-3","MediaSources":[{"Id":"source","SupportsDirectPlay":true,"MediaStreams":[{"Type":"Video","VideoRange":"HDR","VideoRangeType":"HDR10Plus","Codec":"hevc","BitDepth":10,"ColorSpace":"bt2020nc","ColorRange":"tv","PixelFormat":"yuv420p10le","AverageFrameRate":60}]}]}`)
 		case "/jf/Sessions/Playing/Progress":
 			var report playbackReport
 			if err := json.NewDecoder(r.Body).Decode(&report); err != nil ||
@@ -132,8 +134,12 @@ func TestPlaybackAndProgress(t *testing.T) {
 		t.Fatal("playback URL or authorization is wrong")
 	}
 	episode, err := client.PreparePlayback(t.Context(), "episode")
-	if err != nil || !episode.HDR || episode.Method != "DirectPlay" || p.HDR {
-		t.Fatalf("HDR direct play = %v, method = %s, transcode HDR = %v, error = %v", episode.HDR, episode.Method, p.HDR, err)
+	if err != nil || !episode.HDR || episode.Method != "DirectPlay" || episode.FrameRate != 25 || episode.HDR10Scanout || p.HDR {
+		t.Fatalf("HDR direct play = %v, method = %s, transcode HDR = %v, rate = %v, error = %v", episode.HDR, episode.Method, p.HDR, episode.FrameRate, err)
+	}
+	hdr10Plus, err := client.PreparePlayback(t.Context(), "hdr10-plus")
+	if err != nil || !hdr10Plus.HDR || !hdr10Plus.HDR10Scanout || hdr10Plus.FrameRate != 60 {
+		t.Fatalf("HDR10+ direct scanout = %v, rate = %v, error = %v", hdr10Plus.HDR10Scanout, hdr10Plus.FrameRate, err)
 	}
 	if got := client.transcodeURL("movie", "https://another.example/videos/movie/master.m3u8"); got != "" {
 		t.Fatal("accepted off-server playback URL")

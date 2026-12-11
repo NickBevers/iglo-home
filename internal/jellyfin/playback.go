@@ -10,13 +10,15 @@ import (
 )
 
 type Playback struct {
-	URL       string
-	Headers   http.Header
-	ItemID    string
-	SourceID  string
-	SessionID string
-	Method    string
-	HDR       bool
+	URL          string
+	Headers      http.Header
+	ItemID       string
+	SourceID     string
+	SessionID    string
+	Method       string
+	HDR          bool
+	HDR10Scanout bool
+	FrameRate    float64
 }
 
 type PlaybackState struct {
@@ -37,10 +39,18 @@ type playbackInfo struct {
 		SupportsDirectPlay bool
 		TranscodingURL     string
 		MediaStreams       []struct {
-			Index      int
-			Type       string
-			Language   string
-			VideoRange string
+			Index            int
+			Type             string
+			Language         string
+			VideoRange       string
+			VideoRangeType   string
+			Codec            string
+			BitDepth         int
+			ColorSpace       string
+			ColorRange       string
+			PixelFormat      string
+			RealFrameRate    float64
+			AverageFrameRate float64
 		}
 	}
 }
@@ -124,14 +134,28 @@ func (c *Client) PreparePlaybackWithLanguages(ctx context.Context, itemID string
 		address := c.endpoint("/Videos/"+itemID+"/stream", url.Values{
 			"Static": {"true"}, "MediaSourceId": {source.ID},
 		})
-		hdr := false
+		playback := Playback{URL: address, Headers: c.headers(), ItemID: itemID, SourceID: source.ID, SessionID: result.PlaySessionID, Method: "DirectPlay"}
 		for _, stream := range source.MediaStreams {
-			if stream.Type == "Video" && strings.EqualFold(stream.VideoRange, "HDR") {
-				hdr = true
-				break
+			if stream.Type != "Video" {
+				continue
 			}
+			playback.HDR = strings.EqualFold(stream.VideoRange, "HDR")
+			// VideoRangeType and stream fields checked against Jellyfin 12.4.0
+			// on 2026-12-11. The Pi scanout uses the limited 4:2:0 PQ base layer.
+			playback.HDR10Scanout = playback.HDR && (stream.VideoRangeType == "HDR10" || stream.VideoRangeType == "HDR10Plus") &&
+				stream.Codec == "hevc" && stream.BitDepth == 10 &&
+				(stream.ColorRange == "" || stream.ColorRange == "tv") &&
+				(stream.ColorSpace == "" || stream.ColorSpace == "bt2020nc") &&
+				(stream.PixelFormat == "" || stream.PixelFormat == "yuv420p10le")
+			// Confirmed RealFrameRate and AverageFrameRate on Jellyfin
+			// 12.4.0 with PQ and HLG episodes on 2026-12-11.
+			playback.FrameRate = stream.AverageFrameRate
+			if playback.FrameRate <= 0 {
+				playback.FrameRate = stream.RealFrameRate
+			}
+			break
 		}
-		return Playback{URL: address, Headers: c.headers(), ItemID: itemID, SourceID: source.ID, SessionID: result.PlaySessionID, Method: "DirectPlay", HDR: hdr}, nil
+		return playback, nil
 	}
 	for _, source := range result.MediaSources {
 		if !validSegment(source.ID) {

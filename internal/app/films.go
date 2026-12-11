@@ -290,7 +290,7 @@ func (f *films) play(ctx context.Context, client *jellyfin.Client, item jellyfin
 		}
 	}()
 	request := mpv.Request{
-		Source: playback.URL, Headers: playback.Headers, HDR: playback.HDR, Start: offset,
+		Source: playback.URL, Headers: playback.Headers, HDR: playback.HDR, HDR10Scanout: playback.HDR10Scanout, FrameRate: playback.FrameRate, Start: offset,
 		AudioLanguage: languages.Audio, SubtitleLanguage: languages.Subtitles,
 		SubtitlesDisabled: strings.EqualFold(languages.Subtitles, "off"),
 		Loading: loading.Details{Title: item.Name, Series: item.SeriesName, Season: item.ParentIndexNumber,

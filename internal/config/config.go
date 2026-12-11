@@ -49,14 +49,15 @@ type Input struct {
 }
 
 type MPV struct {
-	HDRRenderSize   string `json:"hdr_render_size"`
-	SDRVideoOverlay bool   `json:"sdr_video_overlay"`
-	Binary          string `json:"binary"`
-	DRMMode         string `json:"drm_mode"`
-	HWDec           string `json:"hwdec"`
-	AudioDevice     string `json:"audio_device"`
-	DRMFormat       string `json:"drm_format"`
-	AudioSPDIF      string `json:"audio_spdif"`
+	HDRRenderSize       string `json:"hdr_render_size"`
+	DisableHDR10Scanout bool   `json:"disable_hdr10_scanout"`
+	SDRVideoOverlay     bool   `json:"sdr_video_overlay"`
+	Binary              string `json:"binary"`
+	DRMMode             string `json:"drm_mode"`
+	HWDec               string `json:"hwdec"`
+	AudioDevice         string `json:"audio_device"`
+	DRMFormat           string `json:"drm_format"`
+	AudioSPDIF          string `json:"audio_spdif"`
 }
 
 type LanguagePreference struct {
