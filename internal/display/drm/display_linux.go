@@ -37,9 +37,8 @@ type buffer struct {
 }
 
 type savedState struct {
-	mode     uint32
-	restore  []change
-	disabled []change
+	mode    uint32
+	restore []change
 }
 
 // Open finds a connected HDMI output and takes DRM master. Leave device and
@@ -97,21 +96,21 @@ func openCard(device, connector string) (*Display, error) {
 	if err != nil {
 		return nil, fmt.Errorf("save current DRM state: %w", err)
 	}
-	if err := d.activate(); err != nil {
+	if err := d.activate(disablePlanes(d.saved.restore[3:])); err != nil {
 		return nil, err
 	}
 	opened = true
 	return d, nil
 }
 
-func (d *Display) activate() error {
+func (d *Display) activate(disabled []change) error {
 	var failures []error
 	for _, mode := range d.pipe.modes {
 		blob, err := modeBlob(d.fd, mode)
 		if err != nil {
 			return fmt.Errorf("create DRM mode blob: %w", err)
 		}
-		changes := d.scanout(mode, blob)
+		changes := append(d.scanout(mode, blob), disabled...)
 		err = set(d.fd, atomicTestOnly|atomicAllowModeset, changes...)
 		if err == nil {
 			err = set(d.fd, atomicAllowModeset, changes...)
@@ -140,7 +139,7 @@ func (d *Display) scanout(mode modeInfo, blob uint32) []change {
 			value("CRTC_X", uint64(dest.Min.X)), value("CRTC_Y", uint64(dest.Min.Y)), value("CRTC_W", uint64(dest.Dx())), value("CRTC_H", uint64(dest.Dy())),
 		),
 	}
-	return append(changes, d.saved.disabled...)
+	return changes
 }
 
 var planeProperties = []string{"FB_ID", "CRTC_ID", "SRC_X", "SRC_Y", "SRC_W", "SRC_H", "CRTC_X", "CRTC_Y", "CRTC_W", "CRTC_H"}
@@ -179,31 +178,11 @@ func (d *Display) snapshot() (savedState, error) {
 		return savedState{}, err
 	}
 	state := savedState{restore: []change{connection, crtc, plane}}
-	ids, err := planeIDs(d.fd)
+	overlays, err := d.activeOverlays()
 	if err != nil {
 		return savedState{}, err
 	}
-	// Save any cursor or overlay on this output, then hide it during the menu.
-	for _, id := range ids {
-		if id == p.plane.id {
-			continue
-		}
-		info := planeInfo{id: id}
-		if err := ioctl(d.fd, ioGetPlane, unsafe.Pointer(&info)); err != nil {
-			return savedState{}, err
-		}
-		if info.crtc != p.crtc.id || info.fb == 0 {
-			continue
-		}
-		overlay, err := readChange(d.fd, id, objectPlane, planeProperties...)
-		if err != nil {
-			return savedState{}, err
-		}
-		state.restore = append(state.restore, overlay)
-		state.disabled = append(state.disabled, change{object: id, values: []property{
-			{id: overlay.values[0].id}, {id: overlay.values[1].id},
-		}})
-	}
+	state.restore = append(state.restore, overlays...)
 	// The driver can release its old mode blob when the new mode is applied.
 	// Keep an owned copy until the previous mode has been restored.
 	state.mode, err = cloneMode(d.fd, uint32(crtc.values[0].value))
@@ -212,6 +191,42 @@ func (d *Display) snapshot() (savedState, error) {
 	}
 	crtc.values[0].value = uint64(state.mode)
 	return state, nil
+}
+
+func (d *Display) activeOverlays() ([]change, error) {
+	ids, err := planeIDs(d.fd)
+	if err != nil {
+		return nil, err
+	}
+	var overlays []change
+	for _, id := range ids {
+		if id == d.pipe.plane.id {
+			continue
+		}
+		info := planeInfo{id: id}
+		if err := ioctl(d.fd, ioGetPlane, unsafe.Pointer(&info)); err != nil {
+			return nil, err
+		}
+		if info.crtc != d.pipe.crtc.id || info.fb == 0 {
+			continue
+		}
+		overlay, err := readChange(d.fd, id, objectPlane, planeProperties...)
+		if err != nil {
+			return nil, err
+		}
+		overlays = append(overlays, overlay)
+	}
+	return overlays, nil
+}
+
+func disablePlanes(overlays []change) []change {
+	var disabled []change
+	for _, overlay := range overlays {
+		disabled = append(disabled, change{object: overlay.object, values: []property{
+			{id: overlay.values[0].id}, {id: overlay.values[1].id},
+		}})
+	}
+	return disabled
 }
 
 // Mode reports the last configured menu output mode.
@@ -249,7 +264,7 @@ func (d *Display) Present(frame *image.RGBA, regions ...image.Rectangle) error {
 	if !hasDamage {
 		return nil
 	}
-	if err := set(d.fd, 0, d.pipe.plane.change(value("FB_ID", uint64(back.id)))); err != nil {
+	if err := d.flip(back); err != nil {
 		// The failed update never became visible. Undo its writes to the
 		// spare buffer so the next partial update starts from the same frame.
 		for _, region := range regions {
@@ -275,23 +290,33 @@ func (d *Display) Release() error {
 	if !d.master {
 		return nil
 	}
-	if d.active {
-		if err := set(d.fd, atomicAllowModeset, d.saved.restore...); err != nil {
-			return fmt.Errorf("restore previous DRM mode: %w", err)
-		}
-		d.active = false
+	if !d.active {
+		return nil
+	}
+	// mpv 0.40.0 saves the scanout it takes over and restores it on exit.
+	// Checked in drm_common.c on 2026-12-11. Use the spare buffer for black
+	// scanout so the text console stays hidden in both directions.
+	front, spare := d.buf[d.front], d.buf[1-d.front]
+	clear(spare.pixels.Pix)
+	if err := d.flip(spare); err != nil {
+		copyPixels(spare.pixels, front.pixels, display.Bounds(), false)
+		return fmt.Errorf("show playback transition: %w", err)
 	}
 	if err := ioctl(d.fd, ioDropMaster, nil); err != nil {
-		// Keep the menu visible if the player cannot take the device.
-		if d.blob != 0 {
-			reapply := set(d.fd, atomicAllowModeset, d.scanout(d.mode, d.blob)...)
-			d.active = reapply == nil
-			err = errors.Join(err, reapply)
+		reapply := d.flip(front)
+		if reapply == nil {
+			copyPixels(spare.pixels, front.pixels, display.Bounds(), false)
 		}
-		return fmt.Errorf("drop DRM master: %w", err)
+		d.active = reapply == nil
+		return fmt.Errorf("drop DRM master: %w", errors.Join(err, reapply))
 	}
+	d.active = false
 	d.master = false
 	return nil
+}
+
+func (d *Display) flip(buffer buffer) error {
+	return set(d.fd, 0, d.pipe.plane.change(value("FB_ID", uint64(buffer.id))))
 }
 
 func (d *Display) Acquire() error {
@@ -309,24 +334,18 @@ func (d *Display) Acquire() error {
 		}
 		d.master = true
 	}
-	if err := d.clearModes(); err != nil {
-		drop := ioctl(d.fd, ioDropMaster, nil)
-		d.master = drop != nil
-		return errors.Join(err, drop)
-	}
-	saved, err := d.snapshot()
+	oldMode := d.blob
+	overlays, err := d.activeOverlays()
 	if err == nil {
-		d.saved = saved
-		err = d.activate()
+		err = d.activate(disablePlanes(overlays))
 	}
 	if err != nil {
-		cleanup := deleteBlob(d.fd, saved.mode)
-		d.saved = savedState{}
 		drop := ioctl(d.fd, ioDropMaster, nil)
 		d.master = drop != nil
-		return errors.Join(fmt.Errorf("take back DRM display: %w", err), cleanup, drop)
+		return errors.Join(fmt.Errorf("take back DRM display: %w", err), drop)
 	}
-	return nil
+	copyPixels(d.buf[1-d.front].pixels, d.buf[d.front].pixels, display.Bounds(), false)
+	return deleteBlob(d.fd, oldMode)
 }
 
 func (d *Display) Close() error {
@@ -337,7 +356,7 @@ func (d *Display) Close() error {
 	}
 	d.closed = true
 	var err error
-	if d.active {
+	if d.master && d.blob != 0 {
 		err = set(d.fd, atomicAllowModeset, d.saved.restore...)
 	}
 	for _, buffer := range d.buf {
