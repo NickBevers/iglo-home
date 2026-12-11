@@ -226,3 +226,22 @@ var (
 	PlaybackTrack            = color.RGBA{R: 112, G: 122, B: 136, A: 255}
 	PlaybackTextOutlineColor = color.RGBA{R: 13, G: 15, B: 18, A: 255}
 )
+
+// Film galleries place artwork above two lines of readable metadata.
+const (
+	FilmColumns     = 5
+	FilmGap         = 24
+	FilmTileWidth   = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns
+	FilmNavTop      = 156
+	FilmNavHeight   = 68
+	FilmShelfY      = 304
+	FilmTileTop     = 344
+	FilmTileBottom  = 790
+	FilmTileInset   = 12
+	FilmArtHeight   = 328
+	FilmTitleY      = FilmTileTop + 379
+	FilmDetailY     = FilmTileTop + 419
+	FilmLabelSize   = 34
+	FilmSummaryTop  = 846
+	FilmSummaryLine = 39
+)

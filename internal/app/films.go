@@ -18,6 +18,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 )
 
 type FilmsOptions struct {
@@ -76,10 +77,33 @@ func (f *films) root(ctx context.Context) (catalogPage, error) {
 			return f.browse(client, "Search results", jellyfin.Browse{Query: query, Limit: filmPageSize})
 		})),
 	}}
+	var firstLibrary string
 	for _, library := range libraries {
 		switch strings.ToLower(library.CollectionType) {
 		case "", "movies", "tvshows", "mixed", "boxsets":
+			if firstLibrary == "" {
+				firstLibrary = library.ID
+			}
 			page.entries = append(page.entries, link(library.Name, "Library", f.library(client, library)))
+		}
+	}
+	previewContext, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	shelf := "Continue watching"
+	items, err := client.ContinueWatching(previewContext, theme.FilmColumns)
+	if err == nil && len(items) == 0 && firstLibrary != "" {
+		shelf = "Recently added"
+		items, err = client.Latest(previewContext, firstLibrary, theme.FilmColumns)
+	}
+	page.gallery = &filmgallery.Layout{Navigation: len(page.entries), Shelf: shelf}
+	if err != nil {
+		page.notice = "Could not load the preview. Open a library to browse."
+	} else {
+		preview := f.items(client, shelf, "", items)
+		page.notice = preview.notice
+		if len(preview.entries) > 0 {
+			page.initialFocus = len(page.entries)
+			page.entries = append(page.entries, preview.entries...)
 		}
 	}
 	return page, nil
@@ -165,7 +189,7 @@ func (f *films) episodes(client *jellyfin.Client, series, season, title string, 
 }
 
 func (f *films) items(client *jellyfin.Client, title, series string, items []jellyfin.Item) catalogPage {
-	page := catalogPage{title: title}
+	page := catalogPage{title: title, gallery: &filmgallery.Layout{Shelf: title}}
 	for _, item := range items {
 		var open catalogLoader
 		detail := ""
@@ -192,6 +216,13 @@ func (f *films) items(client *jellyfin.Client, title, series string, items []jel
 		}
 		entry := link(item.Name, detail, open)
 		entry.row.Summary = item.Overview
+		position := time.Duration(item.UserData.PlaybackPositionTicks) * 100
+		if position >= time.Second && !item.UserData.Played {
+			entry.row.Summary = "Resume at " + position.Truncate(time.Second).String()
+			if item.Overview != "" {
+				entry.row.Summary += "  ·  " + item.Overview
+			}
+		}
 		page.entries = append(page.entries, filmArt(client, item, entry))
 	}
 	if len(page.entries) == 0 {

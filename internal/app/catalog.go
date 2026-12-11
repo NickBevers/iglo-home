@@ -15,6 +15,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 )
@@ -25,6 +26,7 @@ type catalogAction func(context.Context, <-chan input.Action) error
 type catalogPage struct {
 	initialFocus  int
 	player        *musicplayer.State
+	gallery       *filmgallery.Layout
 	refresh       time.Duration
 	title, notice string
 	entries       []catalogEntry
@@ -67,6 +69,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return false, err
 	}
 	var playerScreen *musicplayer.Screen
+	var galleryScreen *filmgallery.Screen
 	art := catalogArt{cache: artwork.New(12 << 20)}
 	defer art.reset()
 	clock := time.NewTimer(untilNextMinute(time.Now()))
@@ -114,6 +117,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 			}
 			return c.display.Present(c.frame, playerScreen.Draw(c.frame, playerView(), current().focus, art.poster))
+		}
+		if layout := current().page.gallery; layout != nil {
+			if galleryScreen == nil {
+				var err error
+				galleryScreen, err = filmgallery.New()
+				if err != nil {
+					return err
+				}
+			}
+			return c.display.Present(c.frame, galleryScreen.Draw(c.frame, view(), *layout, current().focus, time.Now()))
 		}
 		return c.display.Present(c.frame, renderer.Draw(c.frame, view(), current().focus, art.poster, time.Now()))
 	}
@@ -244,6 +257,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
+			if layout := route.page.gallery; layout != nil {
+				damage := galleryScreen.DrawArtwork(c.frame, view(), *layout, route.focus, key)
+				if len(damage) > 0 {
+					if err := c.display.Present(c.frame, damage...); err != nil {
+						return false, err
+					}
+				}
+				continue
+			}
 			damage := renderer.DrawThumbnail(c.frame, view(), route.focus, key)
 			if key == selectedArt(route) {
 				damage = append(damage, renderer.DrawDetails(c.frame, view(), route.focus, art.poster))
@@ -262,6 +284,19 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					route.focus = next
 					if err := c.display.Present(c.frame, playerScreen.DrawFocus(c.frame, playerView(), previous, next)...); err != nil {
 						return false, err
+					}
+				}
+				continue
+			}
+			if layout := route.page.gallery; layout != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
+				if pending == nil {
+					if next := layout.Move(len(route.rows), route.focus, action.Kind); next != route.focus {
+						previous := route.focus
+						route.focus = next
+						art.sync(ctx, route)
+						if err := c.display.Present(c.frame, galleryScreen.DrawFocus(c.frame, view(), *layout, previous, next)...); err != nil {
+							return false, err
+						}
 					}
 				}
 				continue
