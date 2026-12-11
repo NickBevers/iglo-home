@@ -7,6 +7,7 @@ import (
 	"errors"
 	"image"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/display"
@@ -42,8 +43,10 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	setSetup(sections, home.Music, "Set music.url in the settings file to connect to iglo-music-player.")
 	setSetup(sections, home.Games, "Install Moonlight and set games.host in the settings file to connect to Wolf.")
 	var media [home.SectionCount]catalogLoader
+	sources := dashboardSources{music: options.Music}
 	if options.Films.Client != nil {
-		media[home.Films] = newFilms(options.Films).root
+		sources.films = newFilms(options.Films)
+		media[home.Films] = sources.films.root
 		enableSection(sections, home.Films, "Jellyfin", "Continue watching, browse your libraries or find a film or series.")
 	}
 	var control func(context.Context, input.Kind) error
@@ -67,10 +70,10 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	settings := &sections[home.Settings]
 	settings.Status = "About this device"
 	settings.Groups = append(settings.Groups, look.group())
-	return run(ctx, screen, actions, sections, time.Now, options.Play, media, control, look)
+	return run(ctx, screen, actions, sections, time.Now, options.Play, media, control, look, sources)
 }
 
-func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error, look appearance) error {
+func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error, look appearance, sources dashboardSources) error {
 	shell, err := home.New(sections)
 	if err != nil {
 		return err
@@ -82,15 +85,21 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	frame := image.NewRGBA(display.Bounds())
 	var view home.View
 	var started time.Time
+	var content homecards.Content
+	if sources.films != nil {
+		content.Library = homecards.Loading
+	}
+	elapsed := func() time.Duration {
+		if look.animated {
+			return time.Since(started)
+		}
+		return 0
+	}
 	draw := func() image.Rectangle {
 		if view.InPane {
 			return shell.Draw(frame, view, now())
 		}
-		elapsed := time.Duration(0)
-		if look.animated {
-			elapsed = time.Since(started)
-		}
-		return launcher.Draw(frame, view.Section, now(), elapsed)
+		return launcher.Draw(frame, content, view.Section, now(), elapsed())
 	}
 	if look.animated {
 		started = time.Now()
@@ -100,13 +109,13 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	clock := time.NewTimer(untilNextMinute(now()))
 	defer clock.Stop()
-	motion := time.NewTimer(theme.LauncherPanInterval)
+	motion := time.NewTimer(theme.DashboardPanInterval)
 	motion.Stop()
 	defer motion.Stop()
 	var tick <-chan time.Time
 	updateMotion := func() {
 		if !view.InPane && look.animated {
-			motion.Reset(theme.LauncherPanInterval)
+			motion.Reset(theme.DashboardPanInterval)
 			tick = motion.C
 		} else {
 			motion.Stop()
@@ -115,24 +124,123 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	updateMotion()
 	var notice bool
+	var filmsData dashboardFilms
+	var musicData dashboardMusic
+	var filmsReady <-chan dashboardFilms
+	var musicReady <-chan dashboardMusic
+	var cancelFilms, cancelMusic context.CancelFunc
+	stopRefresh := func() {
+		if cancelFilms != nil {
+			cancelFilms()
+		}
+		if cancelMusic != nil {
+			cancelMusic()
+		}
+	}
+	defer stopRefresh()
+	refreshFilms := func() {
+		if sources.films != nil && filmsReady == nil {
+			previous := filmsData
+			filmsReady, cancelFilms = dashboardLoad(ctx, func(ctx context.Context) dashboardFilms {
+				return sources.films.dashboard(ctx, previous)
+			})
+		}
+	}
+	refreshMusic := func() {
+		if sources.music != nil && musicReady == nil {
+			previous := musicData
+			musicReady, cancelMusic = dashboardLoad(ctx, func(ctx context.Context) dashboardMusic {
+				return loadDashboardMusic(ctx, sources.music, previous)
+			})
+		}
+	}
+	refreshFilms()
+	refreshMusic()
+	filmsClock := time.NewTicker(theme.DashboardFilmsRefresh)
+	defer filmsClock.Stop()
+	musicClock := time.NewTicker(theme.DashboardMusicRefresh)
+	defer musicClock.Stop()
+
+	presentDashboardChange := func(update func() []image.Rectangle) error {
+		if view.InPane {
+			return nil
+		}
+		if focus := content.ClampFocus(view.Section); focus != view.Section {
+			view.Section = focus
+			return screen.Present(frame, draw())
+		}
+		return screen.Present(frame, update()...)
+	}
+	// A catalog can stay open longer than a pending Dashboard request.
+	// Keep its previous art and start a fresh read on return.
+	refreshAfterCatalog := func() {
+		stopRefresh()
+		filmsReady, musicReady = nil, nil
+		refreshFilms()
+		refreshMusic()
+	}
 
 	for {
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-filmsClock.C:
+			if !view.InPane {
+				refreshFilms()
+			}
+		case <-musicClock.C:
+			if !view.InPane {
+				refreshMusic()
+			}
+		case data := <-filmsReady:
+			filmsReady = nil
+			filmsData = data
+			if content.Library == data.library && slices.Equal(content.Resume, data.items) {
+				continue
+			}
+			if index := view.Section - homecards.FirstResume; index >= 0 && index < len(content.Resume) {
+				id := content.Resume[index].ID
+				resumed := slices.IndexFunc(data.items, func(item homecards.Resume) bool { return item.ID == id })
+				if resumed >= 0 {
+					view.Section = homecards.FirstResume + resumed
+				} else {
+					// Keep a refresh from switching the action under OK to another title.
+					view.Section = home.Films
+				}
+			}
+			content.Library, content.Resume = data.library, data.items
+			if err := presentDashboardChange(func() []image.Rectangle {
+				return launcher.DrawFilms(frame, content, view.Section)
+			}); err != nil {
+				return err
+			}
+		case data := <-musicReady:
+			musicReady = nil
+			musicData = data
+			if content.Music == data.item {
+				continue
+			}
+			content.Music = data.item
+			if err := presentDashboardChange(func() []image.Rectangle {
+				return []image.Rectangle{launcher.DrawMusic(frame, content.Music, view.Section)}
+			}); err != nil {
+				return err
+			}
 		case <-tick:
-			if damage := launcher.DrawBackground(frame, time.Since(started)); !damage.Empty() {
+			if damage := launcher.DrawHeader(frame, view.Section, now(), elapsed(), false); !damage.Empty() {
 				if err := screen.Present(frame, damage); err != nil {
 					return err
 				}
 			}
 			updateMotion()
 		case <-clock.C:
-			drawTime := launcher.DrawTime
+			var damage image.Rectangle
 			if view.InPane {
-				drawTime = shell.DrawTime
+				damage = shell.DrawTime(frame, now())
+			} else {
+				damage = launcher.DrawHeader(frame, view.Section, now(), elapsed(), true)
 			}
-			if err := screen.Present(frame, drawTime(frame, now())); err != nil {
+			if err := screen.Present(frame, damage); err != nil {
 				return err
 			}
 			clock.Reset(untilNextMinute(now()))
@@ -149,6 +257,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 						return err
 					}
 				}
+				refreshMusic()
 				continue
 			}
 			if action.Kind == input.Menu && play != nil {
@@ -170,14 +279,49 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				clock.Reset(untilNextMinute(now()))
 				continue
 			}
-			if open := media[view.Section]; open != nil && action.Kind == input.OK {
-				toHome, err := (catalogContext{screen, frame, actions, control}).run(ctx, sections[view.Section].Label, open)
+			section := view.Section
+			if !view.InPane && action.Kind == input.OK {
+				switch {
+				case section == homecards.NowPlaying:
+					section = home.Music
+				case section >= homecards.FirstResume:
+					index := section - homecards.FirstResume
+					if index < len(filmsData.play) {
+						err := filmsData.play[index](ctx, actions)
+						if errors.Is(err, display.ErrRestore) {
+							return err
+						}
+						if ctx.Err() != nil {
+							return nil
+						}
+						draw()
+						notice = err != nil
+						if notice {
+							shell.DrawNotice(frame, "Could not resume this title.")
+						}
+						if err := screen.Present(frame); err != nil {
+							return err
+						}
+						refreshAfterCatalog()
+						clock.Reset(untilNextMinute(now()))
+						continue
+					}
+					if content.Library == homecards.Disconnected {
+						refreshFilms()
+						continue
+					}
+					section = home.Films
+				}
+			}
+			if section < home.Settings && media[section] != nil && action.Kind == input.OK {
+				toHome, err := (catalogContext{screen, frame, actions, control}).run(ctx, sections[section].Label, media[section])
 				if err != nil {
 					return err
 				}
 				if toHome {
 					view = home.View{}
 				}
+				refreshAfterCatalog()
 				notice = false
 				draw()
 				if err := screen.Present(frame); err != nil {
@@ -201,7 +345,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				}
 				continue
 			}
-			next := navigate(view, action.Kind, sections)
+			next := navigate(view, action.Kind, sections, content)
 			if notice || view.InPane != next.InPane {
 				notice = false
 				view = next
@@ -218,7 +362,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if view.InPane {
 				damage = shell.Update(frame, view, next)
 			} else if view.Section != next.Section {
-				damage = launcher.Move(frame, view.Section, next.Section)
+				damage = launcher.Move(frame, content, view.Section, next.Section, now(), elapsed())
 			}
 			if len(damage) == 0 {
 				view = next
@@ -233,7 +377,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 }
 
 // navigate moves horizontally across the launcher. Settings sits above Games.
-func navigate(view home.View, kind input.Kind, sections []home.Section) home.View {
+func navigate(view home.View, kind input.Kind, sections []home.Section, content homecards.Content) home.View {
 	if kind == input.Home {
 		return home.View{}
 	}
@@ -248,22 +392,13 @@ func navigate(view home.View, kind input.Kind, sections []home.Section) home.Vie
 		}
 		return view
 	}
-	if view.Section == home.Settings {
-		switch kind {
-		case input.Down:
-			return home.View{Section: home.Games}
-		case input.OK:
-			view.InPane = true
-		}
+	if view.Section == home.Settings && kind == input.OK {
+		view.InPane = true
 		return view
 	}
-	switch kind {
-	case input.Left:
-		view.Section = clamp(view.Section-1, home.Settings)
-	case input.Right:
-		view.Section = clamp(view.Section+1, home.Settings)
-	case input.Up:
-		return home.View{Section: home.Settings}
+	next := content.Move(view.Section, kind)
+	if next != view.Section {
+		return home.View{Section: next}
 	}
 	return view
 }

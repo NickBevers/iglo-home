@@ -11,6 +11,7 @@ import (
 	imagedisplay "github.com/NickBevers/iglo-home/internal/display/image"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
+	"github.com/NickBevers/iglo-home/internal/ui/homecards"
 )
 
 var sections = home.Sections(home.Build{Version: "test", Output: "Test", Platform: "linux arm64", Go: "go"})
@@ -41,7 +42,7 @@ func TestNavigate(t *testing.T) {
 		{"play does nothing here", home.View{Section: home.Music}, input.PlayPause, home.View{Section: home.Music}},
 	}
 	for _, c := range cases {
-		if got := navigate(c.from, c.kind, sections); got != c.want {
+		if got := navigate(c.from, c.kind, sections, homecards.Content{}); got != c.want {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
 	}
@@ -57,7 +58,7 @@ func TestRunPresentsEachMove(t *testing.T) {
 		actions <- input.Action{Kind: kind}
 	}
 	close(actions)
-	if err := run(context.Background(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{}); err != nil {
+	if err := run(context.Background(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{}, dashboardSources{}); err != nil {
 		t.Fatal(err)
 	}
 
