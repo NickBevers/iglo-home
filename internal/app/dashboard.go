@@ -89,7 +89,7 @@ func (f *films) dashboard(ctx context.Context, previous dashboardFilms) dashboar
 		resume.Artwork = dashboardFilmArt(ctx, client, item, previous.art, result.art)
 		result.items = append(result.items, resume)
 		result.play = append(result.play, func(ctx context.Context, actions <-chan input.Action) error {
-			return f.play(ctx, client, item.ID, offset, actions)
+			return f.play(ctx, client, item, offset, resume.Artwork, actions)
 		})
 	}
 	return result

@@ -50,11 +50,13 @@ type session struct {
 	encoder  *json.Encoder
 	notify   func(Event)
 
-	nextID    int64
-	loaded    bool
-	ended     bool
-	endReason string
-	timeline  timelineOverlay
+	nextID     int64
+	loaded     bool
+	started    bool
+	cancelOnOK bool
+	ended      bool
+	endReason  string
+	timeline   timelineOverlay
 }
 
 func newSession(conn net.Conn, notify func(Event)) *session {
@@ -102,9 +104,13 @@ func (s *session) dispatch(m message) {
 	switch m.Event {
 	case FileLoaded:
 		s.loaded = true
-	case playbackRestart:
-		// mpv 0.40.0 input.rst, checked on 2026-12-11. This is emitted
-		// once playback starts and again after later seeks.
+	case PlaybackStarted:
+		// mpv 0.40.0 input.rst, checked on 2026-12-11. Later seeks emit
+		// the same event, so notify callers only on the first one.
+		if s.started {
+			return
+		}
+		s.started = true
 	case EndFile:
 		event.Reason = m.Reason
 		if m.Reason != "redirect" {
@@ -211,7 +217,7 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 	var seekAt <-chan time.Time
 	var burst tapSeek
 	for !s.ended {
-		if s.loaded && loadAlarm != nil {
+		if (s.started || (s.loaded && !s.cancelOnOK)) && loadAlarm != nil {
 			load.Stop()
 			loadAlarm = nil
 		}
@@ -251,6 +257,13 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 		case action, ok := <-actions:
 			if !ok {
 				actions = nil
+				continue
+			}
+			if s.cancelOnOK && !s.started {
+				switch action.Kind {
+				case input.OK, input.Back, input.Home, input.Stop:
+					return s.stopPlayback(ctx)
+				}
 				continue
 			}
 			if action.Kind == input.Back && hideAt != nil {

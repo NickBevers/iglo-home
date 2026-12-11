@@ -24,7 +24,11 @@ func WithRelease(screen Display, run func() error) error {
 }
 
 func WithLoadingFrame(screen LoadingDisplay, frame *image.RGBA, run func() error) error {
-	return withRelease(screen, func() error { return screen.ReleaseWithFrame(frame) }, run)
+	return withRelease(screen, func() error {
+		err := screen.ReleaseWithFrame(frame)
+		frame = nil
+		return err
+	}, run)
 }
 
 func withRelease(screen Display, release func() error, run func() error) (err error) {
