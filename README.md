@@ -20,9 +20,10 @@ To test the handoff to a locally installed mpv, start the preview with
 or resumes, and Backspace stops and returns to the menu. On the TV, start
 with `-display drm` and use the Menu action.
 
-During film playback, Left goes back ten seconds. Press Right once to go
-forward ten seconds. Tap it quickly two times for 30 seconds, three for a
-minute, or four for two minutes. Each additional tap adds another minute.
+During film playback, Left seeks backward and Right seeks forward. One tap
+moves ten seconds. Tap the same arrow quickly twice for 30 seconds, three
+times for a minute, or four times for two minutes. Each additional tap
+adds another minute.
 The timeline previews the destination and seeks once after the last tap.
 Press Up to show or hide the timeline. Down or Back dismisses it. Back exits
 the video when the timeline is closed. Previous and Next skip one minute on
