@@ -205,16 +205,20 @@ var (
 
 // Playback uses the bottom tenth of mpv's 1920 by 1080 layout.
 const (
-	PlaybackPanelHeight  = Height / 10
-	PlaybackGradientStep = 2
-	PlaybackTimeY        = Height - 73
-	PlaybackTimeSize     = 34
-	PlaybackTrackY       = Height - 55
-	PlaybackTrackHeight  = 8
-	PlaybackThumbWidth   = 4
-	PlaybackThumbHeight  = 16
-	PlaybackTextOutline  = 2
-	PlaybackVisibility   = 4 * time.Second
+	PlaybackPanelHeight    = Height / 10
+	PlaybackGradientStep   = 2
+	PlaybackTimeY          = Height - 73
+	PlaybackTimeSize       = 34
+	PlaybackTrackY         = Height - 55
+	PlaybackTrackHeight    = 8
+	PlaybackThumbWidth     = 4
+	PlaybackThumbHeight    = 16
+	PlaybackTextOutline    = 2
+	PlaybackVisibility     = 4 * time.Second
+	PlaybackFeedbackTime   = 900 * time.Millisecond
+	PlaybackFeedbackRadius = 58
+	PlaybackFeedbackIcon   = 40
+	PlaybackFeedbackStroke = 11
 )
 
 var (
