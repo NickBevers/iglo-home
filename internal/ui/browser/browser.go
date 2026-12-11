@@ -16,10 +16,12 @@ import (
 )
 
 type Row struct {
-	ArtKey  string
-	Title   string
-	Detail  string
-	Summary string
+	ArtKey   string
+	Title    string
+	Detail   string
+	Summary  string
+	Progress float64
+	Watched  bool
 }
 
 type Page struct {

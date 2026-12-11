@@ -35,6 +35,7 @@ type catalogPage struct {
 
 type catalogEntry struct {
 	reload  bool
+	tab     bool
 	row     browser.Row
 	open    catalogLoader
 	run     catalogAction
@@ -384,7 +385,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					if entry.reload {
 						load()
 					} else if entry.open != nil {
-						push(entry.open, entry.row.Title)
+						layout := route.page.gallery
+						if entry.tab && len(routes) > 1 && layout != nil && layout.Navigation > 0 {
+							if route.focus != layout.Active {
+								*route = catalogRoute{loader: entry.open, page: catalogPage{title: entry.row.Title}}
+								load()
+							}
+						} else {
+							push(entry.open, entry.row.Title)
+						}
 					} else if action.Kind == input.OK && (entry.run != nil || entry.play != nil) {
 						var err error
 						if entry.play != nil {

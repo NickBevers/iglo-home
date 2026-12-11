@@ -150,7 +150,7 @@ func thumbnailSize(entry catalogEntry, gallery bool) image.Point {
 	size := mediaArtSize(entry)
 	maxWidth, maxHeight := theme.BrowserThumbWidth, theme.BrowserThumbHeight
 	if gallery {
-		maxWidth, maxHeight = theme.FilmTileWidth-2*theme.FilmTileInset, theme.FilmArtHeight
+		maxWidth, maxHeight = theme.FilmTileWidth-2*theme.FilmTileInset, theme.FilmPosterHeight
 	}
 	width := min(maxWidth, maxHeight*size.X/size.Y)
 	return image.Pt(width, width*size.Y/size.X)
