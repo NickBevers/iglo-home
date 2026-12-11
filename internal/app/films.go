@@ -19,6 +19,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
+	"github.com/NickBevers/iglo-home/internal/ui/playback/loading"
 )
 
 type FilmsOptions struct {
@@ -254,10 +255,12 @@ func (f *films) detail(client *jellyfin.Client, previous jellyfin.Item) catalogL
 		page := catalogPage{title: item.Name}
 		start := time.Duration(item.UserData.PlaybackPositionTicks) * 100
 		add := func(label string, offset time.Duration) {
-			entry := command(label, func(ctx context.Context, actions <-chan input.Action) error {
-				return f.play(ctx, client, item.ID, offset, actions)
-			})
-			entry.row.Summary = item.Overview
+			entry := catalogEntry{
+				row: browser.Row{Title: label, Summary: item.Overview},
+				play: func(ctx context.Context, actions <-chan input.Action, art image.Image) error {
+					return f.play(ctx, client, item, offset, art, actions)
+				},
+			}
 			page.entries = append(page.entries, filmArt(client, item, entry))
 		}
 		if start >= time.Second {
@@ -270,13 +273,13 @@ func (f *films) detail(client *jellyfin.Client, previous jellyfin.Item) catalogL
 	}
 }
 
-func (f *films) play(ctx context.Context, client *jellyfin.Client, id string, offset time.Duration, actions <-chan input.Action) error {
+func (f *films) play(ctx context.Context, client *jellyfin.Client, item jellyfin.Item, offset time.Duration, art image.Image, actions <-chan input.Action) error {
 	if f.Player == nil {
 		return errors.New("Video playback is unavailable.")
 	}
 	languages := jellyfin.Languages{Audio: f.AudioLanguage, Subtitles: f.SubtitleLanguage}
 	if len(f.LibraryLanguages) > 0 {
-		parents, err := client.Ancestors(ctx, id)
+		parents, err := client.Ancestors(ctx, item.ID)
 		if err != nil {
 			return err
 		}
@@ -291,7 +294,7 @@ func (f *films) play(ctx context.Context, client *jellyfin.Client, id string, of
 			}
 		}
 	}
-	playback, err := client.PreparePlaybackWithLanguages(ctx, id, languages)
+	playback, err := client.PreparePlaybackWithLanguages(ctx, item.ID, languages)
 	if err != nil {
 		return err
 	}
@@ -326,16 +329,28 @@ func (f *films) play(ctx context.Context, client *jellyfin.Client, id string, of
 			}
 		}
 	}()
-	err = f.Player.Play(ctx, mpv.Request{Source: playback.URL, Headers: playback.Headers, HDR: playback.HDR, Start: offset, AudioLanguage: languages.Audio, SubtitleLanguage: languages.Subtitles, SubtitlesDisabled: strings.EqualFold(languages.Subtitles, "off")}, actions, func(event mpv.Event) {
+	request := mpv.Request{
+		Source: playback.URL, Headers: playback.Headers, HDR: playback.HDR, Start: offset,
+		AudioLanguage: languages.Audio, SubtitleLanguage: languages.Subtitles,
+		SubtitlesDisabled: strings.EqualFold(languages.Subtitles, "off"),
+		Loading: loading.Details{Title: item.Name, Series: item.SeriesName, Season: item.ParentIndexNumber,
+			Episode: item.IndexNumber, Resume: offset, Artwork: art},
+	}
+	var playing bool
+	err = f.Player.Play(ctx, request, actions, func(event mpv.Event) {
 		lock.Lock()
 		defer lock.Unlock()
 		switch event.Kind {
-		case mpv.FileLoaded:
+		case mpv.PlaybackStarted:
+			playing = true
 			select {
 			case ready <- struct{}{}:
 			default:
 			}
 		case mpv.PropertyChanged:
+			if !playing {
+				return
+			}
 			switch event.Property {
 			case "time-pos":
 				var seconds *float64

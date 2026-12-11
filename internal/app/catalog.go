@@ -38,6 +38,7 @@ type catalogEntry struct {
 	row     browser.Row
 	open    catalogLoader
 	run     catalogAction
+	play    func(context.Context, <-chan input.Action, image.Image) error
 	artID   string
 	artSize image.Point
 	art     func(context.Context) (io.ReadCloser, error)
@@ -384,8 +385,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						load()
 					} else if entry.open != nil {
 						push(entry.open, entry.row.Title)
-					} else if entry.run != nil && action.Kind == input.OK {
-						err := entry.run(ctx, c.actions)
+					} else if action.Kind == input.OK && (entry.run != nil || entry.play != nil) {
+						var err error
+						if entry.play != nil {
+							err = entry.play(ctx, c.actions, art.poster)
+						} else {
+							err = entry.run(ctx, c.actions)
+						}
 						if errors.Is(err, display.ErrRestore) {
 							return false, err
 						}

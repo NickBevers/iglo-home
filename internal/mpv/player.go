@@ -17,6 +17,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/ui/playback/loading"
 )
 
 type Request struct {
@@ -27,13 +28,14 @@ type Request struct {
 	AudioLanguage     string
 	SubtitleLanguage  string
 	SubtitlesDisabled bool
+	Loading           loading.Details
 }
 
 type EventKind string
 
 const (
 	FileLoaded      EventKind = "file-loaded"
-	playbackRestart EventKind = "playback-restart"
+	PlaybackStarted EventKind = "playback-restart"
 	EndFile         EventKind = "end-file"
 	PropertyChanged EventKind = "property-change"
 )
@@ -90,7 +92,7 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 	}
 	defer os.RemoveAll(dir)
 	socket := filepath.Join(dir, "ipc")
-	return p.withLoadingDisplay(func(ready func()) error {
+	return p.withLoadingDisplay(request.Loading, func(ready func()) error {
 		proc, err := startProcess(p.Binary, p.arguments(socket, request))
 		if err != nil {
 			return err
@@ -101,13 +103,15 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 			return err
 		}
 		session := newSession(conn, func(event Event) {
-			if event.Kind == playbackRestart {
+			if event.Kind == PlaybackStarted && ready != nil {
 				ready()
-			} else if notify != nil {
+			}
+			if notify != nil {
 				notify(event)
 			}
 		})
 		defer session.close()
+		session.cancelOnOK = ready != nil
 
 		if err := session.prepare(ctx, request, headers); err != nil {
 			return err

@@ -91,6 +91,28 @@ func TestPlayClearsLoadingWhenPlaybackStarts(t *testing.T) {
 	}
 }
 
+func TestPlayCancelsFromLoadingButton(t *testing.T) {
+	screen := &loadingTestDisplay{tick: make(chan struct{}, 1)}
+	player := Player{Display: screen, Binary: fakeBinary(t, "cancel-loading")}
+	actions := make(chan input.Action, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	err := player.Play(ctx, Request{Source: "/film.mkv"}, actions, func(event Event) {
+		switch event.Kind {
+		case FileLoaded:
+			actions <- input.Action{Kind: input.OK}
+		case PlaybackStarted:
+			t.Error("playback started after cancelling the loader")
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !screen.cleared || !slices.Equal(screen.transitions, []string{"loading", "release", "acquire"}) {
+		t.Fatalf("loader cleared = %v, display calls %v", screen.cleared, screen.transitions)
+	}
+}
+
 func TestHDRKeepsTheHDRRendererWhenSDROverlayIsEnabled(t *testing.T) {
 	player := Player{DRM: true, SDRVideoOverlay: true, HDRRenderSize: "1280x720"}
 	hdr := player.arguments("ipc", Request{HDR: true})
@@ -364,7 +386,7 @@ func TestMPVProcessHelper(t *testing.T) {
 				sendAfterReply = append(sendAfterReply, message{Event: EndFile, Reason: "eof"})
 			}
 			if mode == "loading" {
-				sendAfterReply = append(sendAfterReply, message{Event: playbackRestart},
+				sendAfterReply = append(sendAfterReply, message{Event: PlaybackStarted},
 					message{Event: PropertyChanged, Name: "time-pos", Data: json.RawMessage("1")},
 					message{Event: EndFile, Reason: "eof"})
 			}

@@ -9,16 +9,17 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/playback/loading"
 )
 
-func (p *Player) withLoadingDisplay(run func(ready func()) error) error {
+func (p *Player) withLoadingDisplay(details loading.Details, run func(ready func()) error) error {
 	output, ok := p.Display.(display.LoadingDisplay)
 	if !ok {
-		return display.WithRelease(p.Display, func() error { return run(func() {}) })
+		return display.WithRelease(p.Display, func() error { return run(nil) })
 	}
-	indicator, err := loading.New()
+	frame, indicator, err := loading.New(details, time.Now())
 	if err != nil {
 		return err
 	}
-	return display.WithLoadingFrame(output, indicator.Frame(), func() error {
+	return display.WithLoadingFrame(output, frame, func() error {
+		frame = nil
 		stop := make(chan struct{})
 		done := make(chan struct{})
 		go func() {
@@ -31,7 +32,9 @@ func (p *Player) withLoadingDisplay(run func(ready func()) error) error {
 				case <-stop:
 					return
 				case <-ticker.C:
-					output.UpdateReleasedFrame(indicator.Advance())
+					for _, region := range indicator.Advance() {
+						output.UpdateReleasedFrame(region)
+					}
 				}
 			}
 		}()

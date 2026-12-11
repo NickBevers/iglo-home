@@ -273,20 +273,29 @@ const (
 )
 
 const (
-	LoadingWidth         = 500
-	LoadingHeight        = 176
-	LoadingTextSize      = 38
-	LoadingLabelOffset   = 62
-	LoadingSpinnerOffset = 26
-	LoadingSpinnerSize   = 76
-	LoadingSpinnerInner  = 20
-	LoadingSpinnerOuter  = 30
-	LoadingSpinnerStroke = 6
-	LoadingSpinnerSteps  = 12
-	LoadingInterval      = 85 * time.Millisecond
+	LoadingTitleSize      = 48
+	LoadingTitleWidth     = 650
+	LoadingTitleLine      = 54
+	LoadingTitleBaseline  = 578
+	LoadingMetadataY      = 508
+	LoadingStatusY        = 713
+	LoadingCancelY        = 753
+	LoadingCancelWidth    = 244
+	LoadingCancelHeight   = 76
+	LoadingCancelArrow    = 18
+	LoadingCancelArrowGap = 16
+	LoadingCancelStroke   = 4
+	LoadingSpinnerY       = 337
+	LoadingSpinnerRadius  = 89
+	LoadingSpinnerStroke  = 5
+	LoadingSpinnerArc     = 90
+	LoadingSpinnerStep    = 10
+	LoadingTrackY         = 965
+	LoadingTrackWidth     = 386
+	LoadingTrackHeight    = 9
+	LoadingTrackSegment   = 120
+	LoadingBackdropShade  = 240
+	LoadingInterval       = 45 * time.Millisecond
 )
 
-var (
-	LoadingBackground   = color.RGBA{A: 255}
-	LoadingSpinnerTrack = color.RGBA{R: 52, G: 65, B: 80, A: 255}
-)
+var LoadingSpinnerTrack = color.RGBA{R: 52, G: 65, B: 80, A: 255}
