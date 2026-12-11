@@ -44,10 +44,10 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	setSetup(sections, home.Games, "Install Moonlight and set games.host in the settings file to connect to Wolf.")
 	var media [home.SectionCount]catalogLoader
 	sources := dashboardSources{music: options.Music}
-	if options.Films.Client != nil {
+	if options.Films.Provider != nil {
 		sources.films = newFilms(options.Films)
 		media[home.Films] = sources.films.root
-		enableSection(sections, home.Films, "Jellyfin", "Continue watching, browse your libraries or find a film or series.")
+		enableSection(sections, home.Films, options.Films.Provider.Name(), "Continue watching, browse your libraries or find a film or series.")
 	}
 	var control func(context.Context, input.Kind) error
 	if options.Music != nil {
@@ -88,6 +88,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	var content homecards.Content
 	if sources.films != nil {
 		content.Library = homecards.Loading
+		content.Service = sources.films.Provider.Name()
 	}
 	elapsed := func() time.Duration {
 		if look.animated {

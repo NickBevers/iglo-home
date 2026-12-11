@@ -5,45 +5,33 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/NickBevers/iglo-home/internal/jellyfin"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
+	"github.com/NickBevers/iglo-home/internal/video"
 )
 
 type filmRoutes struct {
 	films     *films
-	client    *jellyfin.Client
-	libraries []jellyfin.Item
+	client    video.Catalog
+	libraries []video.Library
 }
 
-func videoLibraries(libraries []jellyfin.Item) []jellyfin.Item {
-	var result []jellyfin.Item
-	for _, library := range libraries {
-		switch strings.ToLower(library.CollectionType) {
-		case "", "movies", "tvshows", "mixed", "boxsets":
-			result = append(result, library)
-		}
-	}
-	return result
-}
-
-func (r filmRoutes) newestLibrary() jellyfin.Item {
+func (r filmRoutes) newestLibrary() video.Library {
 	for _, library := range r.libraries {
-		if strings.EqualFold(library.CollectionType, "movies") {
+		if library.Kind == video.FilmLibrary {
 			return library
 		}
 	}
 	if len(r.libraries) > 0 {
 		return r.libraries[0]
 	}
-	return jellyfin.Item{}
+	return video.Library{}
 }
 
-func (r filmRoutes) tabs(library jellyfin.Item) []catalogEntry {
+func (r filmRoutes) tabs(library video.Library) []catalogEntry {
 	latest := library
 	if latest.ID == "" {
 		latest = r.newestLibrary()
@@ -54,24 +42,26 @@ func (r filmRoutes) tabs(library jellyfin.Item) []catalogEntry {
 		return entry
 	}
 	tabs := []catalogEntry{
-		tab("Continue watching", r.list("Continue watching", 0, jellyfin.Item{}, r.client.ContinueWatching)),
-		tab("Next up", r.list("Next up", 1, jellyfin.Item{}, r.client.NextUp)),
-		tab("Recently added", r.list("Recently added", 2, library, func(ctx context.Context, limit int) ([]jellyfin.Item, error) {
+		tab("Continue watching", r.list("Continue watching", 0, video.Library{}, "", r.client.ContinueWatching)),
+		tab("Next up", r.list("Next up", 1, video.Library{}, "", r.client.NextUp)),
+		tab("Recently added", r.list("Recently added", 2, library, "", func(ctx context.Context, cursor string, limit int) (video.Page, error) {
 			if latest.ID == "" {
-				return nil, nil
+				return video.Page{}, nil
 			}
-			return r.client.Latest(ctx, latest.ID, limit)
+			return r.client.RecentlyAdded(ctx, latest.ID, cursor, limit)
 		})),
 	}
 	for i, lib := range r.libraries {
-		tabs = append(tabs, tab(lib.Name, r.library(lib, i+3, 0)))
+		tabs = append(tabs, tab(lib.Name, r.library(lib, i+3, "")))
 	}
 	return append(tabs, link("Search", "", searchPage(func(query string) catalogLoader {
-		return r.films.browse(r.client, "Search results", jellyfin.Browse{Query: query, Limit: filmPageSize})
+		return r.films.list(r.client, "Search results", "", "", func(ctx context.Context, cursor string) (video.Page, error) {
+			return r.client.Search(ctx, query, cursor, filmPageSize)
+		})
 	})))
 }
 
-func (r filmRoutes) grid(page catalogPage, active int, library jellyfin.Item) catalogPage {
+func (r filmRoutes) grid(page catalogPage, active int, library video.Library) catalogPage {
 	tabs := r.tabs(library)
 	page.entries = append(tabs, page.entries...)
 	page.gallery.Navigation = len(tabs)
@@ -83,27 +73,32 @@ func (r filmRoutes) grid(page catalogPage, active int, library jellyfin.Item) ca
 	return page
 }
 
-func (r filmRoutes) list(title string, active int, library jellyfin.Item, fetch func(context.Context, int) ([]jellyfin.Item, error)) catalogLoader {
+// list shows one page of a home row. A More row follows the cursor, so the
+// row does not stop at one page.
+func (r filmRoutes) list(title string, active int, library video.Library, cursor string, fetch func(context.Context, string, int) (video.Page, error)) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
-		items, err := fetch(ctx, filmPageSize)
+		result, err := fetch(ctx, cursor, filmPageSize)
 		if err != nil {
 			return catalogPage{}, err
 		}
-		return r.grid(r.films.items(r.client, title, "", items), active, library), nil
+		page := r.films.items(r.client, title, "", result)
+		if result.Next != "" && len(result.Items) > 0 {
+			page.entries = append(page.entries, link("More", "", r.list(title, active, library, result.Next, fetch)))
+		}
+		return r.grid(page, active, library), nil
 	}
 }
 
-func (r filmRoutes) library(library jellyfin.Item, active, offset int) catalogLoader {
+func (r filmRoutes) library(library video.Library, active int, cursor string) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
-		result, err := r.client.Browse(ctx, jellyfin.Browse{ParentID: library.ID, Start: offset, Limit: filmPageSize})
+		result, err := r.client.Browse(ctx, library.ID, cursor, filmPageSize)
 		if err != nil {
 			return catalogPage{}, err
 		}
-		page := r.films.items(r.client, library.Name, "", result.Items)
-		page.gallery.Offset, page.gallery.Total = offset, result.TotalRecordCount
-		if offset+len(result.Items) < result.TotalRecordCount && len(result.Items) > 0 {
-			more := link("More", "", r.library(library, active, offset+len(result.Items)))
-			page.entries = append(page.entries, more)
+		page := r.films.items(r.client, library.Name, "", result)
+		page.gallery.Offset, page.gallery.Total = result.Offset, result.Total
+		if result.Next != "" && len(result.Items) > 0 {
+			page.entries = append(page.entries, link("More", "", r.library(library, active, result.Next)))
 		}
 		return r.grid(page, active, library), nil
 	}
@@ -113,34 +108,34 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	latest := r.newestLibrary()
-	var resume, next, recent []jellyfin.Item
+	var resume, next, recent video.Page
 	var resumeErr, nextErr, recentErr error
 	var group sync.WaitGroup
-	group.Go(func() { resume, resumeErr = r.client.ContinueWatching(ctx, theme.FilmResumeColumns) })
-	group.Go(func() { next, nextErr = r.client.NextUp(ctx, theme.FilmResumeColumns/2) })
+	group.Go(func() { resume, resumeErr = r.client.ContinueWatching(ctx, "", theme.FilmResumeColumns) })
+	group.Go(func() { next, nextErr = r.client.NextUp(ctx, "", theme.FilmResumeColumns/2) })
 	if latest.ID != "" {
-		group.Go(func() { recent, recentErr = r.client.Latest(ctx, latest.ID, theme.FilmResumeColumns/2) })
+		group.Go(func() { recent, recentErr = r.client.RecentlyAdded(ctx, latest.ID, "", theme.FilmResumeColumns/2) })
 	}
 	group.Wait()
 
-	page := catalogPage{title: "Films and series", entries: r.tabs(jellyfin.Item{})}
+	page := catalogPage{title: "Films and series", entries: r.tabs(video.Library{})}
 	layout := &filmgallery.Landing{}
 	page.gallery = &filmgallery.Layout{Navigation: len(page.entries), Active: 0, Landing: layout}
-	appendShelf := func(items []jellyfin.Item, limit int) int {
+	appendShelf := func(items []video.Item, limit int) int {
 		for _, item := range items[:min(len(items), limit)] {
-			entries := r.films.items(r.client, "", "", []jellyfin.Item{item}).entries
+			entries := r.films.items(r.client, "", "", video.Page{Items: []video.Item{item}}).entries
 			if len(entries) == 0 {
 				continue
 			}
 			entry := entries[0]
-			if item.Type == "Episode" && item.IndexNumber > 0 && item.UserData.PlaybackPositionTicks < 10_000_000 {
-				entry.row.Detail = fmt.Sprintf("S%d E%d", item.ParentIndexNumber, item.IndexNumber)
+			if item.Kind == video.Episode && item.Episode > 0 && item.Resume < time.Second {
+				entry.row.Detail = fmt.Sprintf("S%d E%d", item.Season, item.Episode)
 			}
-			if len(item.BackdropImageTags) > 0 {
-				entry.artID = fmt.Sprintf("%s:backdrop:%s", item.ID, item.BackdropImageTags[0])
+			if item.HasBackdrop {
+				entry.artID = fmt.Sprintf("%s:backdrop:%s", item.ID, item.Backdrop)
 				entry.artSize = image.Pt(640, 360)
 				entry.art = func(ctx context.Context) (io.ReadCloser, error) {
-					return r.client.Backdrop(ctx, item.ID, 640, 360)
+					return r.client.Artwork(ctx, item, video.Backdrop, 640, 360)
 				}
 			}
 			page.entries = append(page.entries, entry)
@@ -148,9 +143,9 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 		return len(page.entries)
 	}
 	first := page.gallery.Navigation
-	layout.ResumeEnd = appendShelf(resume, theme.FilmResumeColumns)
-	layout.NextEnd = appendShelf(next, theme.FilmResumeColumns/2)
-	appendShelf(recent, theme.FilmResumeColumns/2)
+	layout.ResumeEnd = appendShelf(resume.Items, theme.FilmResumeColumns)
+	layout.NextEnd = appendShelf(next.Items, theme.FilmResumeColumns/2)
+	appendShelf(recent.Items, theme.FilmResumeColumns/2)
 	layout.LatestLibrary = latest.Name
 	layout.ResumeUnavailable, layout.NextUnavailable, layout.LatestUnavailable = resumeErr != nil, nextErr != nil, recentErr != nil
 	if first < len(page.entries) {

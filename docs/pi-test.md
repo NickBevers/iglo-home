@@ -42,6 +42,22 @@ card for your existing installation.
   for HDMI mode, HDR, audio passthrough and CEC.
 - Sign in to Jellyfin with Quick Connect. Play and stop a title, then
   confirm its resume position appears in Jellyfin.
+- If Iglo Video is set up, set `video_provider` to `iglo-video` and pair
+  the TV. Then check these on the Pi, because a laptop can't answer them:
+  - mpv refuses the stream with the wrong server IP in the URL, with a
+    name that is not on the certificate and with a different root in
+    `--tls-ca-file`. Direct playback waits for this check.
+  - mpv does not send the device header off the service. FFmpeg 7.1
+    follows up to eight redirects and keeps custom headers, and it has
+    no `max_redirects` option to turn that off. Serve a test redirect to
+    another host from a copy of the service, or check the FFmpeg version
+    on the Pi for `max_redirects`. Record which one holds.
+  - Start and seek times on a direct stream, including a 4K HEVC HDR
+    title and the receiver passthrough formats in use.
+  - Whether a stream keeps playing when Sonarr or Radarr replaces the
+    file during playback.
+  - An external subtitle loads and shows, and an anime episode plays with
+    Japanese audio and English subtitles.
 - Configure the Iglo Home phone remote. Use it to move focus and enter
   search text on the TV.
 - Pair Moonlight with Wolf if needed. Start a game, quit and confirm that

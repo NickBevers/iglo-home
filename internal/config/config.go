@@ -16,9 +16,13 @@ type Config struct {
 	Music    Music    `json:"music"`
 	StateDir string   `json:"state_dir"`
 	Jellyfin Jellyfin `json:"jellyfin"`
-	DRM      DRM      `json:"drm"`
-	Input    Input    `json:"input"`
-	MPV      MPV      `json:"mpv"`
+	// VideoProvider picks the service behind Films and series: "jellyfin"
+	// (the default) or "iglo-video".
+	VideoProvider string    `json:"video_provider"`
+	IgloVideo     IgloVideo `json:"iglo_video"`
+	DRM           DRM       `json:"drm"`
+	Input         Input     `json:"input"`
+	MPV           MPV       `json:"mpv"`
 }
 
 type Phone struct {
@@ -73,6 +77,18 @@ type Jellyfin struct {
 	SubtitleLanguage string                        `json:"subtitle_language"`
 }
 
+// IgloVideo configures the Iglo Video service of Iglo-OS.
+type IgloVideo struct {
+	Address          string                        `json:"address"`
+	ServerName       string                        `json:"server_name"`
+	RootCAFile       string                        `json:"root_ca_file"`
+	RootSHA256       string                        `json:"root_sha256"`
+	DeviceLabel      string                        `json:"device_label"`
+	Libraries        map[string]LanguagePreference `json:"libraries"`
+	AudioLanguage    string                        `json:"audio_language"`
+	SubtitleLanguage string                        `json:"subtitle_language"`
+}
+
 // Load returns the defaults when path is empty.
 func Load(path string) (Config, error) {
 	var cfg Config
@@ -91,6 +107,11 @@ func Load(path string) (Config, error) {
 	}
 	if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
 		return Config{}, errors.New("config needs a single JSON object")
+	}
+	switch cfg.VideoProvider {
+	case "", "jellyfin", "iglo-video":
+	default:
+		return Config{}, errors.New(`video_provider must be "jellyfin" or "iglo-video"`)
 	}
 	return cfg, nil
 }

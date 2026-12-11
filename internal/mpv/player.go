@@ -32,6 +32,31 @@ type Request struct {
 	SubtitleLanguage  string
 	SubtitlesDisabled bool
 	Loading           loading.Details
+	// End stops playback at this time in the file. Zero plays to the end.
+	End time.Duration
+	// From is the earliest time in the file a seek may reach. With From or
+	// End set, seeks stay inside that interval, and stop short of End so
+	// a seek is never taken for the natural end.
+	From time.Duration
+	// TLSCAFile replaces the system roots for this source and its
+	// subtitles. Verification stays on either way.
+	TLSCAFile string
+	// NoRedirects asks FFmpeg not to follow HTTP redirects, so the device
+	// header never leaves the service. See argumentsFor for what that covers.
+	NoRedirects bool
+	// Tracks picks tracks once the file has loaded. Nil keeps the
+	// language options above.
+	Tracks *Tracks
+}
+
+// Tracks chooses tracks by their order among the embedded tracks of one
+// type, and adds external subtitles after the file loads.
+type Tracks struct {
+	AudioOrder        *int
+	SubtitleOrder     *int
+	ExternalSubtitles []string
+	// SelectSubtitle is one of ExternalSubtitles, or empty.
+	SelectSubtitle string
 }
 
 type EventKind string
@@ -41,6 +66,13 @@ const (
 	PlaybackStarted EventKind = "playback-restart"
 	EndFile         EventKind = "end-file"
 	PropertyChanged EventKind = "property-change"
+	// Seek is the mpv 0.40.0 event name, checked in DOCS/man/input.rst on
+	// 2026-12-11.
+	Seek EventKind = "seek"
+	// SeekLanded is a playback-restart after the first one. mpv sends
+	// that event when a seek lands, and Play reports the first one as
+	// PlaybackStarted.
+	SeekLanded EventKind = "seek-landed"
 )
 
 type Event struct {
@@ -75,7 +107,8 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if request.Source == "" || request.Start < 0 {
+	if request.Source == "" || request.Start < 0 || request.End < 0 || request.From < 0 ||
+		(request.End > 0 && (request.End <= request.Start || request.End <= request.From)) {
 		return errors.New("invalid playback source or start time")
 	}
 	if p.Display == nil {
@@ -253,6 +286,24 @@ func (p *Player) argumentsFor(socket string, request Request, scanout bool) []st
 	if p.AudioSPDIF != "" {
 		args = append(args, "--audio-spdif="+p.AudioSPDIF)
 	}
+	if request.TLSCAFile != "" {
+		// mpv 0.40.0 DOCS/man/options.rst, checked on 2026-12-11.
+		// --tls-verify=yes is always set above.
+		args = append(args, "--tls-ca-file="+request.TLSCAFile)
+	}
+	if request.NoRedirects {
+		// FFmpeg's HTTP protocol follows up to eight redirects and keeps
+		// custom headers, so a redirect would carry the device header to
+		// its target. Checked in libavformat/http.c of FFmpeg n7.1 on
+		// 2026-12-11. The max_redirects option that turns this off is not
+		// in FFmpeg n7.1 or n8.0, only in later releases such as 9.0.1.
+		// mpv 0.40.0 ignores an unknown --stream-lavf-o option, so this
+		// is safe on the Pi and takes effect once its FFmpeg has it.
+		// Until then the device header relies on the service never
+		// redirecting, and its certificate is pinned. docs/pi-test.md has
+		// the check.
+		args = append(args, "--stream-lavf-o=max_redirects=0")
+	}
 	return args
 }
 
@@ -269,6 +320,9 @@ func (r Request) options() map[string]string {
 	}
 	if r.SubtitlesDisabled {
 		options["sid"] = "no"
+	}
+	if r.End > 0 {
+		options["end"] = strconv.FormatFloat(r.End.Seconds(), 'f', -1, 64)
 	}
 	return options
 }

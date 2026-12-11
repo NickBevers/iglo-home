@@ -18,6 +18,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
+	"github.com/NickBevers/iglo-home/internal/video"
 )
 
 type catalogLoader func(context.Context) (catalogPage, error)
@@ -147,6 +148,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			result <- catalogResult{page, err}
 		}()
 	}
+	// signedOut drops every route and poster of the previous sign in and
+	// loads the root again, which asks to sign in or pair.
+	signedOut := func() {
+		cancelLoad()
+		pending, refreshing = nil, false
+		art.reset()
+		art.cache = artwork.New(12 << 20)
+		routes = []catalogRoute{{loader: root, page: catalogPage{title: section}}}
+		load()
+	}
 	push := func(loader catalogLoader, title string) {
 		routes = append(routes, catalogRoute{loader: loader, page: catalogPage{title: title}})
 		load()
@@ -183,8 +194,23 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			refreshing = false
 			pending = nil
 			route := current()
+			if result.err != nil && errors.Is(result.err, video.ErrSignedOut) && len(routes) > 1 {
+				signedOut()
+				if err := paint(); err != nil {
+					return false, err
+				}
+				continue
+			}
 			if wasRefreshing && result.err != nil {
+				// Keep the rows and keep checking. Say why the service
+				// can't read its media.
 				schedule(route.page.refresh)
+				if errors.Is(result.err, video.ErrUnavailable) && route.page.notice != result.err.Error() {
+					route.page.notice = result.err.Error()
+					if err := paint(); err != nil {
+						return false, err
+					}
+				}
 				continue
 			}
 			before := view()
@@ -194,8 +220,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				beforePlayer = playerView()
 			}
 			beforeFocus := route.focus
+			wasGallery := route.page.gallery != nil
 			oldArt := selectedArt(route)
-			if result.err != nil {
+			if result.err != nil && errors.Is(result.err, video.ErrUnavailable) && len(route.page.entries) > 0 && !route.page.entries[0].reload {
+				// Keep the last view while the service cannot read its media.
+				route.page.notice = result.err.Error()
+			} else if result.err != nil {
 				route.page = catalogPage{title: route.page.title, notice: result.err.Error(), entries: []catalogEntry{
 					{row: browser.Row{Title: "Retry"}, reload: true},
 				}}
@@ -226,7 +256,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
-			if wasRefreshing && !wasPlayer && route.page.player == nil && beforeFocus == route.focus {
+			if wasRefreshing && !wasPlayer && route.page.player == nil && beforeFocus == route.focus &&
+				!wasGallery && route.page.gallery == nil && before.Title == view().Title {
 				changes := renderer.DrawChanges(c.frame, before, view(), route.focus, art.poster)
 				if oldArt != selectedArt(route) {
 					changes = append(changes, renderer.DrawDetails(c.frame, view(), route.focus, art.poster))
@@ -406,6 +437,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						}
 						if errors.Is(err, errReturnHome) {
 							return true, nil
+						}
+						if errors.Is(err, video.ErrSignedOut) && ctx.Err() == nil {
+							signedOut()
+							if err := paint(); err != nil {
+								return false, err
+							}
+							continue
 						}
 						if err != nil && ctx.Err() == nil {
 							route.page.notice = err.Error()

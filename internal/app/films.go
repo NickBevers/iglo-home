@@ -2,42 +2,51 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
 	"io"
-	"net/http"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
-	"github.com/NickBevers/iglo-home/internal/jellyfin"
 	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/ui/playback/loading"
+	"github.com/NickBevers/iglo-home/internal/video"
 )
 
+// VideoPlayer plays one request. *mpv.Player is the real one.
+type VideoPlayer interface {
+	Play(ctx context.Context, request mpv.Request, actions <-chan input.Action, notify func(mpv.Event)) error
+}
+
 type FilmsOptions struct {
-	Client           *jellyfin.Client
-	Player           *mpv.Player
-	SessionPath      string
+	Provider         video.Provider
+	Player           VideoPlayer
 	AudioLanguage    string
 	SubtitleLanguage string
-	LibraryLanguages map[string]jellyfin.Languages
+	LibraryLanguages map[string]video.Languages
 }
 
 type films struct {
 	FilmsOptions
+	mu       sync.Mutex
+	pending  *video.SignIn
+	polling  bool
+	nextPoll time.Time
+	now      func() time.Time
 }
 
-func newFilms(opts FilmsOptions) *films { return &films{opts} }
+func newFilms(opts FilmsOptions) *films { return &films{FilmsOptions: opts} }
 
 const filmPageSize = 40
+
+// scanRefresh reloads a list while the service scans, so new rows appear.
+const scanRefresh = 15 * time.Second
 
 func link(title, detail string, open catalogLoader) catalogEntry {
 	return catalogEntry{row: browser.Row{Title: title, Detail: detail}, open: open}
@@ -48,51 +57,131 @@ func command(title string, run catalogAction) catalogEntry {
 }
 
 func (f *films) root(ctx context.Context) (catalogPage, error) {
-	saved, err := jellyfin.LoadSession(f.SessionPath)
-	if errors.Is(err, os.ErrNotExist) {
+	client, err := f.Provider.Catalog(ctx)
+	if errors.Is(err, video.ErrSignedOut) {
 		return f.signIn(ctx)
 	}
 	if err != nil {
 		return catalogPage{}, err
-	}
-	client, err := f.Client.Authenticated(saved)
-	if err != nil {
-		return f.signIn(ctx)
 	}
 	libraries, err := client.Libraries(ctx)
-	var status *jellyfin.StatusError
-	if errors.As(err, &status) && status.Code == http.StatusUnauthorized {
+	if errors.Is(err, video.ErrSignedOut) {
 		return f.signIn(ctx)
 	}
 	if err != nil {
 		return catalogPage{}, err
 	}
-	return (filmRoutes{films: f, client: client, libraries: videoLibraries(libraries)}).landing(ctx), nil
+	return (filmRoutes{films: f, client: client, libraries: libraries}).landing(ctx), nil
 }
 
+// signIn shows the code to approve. A provider that polls by itself keeps
+// one code and checks it on every refresh of this page.
 func (f *films) signIn(ctx context.Context) (catalogPage, error) {
-	connection, err := f.Client.BeginQuickConnect(ctx)
-	if err != nil {
-		return catalogPage{}, err
+	f.mu.Lock()
+	pending := f.pending
+	f.mu.Unlock()
+	var notice string
+	refresh := time.Duration(0)
+	// The service says when a code expired. The TV clock may be off, so
+	// it does not decide that itself.
+	if pending != nil {
+		done, wait, err := f.check(ctx, pending)
+		if done {
+			f.forget(pending)
+			return f.root(ctx)
+		}
+		refresh = wait
+		if errors.Is(err, video.ErrSignedOut) {
+			f.forget(pending)
+			pending = nil
+		} else if err != nil {
+			notice = err.Error()
+		}
 	}
-	page := catalogPage{title: "Sign in to Jellyfin", notice: "Enter the code in Jellyfin Quick Connect on your phone."}
+	if pending == nil {
+		connection, err := f.Provider.BeginSignIn(ctx)
+		if err != nil {
+			return catalogPage{}, err
+		}
+		pending = &connection
+		refresh = connection.PollAfter
+		if connection.PollAfter > 0 {
+			f.mu.Lock()
+			f.pending = pending
+			f.nextPoll = f.clock().Add(connection.PollAfter)
+			f.mu.Unlock()
+		}
+	}
+	connection := *pending
+	if notice == "" {
+		notice = connection.Notice
+	}
+	page := catalogPage{title: connection.Title, notice: notice}
+	if connection.PollAfter > 0 {
+		page.refresh = max(refresh, connection.PollAfter)
+	}
 	check := command("Check approval", func(ctx context.Context, _ <-chan input.Action) error {
-		approved, err := f.Client.PollQuickConnect(ctx, connection.Secret)
+		approved, _, err := f.check(ctx, &connection)
 		if err != nil {
 			return err
 		}
 		if !approved {
-			return errors.New("Approve the code in Jellyfin, then try again.")
+			return errors.New(connection.Waiting)
 		}
-		session, err := f.Client.FinishQuickConnect(ctx, connection.Secret)
-		if err != nil {
-			return err
-		}
-		return jellyfin.StoreSession(f.SessionPath, session)
+		f.forget(pending)
+		return nil
 	})
 	check.row.Detail = "Code " + connection.Code
-	page.entries = []catalogEntry{check, {row: browser.Row{Title: "Get a new code"}, reload: true}}
+	again := catalogEntry{row: browser.Row{Title: "Get a new code"}, reload: true}
+	if connection.PollAfter > 0 {
+		again = command("Get a new code", func(context.Context, <-chan input.Action) error {
+			f.forget(pending)
+			return nil
+		})
+	}
+	page.entries = []catalogEntry{check, again}
 	return page, nil
+}
+
+// check polls the code once. Only one poll runs at a time, and the next
+// waits for poll_after_seconds or a longer Retry-After. A skipped check
+// returns not approved and how long to wait.
+func (f *films) check(ctx context.Context, signIn *video.SignIn) (bool, time.Duration, error) {
+	f.mu.Lock()
+	now := f.clock()
+	if f.polling || now.Before(f.nextPoll) {
+		wait := max(f.nextPoll.Sub(now), signIn.PollAfter)
+		f.mu.Unlock()
+		return false, wait, nil
+	}
+	f.polling = true
+	f.mu.Unlock()
+	done, err := f.Provider.FinishSignIn(ctx, *signIn)
+	wait := signIn.PollAfter
+	var retry video.RetryAfter
+	if errors.As(err, &retry) {
+		wait = max(wait, retry.RetryAfter())
+	}
+	f.mu.Lock()
+	f.polling = false
+	f.nextPoll = f.clock().Add(wait)
+	f.mu.Unlock()
+	return done, wait, err
+}
+
+func (f *films) clock() time.Time {
+	if f.now != nil {
+		return f.now()
+	}
+	return time.Now()
+}
+
+func (f *films) forget(signIn *video.SignIn) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pending == signIn {
+		f.pending = nil
+	}
 }
 
 func searchPage(search func(string) catalogLoader) catalogLoader {
@@ -101,87 +190,77 @@ func searchPage(search func(string) catalogLoader) catalogLoader {
 	}
 }
 
-func (f *films) collection(client *jellyfin.Client, title, series string, fetch func(context.Context) ([]jellyfin.Item, error)) catalogLoader {
+func (f *films) collection(client video.Catalog, title, series string, fetch func(context.Context) (video.Page, error)) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
 		items, err := fetch(ctx)
 		return f.items(client, title, series, items), err
 	}
 }
 
-func (f *films) browse(client *jellyfin.Client, title string, request jellyfin.Browse) catalogLoader {
+// list shows one page and a More row that follows the provider's cursor.
+func (f *films) list(client video.Catalog, title, series, cursor string, fetch func(context.Context, string) (video.Page, error)) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
-		result, err := client.Browse(ctx, request)
+		result, err := fetch(ctx, cursor)
 		if err != nil {
 			return catalogPage{}, err
 		}
-		page := f.items(client, title, "", result.Items)
-		if request.Start+len(result.Items) < result.TotalRecordCount && len(result.Items) > 0 {
-			next := request
-			next.Start += len(result.Items)
-			page.entries = append(page.entries, link("More", "", f.browse(client, title, next)))
+		page := f.items(client, title, series, result)
+		if result.Next != "" && len(result.Items) > 0 {
+			page.entries = append(page.entries, link("More", "", f.list(client, title, series, result.Next, fetch)))
 		}
 		return page, nil
 	}
 }
 
-func (f *films) episodes(client *jellyfin.Client, series, season, title string, start int) catalogLoader {
-	return func(ctx context.Context) (catalogPage, error) {
-		result, err := client.Episodes(ctx, series, season, start, filmPageSize)
-		if err != nil {
-			return catalogPage{}, err
-		}
-		page := f.items(client, title, series, result.Items)
-		if start+len(result.Items) < result.TotalRecordCount && len(result.Items) > 0 {
-			page.entries = append(page.entries, link("More", "", f.episodes(client, series, season, title, start+len(result.Items))))
-		}
-		return page, nil
-	}
+func (f *films) episodes(client video.Catalog, series, season, title string) catalogLoader {
+	return f.list(client, title, series, "", func(ctx context.Context, cursor string) (video.Page, error) {
+		return client.Episodes(ctx, series, season, cursor, filmPageSize)
+	})
 }
 
-func (f *films) items(client *jellyfin.Client, title, series string, items []jellyfin.Item) catalogPage {
+func (f *films) items(client video.Catalog, title, series string, items video.Page) catalogPage {
 	page := catalogPage{title: title, gallery: &filmgallery.Layout{Shelf: title}}
-	for _, item := range items {
+	for _, item := range items.Items {
 		var open catalogLoader
 		detail := ""
-		switch item.Type {
-		case "Series":
+		switch item.Kind {
+		case video.Series:
 			detail = "Series"
-			open = f.collection(client, item.Name, item.ID, func(ctx context.Context) ([]jellyfin.Item, error) {
+			open = f.collection(client, item.Title, item.ID, func(ctx context.Context) (video.Page, error) {
 				return client.Seasons(ctx, item.ID)
 			})
-		case "Season":
-			open = f.episodes(client, series, item.ID, item.Name, 0)
-		case "Movie", "Episode":
+		case video.Season:
+			open = f.episodes(client, series, item.ID, item.Title)
+		case video.Film, video.Episode:
 			open = f.detail(client, item)
-			if item.SeriesName != "" {
-				detail = fmt.Sprintf("%s · S%d E%d", item.SeriesName, item.ParentIndexNumber, item.IndexNumber)
-			} else if item.ProductionYear > 0 {
-				detail = fmt.Sprint(item.ProductionYear)
+			if item.SeriesTitle != "" {
+				detail = fmt.Sprintf("%s · S%d E%d", item.SeriesTitle, item.Season, item.Episode)
+			} else if item.Year > 0 {
+				detail = fmt.Sprint(item.Year)
 			}
-			if item.UserData.Played {
+			if item.Watched {
 				detail = strings.TrimPrefix(detail+" · Watched", " · ")
 			}
 		default:
 			continue
 		}
-		entry := link(item.Name, detail, open)
+		entry := link(item.Title, detail, open)
 		entry.row.Summary = item.Overview
-		position := time.Duration(item.UserData.PlaybackPositionTicks) * 100
-		if position >= time.Second && !item.UserData.Played {
-			entry.row.Summary = "Resume at " + position.Truncate(time.Second).String()
+		if item.Resume >= time.Second && !item.Watched {
+			entry.row.Summary = "Resume at " + item.Resume.Truncate(time.Second).String()
 			if item.Overview != "" {
 				entry.row.Summary += "  ·  " + item.Overview
 			}
 		}
-		entry.row.Watched = item.UserData.Played
-		if item.RunTimeTicks > 0 && item.UserData.PlaybackPositionTicks > 0 && !entry.row.Watched {
-			entry.row.Progress = min(1, float64(item.UserData.PlaybackPositionTicks)/float64(item.RunTimeTicks))
+		entry.row.Watched = item.Watched
+		if item.Duration > 0 && item.Resume > 0 && !entry.row.Watched {
+			entry.row.Progress = min(1, float64(item.Resume)/float64(item.Duration))
 		}
-		if position >= time.Second && !entry.row.Watched {
-			if item.Type == "Episode" && item.IndexNumber > 0 {
-				entry.row.Detail = fmt.Sprintf("S%d E%d · Resume at %s", item.ParentIndexNumber, item.IndexNumber, dashboardTime(position))
+		if item.Resume >= time.Second && !entry.row.Watched {
+			if item.Kind == video.Episode && item.Episode > 0 {
+				entry.row.Detail = fmt.Sprintf("S%d E%d · Resume at %s", item.Season, item.Episode, dashboardTime(item.Resume))
 			} else {
-				entry.row.Detail = "Resume at " + dashboardTime(position)
+				entry.row.Detail = "Resume at " + dashboardTime(item.Resume)
 			}
 		}
 		page.entries = append(page.entries, filmArt(client, item, entry))
@@ -189,31 +268,35 @@ func (f *films) items(client *jellyfin.Client, title, series string, items []jel
 	if len(page.entries) == 0 {
 		page.notice = "Nothing to show here yet."
 	}
+	if items.Scanning {
+		page.notice = "Scanning the library. New titles appear when the scan is done."
+		page.refresh = scanRefresh
+	}
 	return page
 }
 
-func filmArt(client *jellyfin.Client, item jellyfin.Item, entry catalogEntry) catalogEntry {
-	if tag := item.ImageTags["Primary"]; tag != "" {
-		entry.artID = item.ID + ":" + tag
-		if item.Type == "Episode" {
+func filmArt(client video.Catalog, item video.Item, entry catalogEntry) catalogEntry {
+	if item.Art != "" {
+		entry.artID = item.ID + ":" + item.Art
+		if item.Kind == video.Episode {
 			entry.artSize = image.Pt(theme.BrowserPosterWidth, theme.BrowserEpisodeHeight)
 		}
 		size := mediaArtSize(entry)
 		entry.art = func(ctx context.Context) (io.ReadCloser, error) {
-			return client.Poster(ctx, item.ID, size.X, size.Y)
+			return client.Artwork(ctx, item, video.Primary, size.X, size.Y)
 		}
 	}
 	return entry
 }
 
-func (f *films) detail(client *jellyfin.Client, previous jellyfin.Item) catalogLoader {
+func (f *films) detail(client video.Catalog, previous video.Item) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
 		item, err := client.Item(ctx, previous.ID)
 		if err != nil {
 			return catalogPage{}, err
 		}
-		page := catalogPage{title: item.Name}
-		start := time.Duration(item.UserData.PlaybackPositionTicks) * 100
+		page := catalogPage{title: item.Title}
+		start := item.Resume
 		add := func(label string, offset time.Duration) {
 			entry := catalogEntry{
 				row: browser.Row{Title: label, Summary: item.Overview},
@@ -233,103 +316,84 @@ func (f *films) detail(client *jellyfin.Client, previous jellyfin.Item) catalogL
 	}
 }
 
-func (f *films) play(ctx context.Context, client *jellyfin.Client, item jellyfin.Item, offset time.Duration, art image.Image, actions <-chan input.Action) error {
+// maxReopen bounds how often one play reopens after the service closed
+// its session or replaced its file.
+const maxReopen = 3
+
+func (f *films) play(ctx context.Context, client video.Catalog, item video.Item, offset time.Duration, art image.Image, actions <-chan input.Action) error {
+	id := item.ID
 	if f.Player == nil {
 		return errors.New("Video playback is unavailable.")
 	}
-	languages := jellyfin.Languages{Audio: f.AudioLanguage, Subtitles: f.SubtitleLanguage}
+	languages := video.Languages{Audio: f.AudioLanguage, Subtitles: f.SubtitleLanguage}
 	if len(f.LibraryLanguages) > 0 {
-		parents, err := client.Ancestors(ctx, item.ID)
+		keys, err := client.LibraryKeys(ctx, id)
 		if err != nil {
 			return err
 		}
-		for _, parent := range parents {
-			preference, ok := f.LibraryLanguages[strings.ToLower(parent.Name)]
-			if !ok {
-				preference, ok = f.LibraryLanguages[strings.ToLower(parent.ID)]
-			}
-			if ok {
+		for _, key := range keys {
+			if preference, ok := f.LibraryLanguages[strings.ToLower(key)]; ok {
 				languages = preference
 				break
 			}
 		}
 	}
-	playback, err := client.PreparePlaybackWithLanguages(ctx, item.ID, languages)
-	if err != nil {
-		return err
+	for attempt := 0; ; attempt++ {
+		playback, err := client.Prepare(ctx, id, languages)
+		if err != nil {
+			return err
+		}
+		details := loading.Details{Title: item.Title, Series: item.SeriesTitle, Season: item.Season,
+			Episode: item.Episode, Resume: offset, Artwork: art}
+		next, err := f.playOnce(ctx, playback, offset, details, actions)
+		if !errors.Is(err, video.ErrSessionClosed) {
+			return err
+		}
+		if attempt == maxReopen {
+			return errors.New("The video service kept closing this stream. Try again.")
+		}
+		// The session or its file is gone. Fresh playback info opens a new
+		// session, and mpv reopens at the same point in the item.
+		offset = next
 	}
+}
+
+// playOnce plays one session. It returns the offset into the item where
+// playback stopped, so a closed session can reopen there.
+func (f *films) playOnce(ctx context.Context, playback video.Playback, offset time.Duration, details loading.Details, actions <-chan input.Action) (time.Duration, error) {
+	playing, stop := context.WithCancel(ctx)
+	defer stop()
+	reports := newPlayReport(playback, playback.Request(offset).Start, func(error) { stop() })
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()
-	var lock sync.Mutex
-	state := jellyfin.PlaybackState{Position: offset}
-	ready := make(chan struct{}, 1)
-	snapshot := func() jellyfin.PlaybackState {
-		lock.Lock()
-		defer lock.Unlock()
-		return state
-	}
 	started := make(chan bool, 1)
-	go func() {
-		select {
-		case <-session.Done():
-			started <- false
-			return
-		case <-ready:
-		}
-		_ = client.Started(session, playback, snapshot())
-		ticker := time.NewTicker(10 * time.Second)
-		defer ticker.Stop()
-		defer func() { started <- true }()
-		for {
-			select {
-			case <-session.Done():
-				return
-			case <-ticker.C:
-				_ = client.Progress(session, playback, snapshot())
-			}
-		}
-	}()
-	request := mpv.Request{
-		Source: playback.URL, Headers: playback.Headers, HDR: playback.HDR, HDR10Scanout: playback.HDR10Scanout, FrameRate: playback.FrameRate, Start: offset,
-		AudioLanguage: languages.Audio, SubtitleLanguage: languages.Subtitles,
-		SubtitlesDisabled: strings.EqualFold(languages.Subtitles, "off"),
-		Loading: loading.Details{Title: item.Name, Series: item.SeriesName, Season: item.ParentIndexNumber,
-			Episode: item.IndexNumber, Resume: offset, Artwork: art},
-	}
-	var playing bool
-	err = f.Player.Play(ctx, request, actions, func(event mpv.Event) {
-		lock.Lock()
-		defer lock.Unlock()
-		switch event.Kind {
-		case mpv.PlaybackStarted:
-			playing = true
-			select {
-			case ready <- struct{}{}:
-			default:
-			}
-		case mpv.PropertyChanged:
-			if !playing {
-				return
-			}
-			switch event.Property {
-			case "time-pos":
-				var seconds *float64
-				if json.Unmarshal(event.Data, &seconds) == nil && seconds != nil && *seconds >= 0 {
-					state.Position = time.Duration(*seconds * float64(time.Second))
-				}
-			case "pause":
-				_ = json.Unmarshal(event.Data, &state.Paused)
-			}
-		}
-	})
+	go func() { started <- reports.run(session, 10*time.Second) }()
+	request := playback.Request(offset)
+	request.Loading = details
+	err := f.Player.Play(playing, request, actions, reports.observe)
 	cancel()
 	reported := <-started
+	at := playback.Logical(reports.position())
+	if failure := reports.err(); failure != nil && ctx.Err() == nil {
+		// The service closed the session or forgot this TV. The old
+		// session takes no more reports.
+		return at, failure
+	}
+	failed := err != nil && ctx.Err() == nil
+	if failed {
+		checkCtx, done := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+		check := playback.Check(checkCtx)
+		done()
+		if errors.Is(check, video.ErrSessionClosed) || errors.Is(check, video.ErrSignedOut) {
+			return at, check
+		}
+	}
 	if reported {
+		// Send what is queued, in order, then the stop, all within one
+		// deadline so leaving playback stays quick.
 		reportCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer finish()
-		final := snapshot()
-		final.Failed = err != nil && ctx.Err() == nil
-		_ = client.Stopped(reportCtx, playback, final)
+		reports.finish(reportCtx, failed)
 	}
-	return err
+	return at, err
 }

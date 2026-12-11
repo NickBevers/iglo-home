@@ -119,6 +119,66 @@ address ending in `.local`, make sure the system resolves it for mpv, for
 example with `libnss-mdns` on Raspberry Pi OS. For HTTPS, the device must
 trust the certificate.
 
+### Iglo Video
+
+Iglo-OS can serve films and series with its own Iglo Video service
+instead of Jellyfin. Set `video_provider` to `"iglo-video"` to use it.
+Leave it out, or set `"jellyfin"`, to keep Jellyfin. The screens stay the
+same either way.
+
+```json
+{
+  "video_provider": "iglo-video",
+  "iglo_video": {
+    "address": "192.168.1.30:8791",
+    "server_name": "video.iglo.local",
+    "root_ca_file": "/var/lib/iglo-home/iglo-root.pem",
+    "root_sha256": "the 64 hex digits of the root fingerprint",
+    "device_label": "Living Room TV",
+    "libraries": {"Anime": {"audio": "jpn,ja", "subtitles": "eng,en"}}
+  }
+}
+```
+
+| Key | What it is |
+| --- | --- |
+| `address` | The IP address and HTTPS port of the Iglo Video container. |
+| `server_name` | The name on its certificate. The default is `video.iglo.local`. |
+| `root_ca_file` | The Iglo root CA from the Iglo-OS manager, in PEM. |
+| `root_sha256` | The SHA-256 fingerprint of that root, in hex. Colons are fine. |
+| `device_label` | The name the manager shows when you approve the TV. |
+| `audio_language`, `subtitle_language`, `libraries` | Track choices, as for Jellyfin. Library keys match Iglo Video library labels or IDs. |
+
+Deploy the root and its fingerprint from your laptop. Get the fingerprint
+with `openssl x509 -in iglo-root.pem -noout -fingerprint -sha256`. Iglo
+Home refuses to start when the file and the fingerprint differ. It dials
+the configured IP and sends `server_name` as the TLS name and HTTP host,
+so no DNS change is needed. It trusts only that root.
+
+Open Films and series on the TV. It shows a six digit code. Approve it
+in Iglo-OS under Apps, Video. The TV checks by itself and opens the
+library once you approve. Iglo Home saves the device credential with mode 0600 as
+`iglo-video-session.json` under `state_dir`. When the manager revokes the
+TV, the screen goes back to pairing.
+
+mpv plays the stream from the configured IP. It gets the device header,
+`--tls-ca-file` and `--tls-verify=yes`. The root file mpv reads is a copy
+of the verified root, `iglo-video-root.pem` under `state_dir` with mode
+0600. mpv checks the IP address on the certificate, which Iglo-OS
+includes. It also gets `--stream-lavf-o=max_redirects=0`, so an FFmpeg
+that has that option does not follow a redirect with the device header.
+The FFmpeg on Raspberry Pi OS Trixie does not have it yet. The Jellyfin
+provider keeps its own TLS settings.
+
+When the service closes a play session or replaces its file, the TV gets
+fresh playback info and reopens the stream where it was.
+
+To try the client against the Iglo-OS fixture server, start
+`go run ./dev/videofixture -dir DIR` in Iglo-OS, then run
+`scripts/iglo-video-fixture.sh DIR` here. It pairs, approves the code with
+curl through the control API, browses, reads a byte range and reports
+progress.
+
 ## Music
 
 Set `music.url` to the address of the running iglo-music-player. If the

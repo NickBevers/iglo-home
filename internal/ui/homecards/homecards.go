@@ -150,8 +150,11 @@ func (s *Screen) drawApp(dst *image.RGBA, content Content, index int, focused bo
 			label = "Connecting to library"
 		case SignIn:
 			label = "Sign in to Jellyfin"
+			if !content.jellyfin() {
+				label = "Pair with " + content.service()
+			}
 		case Disconnected:
-			label, ink = "Jellyfin disconnected", theme.DashboardOffline
+			label, ink = content.service()+" disconnected", theme.DashboardOffline
 		}
 	case home.Music:
 		if section.Ready {
