@@ -22,7 +22,7 @@ func TestEvdevKeys(t *testing.T) {
 		want  Action
 	}{
 		{103, 1, Action{Kind: Up}},
-		{103, 2, Action{Kind: Up}},
+		{103, 2, Action{Kind: Up, Repeat: true}},
 		{103, 0, Action{}},
 		{0x130, 1, Action{Kind: OK}},
 		{0x130, 2, Action{}},
