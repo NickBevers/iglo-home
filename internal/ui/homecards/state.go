@@ -39,6 +39,20 @@ type Content struct {
 	Library LibraryState
 	Resume  []Resume
 	Music   Music
+	// Service names the video provider in the card copy. Empty means
+	// Jellyfin.
+	Service string
+}
+
+// jellyfin reports whether the copy is Jellyfin's, which signs in with
+// Quick Connect. Other providers pair the TV with a code.
+func (c Content) jellyfin() bool { return c.Service == "" || c.Service == "Jellyfin" }
+
+func (c Content) service() string {
+	if c.Service == "" {
+		return "Jellyfin"
+	}
+	return c.Service
 }
 
 func (c Content) shelfCount() int {

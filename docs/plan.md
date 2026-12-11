@@ -71,6 +71,24 @@ and the menus come back at their own.
 - Audio and subtitle choices per library: Japanese audio with English
   subtitles for anime, the original audio for the rest.
 
+### Iglo Video
+
+Iglo-OS has its own video service, Iglo Video, which can replace Jellyfin
+for the Pi later. It is a second provider behind the same screens. The
+config picks one, and Jellyfin stays the default.
+
+- `internal/video` is what the screens need from a provider. The Jellyfin
+  client and `internal/iglovideo` both provide it.
+- The TV pairs with a six digit code that the manager approves, instead
+  of Quick Connect. The device credential is saved like the Jellyfin
+  session.
+- It trusts only the Iglo root from the config, checked against its
+  fingerprint. mpv gets the same root with `--tls-ca-file`.
+- There is no server transcoding. A file the service can't offer shows
+  the reason. Falling back to Jellyfin by provider IDs comes later.
+- The contract is `docs/video/api-v1.md` in Iglo-OS. Changes to it go
+  through Iglo-OS.
+
 ### Music
 
 The Music screen browses through the library service of iglo-music and plays

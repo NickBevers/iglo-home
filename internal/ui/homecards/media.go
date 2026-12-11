@@ -57,7 +57,7 @@ func (s *Screen) DrawShelf(dst *image.RGBA, content Content, focus int) image.Re
 		s.drawResume(dst, item, i, focus == FirstResume+i)
 	}
 	if len(content.Resume) == 0 {
-		s.drawEmpty(dst, content.Library, focus == FirstResume)
+		s.drawEmpty(dst, content, focus == FirstResume)
 	}
 	return area
 }
@@ -80,7 +80,8 @@ func (s *Screen) drawResume(dst *image.RGBA, item Resume, index int, focused boo
 	return box
 }
 
-func (s *Screen) drawEmpty(dst *image.RGBA, state LibraryState, focused bool) {
+func (s *Screen) drawEmpty(dst *image.RGBA, content Content, focused bool) {
+	state := content.Library
 	area := image.Rect(theme.Left, theme.DashboardShelfTop, theme.Right, theme.DashboardShelfTop+theme.DashboardArtHeight)
 	surface(dst, area, false, theme.SelectedSurface)
 	title, detail, action := "Nothing to continue yet", "Start a film or episode to pick it up here.", "Browse films"
@@ -92,8 +93,11 @@ func (s *Screen) drawEmpty(dst *image.RGBA, state LibraryState, focused bool) {
 		title, detail, action = "Video library setup needed", "Set up Jellyfin to see your titles here.", ""
 	case SignIn:
 		title, detail, action = "Sign in to Jellyfin", "Approve the TV on a signed-in device.", "Sign in"
+		if !content.jellyfin() {
+			title, detail, action = "Pair with "+content.service(), "Open Films and series to see the code.", "Pair"
+		}
 	case Disconnected:
-		title, detail, action = "Library disconnected", "Check that the Jellyfin server is reachable.", "Retry connection"
+		title, detail, action = "Library disconnected", "Check that the "+content.service()+" server is reachable.", "Retry connection"
 		ink = theme.DashboardOffline
 	}
 	inner := area.Inset(theme.DashboardPaneInset)

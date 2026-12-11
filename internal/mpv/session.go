@@ -58,6 +58,23 @@ type session struct {
 	ended      bool
 	endReason  string
 	timeline   timelineOverlay
+	tracks     *Tracks
+	from, end  float64
+}
+
+// seekEndMargin keeps a seek this far before End. Reaching End after a
+// seek then takes real playback, not a jump.
+const seekEndMargin = 2.0
+
+// bounded reports whether seeks have an interval to stay in.
+func (s *session) bounded() bool { return s.from > 0 || s.end > 0 }
+
+// clamp keeps a seek target inside the item's interval.
+func (s *session) clamp(target float64) float64 {
+	if s.end > 0 {
+		target = min(target, max(s.from, s.end-seekEndMargin))
+	}
+	return max(target, s.from)
 }
 
 func newSession(conn net.Conn, notify func(Event)) *session {
@@ -107,14 +124,17 @@ func (s *session) dispatch(m message) {
 		s.loaded = true
 	case PlaybackStarted:
 		// mpv 0.40.0 input.rst, checked on 2026-12-11. Later seeks emit
-		// the same event, so notify callers only on the first one.
+		// the same event, so callers get it as PlaybackStarted only once.
+		// Later ones are SeekLanded.
 		if s.started {
-			return
+			event.Kind = SeekLanded
+			break
 		}
 		s.started = true
 		if s.validateStart != nil {
 			return
 		}
+	case Seek:
 	case EndFile:
 		event.Reason = m.Reason
 		if m.Reason != "redirect" {
@@ -194,6 +214,8 @@ func (s *session) prepare(ctx context.Context, request Request, headers []string
 	if len(headers) != 0 {
 		// This player process only opens one source. A native string list
 		// keeps header commas and other punctuation out of the option parser.
+		// FFmpeg keeps these headers across HTTP redirects, also to another
+		// host. Request.NoRedirects says what this player does about that.
 		if err := s.call(ctx, "set_property", "options/http-header-fields", headers); err != nil {
 			return err
 		}
@@ -203,7 +225,101 @@ func (s *session) prepare(ctx context.Context, request Request, headers []string
 			return err
 		}
 	}
+	s.tracks = request.Tracks
+	s.from, s.end = request.From.Seconds(), request.End.Seconds()
 	return s.call(ctx, "loadfile", request.Source, "replace", -1, request.options())
+}
+
+// mpvTrack holds the track-list fields of mpv 0.40.0, checked in
+// DOCS/man/input.rst on 2026-12-11.
+type mpvTrack struct {
+	ID       int    `json:"id"`
+	Type     string `json:"type"`
+	External bool   `json:"external"`
+	Filename string `json:"external-filename"`
+}
+
+// applyTracks selects tracks by the IDs mpv lists. Embedded tracks come
+// first, so a slow or failed sub-add can't cost the audio choice. sub-add
+// in mpv 0.40.0 returns no track ID, so the external subtitle's ID comes
+// from track-list by its URL. Only a closed connection is an error here.
+func (s *session) applyTracks(ctx context.Context) error {
+	tracks := s.tracks
+	s.tracks = nil
+	if tracks == nil {
+		return nil
+	}
+	list, err := s.trackList(ctx)
+	if err != nil {
+		return fatal(err)
+	}
+	pick := func(kind string, order *int) int {
+		if order == nil {
+			return 0
+		}
+		seen := 0
+		for _, track := range list {
+			if track.Type != kind || track.External {
+				continue
+			}
+			if seen == *order {
+				return track.ID
+			}
+			seen++
+		}
+		return 0
+	}
+	if id := pick("audio", tracks.AudioOrder); id > 0 {
+		if err := s.call(ctx, "set_property", "aid", id); fatal(err) != nil {
+			return err
+		}
+	}
+	if id := pick("sub", tracks.SubtitleOrder); id > 0 && tracks.SelectSubtitle == "" {
+		if err := s.call(ctx, "set_property", "sid", id); fatal(err) != nil {
+			return err
+		}
+	}
+	added := false
+	for _, address := range tracks.ExternalSubtitles {
+		err := s.call(ctx, "sub-add", address, "auto")
+		if fatal(err) != nil {
+			return err
+		}
+		added = added || err == nil
+	}
+	if !added || tracks.SelectSubtitle == "" {
+		return nil
+	}
+	if list, err = s.trackList(ctx); err != nil {
+		return fatal(err)
+	}
+	for _, track := range list {
+		if track.Type == "sub" && track.External && track.Filename == tracks.SelectSubtitle {
+			return fatal(s.call(ctx, "set_property", "sid", track.ID))
+		}
+	}
+	return nil
+}
+
+func (s *session) trackList(ctx context.Context) ([]mpvTrack, error) {
+	data, err := s.reply(ctx, "get_property", []any{"get_property", "track-list"})
+	if err != nil {
+		return nil, err
+	}
+	var list []mpvTrack
+	if err := json.Unmarshal(data, &list); err != nil {
+		return nil, errCommandRejected
+	}
+	return list, nil
+}
+
+// fatal keeps only the errors that end playback: a lost connection to mpv.
+// A rejected or slow track command leaves playback running.
+func fatal(err error) error {
+	if errors.Is(err, errConnectionClosed) {
+		return err
+	}
+	return nil
 }
 
 func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
@@ -285,6 +401,11 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 				return errConnectionClosed
 			}
 			s.dispatch(m)
+			if s.loaded && s.tracks != nil {
+				if err := s.applyTracks(ctx); err != nil {
+					return err
+				}
+			}
 		case action, ok := <-actions:
 			if !ok {
 				actions = nil
@@ -331,7 +452,7 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 					direction = -1
 				}
 				jump := burst.tap(s.timeline.position, direction)
-				s.timeline.target = burst.target(jump, s.timeline.duration)
+				s.timeline.target = s.clamp(burst.target(jump, s.timeline.duration))
 				s.timeline.preview = true
 				s.timeline.state.Jump = jump
 				seekTimer.Reset(seekTapWindow)
@@ -341,6 +462,10 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 				args, jump := control(action.Kind)
 				if len(args) == 0 {
 					continue
+				}
+				if jump != 0 && s.bounded() {
+					// A relative seek could leave the item's interval.
+					args = []any{"no-osd", "seek", s.clamp(s.timeline.position + float64(jump)), "absolute+exact"}
 				}
 				if jump != 0 && seekAt != nil {
 					seekTimer.Stop()

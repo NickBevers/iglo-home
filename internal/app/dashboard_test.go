@@ -37,7 +37,7 @@ func TestDashboardFilms(t *testing.T) {
 		t.Fatal(err)
 	}
 	session := filepath.Join(t.TempDir(), "jellyfin.json")
-	films := newFilms(FilmsOptions{Client: client, SessionPath: session})
+	films := newFilms(FilmsOptions{Provider: &jellyfin.Provider{Client: client, SessionPath: session}})
 	ctx := context.Background()
 	if got := films.dashboard(ctx, dashboardFilms{}); got.library != homecards.SignIn {
 		t.Fatalf("dashboard without a session has state %v", got.library)

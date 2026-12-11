@@ -24,10 +24,12 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display/drm"
 	"github.com/NickBevers/iglo-home/internal/display/web"
 	"github.com/NickBevers/iglo-home/internal/games"
+	"github.com/NickBevers/iglo-home/internal/iglovideo"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/jellyfin"
 	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/music"
+	"github.com/NickBevers/iglo-home/internal/video"
 )
 
 func main() {
@@ -152,30 +154,13 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		SDRVideoOverlay: cfg.MPV.SDRVideoOverlay, DisableHDR10Scanout: cfg.MPV.DisableHDR10Scanout, HDRRenderSize: cfg.MPV.HDRRenderSize,
 		HWDec: cfg.MPV.HWDec, AudioDevice: cfg.MPV.AudioDevice, DRMFormat: cfg.MPV.DRMFormat, AudioSPDIF: cfg.MPV.AudioSPDIF,
 	}
-	jellyfinURL := cfg.Jellyfin.URL
-	if jellyfinURL == "" && cfg.Jellyfin.Discover {
-		// Default app name documented by Iglo-OS on 2026-12-10.
-		jellyfinURL = "https://jellyfin.iglo.local"
+	films, err := filmsOptions(cfg, stateDir, options.Version)
+	if err != nil {
+		return options, err
 	}
-	if jellyfinURL != "" {
-		host, err := os.Hostname()
-		if err != nil {
-			return options, err
-		}
-		device := fmt.Sprintf("%x", sha256.Sum256([]byte("iglo-home:"+host)))
-		client, err := jellyfin.New(jellyfinURL, device, options.Version)
-		if err != nil {
-			return options, err
-		}
-		languages := make(map[string]jellyfin.Languages, len(cfg.Jellyfin.Libraries))
-		for name, preference := range cfg.Jellyfin.Libraries {
-			languages[strings.ToLower(name)] = jellyfin.Languages{Audio: preference.Audio, Subtitles: preference.Subtitles}
-		}
-		options.Films = app.FilmsOptions{
-			LibraryLanguages: languages,
-			Client:           client, Player: player, SessionPath: filepath.Join(stateDir, "jellyfin-session.json"),
-			AudioLanguage: cfg.Jellyfin.AudioLanguage, SubtitleLanguage: cfg.Jellyfin.SubtitleLanguage,
-		}
+	if films.Provider != nil {
+		films.Player = player
+		options.Films = films
 	}
 	if cfg.Music.URL != "" {
 		token, err := config.ReadSecret(cfg.Music.TokenFile)
@@ -209,6 +194,54 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		return err
 	}
 	return options, nil
+}
+
+func filmsOptions(cfg config.Config, stateDir, version string) (app.FilmsOptions, error) {
+	var films app.FilmsOptions
+	if cfg.VideoProvider == "iglo-video" {
+		settings := cfg.IgloVideo
+		client, err := iglovideo.New(iglovideo.Options{
+			Address: settings.Address, ServerName: settings.ServerName,
+			RootFile: settings.RootCAFile, RootSHA256: settings.RootSHA256,
+			DeviceLabel: settings.DeviceLabel, SessionPath: filepath.Join(stateDir, "iglo-video-session.json"),
+		})
+		if err != nil {
+			return films, fmt.Errorf("iglo_video: %w", err)
+		}
+		films.Provider = &iglovideo.Provider{Client: client}
+		films.LibraryLanguages = libraryLanguages(settings.Libraries)
+		films.AudioLanguage, films.SubtitleLanguage = settings.AudioLanguage, settings.SubtitleLanguage
+		return films, nil
+	}
+	jellyfinURL := cfg.Jellyfin.URL
+	if jellyfinURL == "" && cfg.Jellyfin.Discover {
+		// Default app name documented by Iglo-OS on 2026-12-10.
+		jellyfinURL = "https://jellyfin.iglo.local"
+	}
+	if jellyfinURL == "" {
+		return films, nil
+	}
+	host, err := os.Hostname()
+	if err != nil {
+		return films, err
+	}
+	device := fmt.Sprintf("%x", sha256.Sum256([]byte("iglo-home:"+host)))
+	client, err := jellyfin.New(jellyfinURL, device, version)
+	if err != nil {
+		return films, err
+	}
+	films.Provider = &jellyfin.Provider{Client: client, SessionPath: filepath.Join(stateDir, "jellyfin-session.json")}
+	films.LibraryLanguages = libraryLanguages(cfg.Jellyfin.Libraries)
+	films.AudioLanguage, films.SubtitleLanguage = cfg.Jellyfin.AudioLanguage, cfg.Jellyfin.SubtitleLanguage
+	return films, nil
+}
+
+func libraryLanguages(libraries map[string]config.LanguagePreference) map[string]video.Languages {
+	languages := make(map[string]video.Languages, len(libraries))
+	for name, preference := range libraries {
+		languages[strings.ToLower(name)] = video.Languages{Audio: preference.Audio, Subtitles: preference.Subtitles}
+	}
+	return languages
 }
 
 func version() string {
