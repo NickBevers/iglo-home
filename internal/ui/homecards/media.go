@@ -5,7 +5,7 @@ import (
 	"image/draw"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
-	"github.com/NickBevers/iglo-home/internal/ui/home"
+	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
@@ -22,7 +22,7 @@ func (s *Screen) DrawMusic(dst *image.RGBA, music Music, focus int) image.Rectan
 	drawCover(dst, cover, music.Artwork)
 	if music.Artwork == nil {
 		inset := (cover.Dx() - theme.DashboardIconSize) / 2
-		drawIcon(dst, cover.Min.Add(image.Pt(inset, inset)), home.Music, theme.MusicMint)
+		s.drawIcon(dst, cover.Min.Add(image.Pt(inset, inset)), theme.DashboardIconSize, brandicon.Music)
 	}
 	right := inner.Max.X
 	label := "Open player"

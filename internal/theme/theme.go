@@ -165,8 +165,9 @@ const (
 	DashboardMusicCover       = 62
 	DashboardChipHeight       = 42
 	DashboardChipPadding      = 14
-	DashboardIconSize         = 32
-	DashboardIconStroke       = 4
+	DashboardIconSize         = 44
+	DashboardBrandSize        = 52
+	DashboardBrandGap         = 16
 	DashboardShelfTitle       = 527
 	DashboardShelfTop         = 556
 	DashboardShelfBottom      = 920
@@ -287,6 +288,7 @@ const (
 	LoadingCancelStroke   = 4
 	LoadingSpinnerY       = 337
 	LoadingSpinnerRadius  = 89
+	LoadingBrandSize      = 80
 	LoadingSpinnerStroke  = 5
 	LoadingSpinnerArc     = 90
 	LoadingSpinnerStep    = 10

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
@@ -24,6 +25,7 @@ var header = image.Rect(theme.Left, 0, theme.Right, theme.DashboardHeaderHeight)
 
 type Screen struct {
 	fonts      *text.Fonts
+	icons      *brandicon.Set
 	forest     *image.RGBA
 	sections   []home.Section
 	lastOffset int
@@ -31,6 +33,10 @@ type Screen struct {
 
 func New(sections []home.Section) (*Screen, error) {
 	fonts, err := text.New()
+	if err != nil {
+		return nil, err
+	}
+	icons, err := brandicon.Load()
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +58,7 @@ func New(sections []home.Section) (*Screen, error) {
 			})
 		}
 	}
-	return &Screen{fonts: fonts, forest: forest, sections: sections}, nil
+	return &Screen{fonts: fonts, icons: icons, forest: forest, sections: sections}, nil
 }
 
 func blend(top, bottom uint8, alpha int) uint8 {
@@ -79,13 +85,15 @@ func (s *Screen) DrawHeader(dst *image.RGBA, focus int, now time.Time, elapsed t
 	}
 	s.lastOffset = offset
 	draw.Draw(dst, header, s.forest, image.Pt(offset, 0), draw.Src)
-	s.fonts.Draw(dst, image.Pt(theme.Left, theme.HeaderBaseline), theme.RailLabelSize, theme.Text, "Iglo Home")
+	brand := image.Pt(theme.Left, theme.HeaderBaseline-(theme.DashboardBrandSize+theme.RailLabelSize*2/3)/2)
+	s.drawIcon(dst, brand, theme.DashboardBrandSize, brandicon.Home)
+	s.fonts.Draw(dst, image.Pt(theme.Left+theme.DashboardBrandSize+theme.DashboardBrandGap, theme.HeaderBaseline), theme.RailLabelSize, theme.Text, "Iglo Home")
 
 	button := settingsBounds()
 	surface(dst, button, focus == home.Settings, theme.SelectedSurface)
 	icon := image.Pt(button.Min.X+theme.DashboardPaneInset, button.Min.Y+(button.Dy()-theme.DashboardIconSize)/2)
-	drawIcon(dst, icon, home.Settings, theme.Secondary)
-	s.fonts.Draw(dst, icon.Add(image.Pt(theme.DashboardIconSize+12, 26)), theme.MinText, theme.Text, "Settings")
+	s.drawIcon(dst, icon, theme.DashboardIconSize, brandicon.Settings)
+	s.fonts.Draw(dst, icon.Add(image.Pt(theme.DashboardIconSize+12, theme.DashboardIconSize/2+theme.MinText/3)), theme.MinText, theme.Text, "Settings")
 	clock := now.Format(theme.ClockFormat)
 	x := button.Min.X - theme.DateGap - s.fonts.Width(theme.ClockSize, clock)
 	s.fonts.Draw(dst, image.Pt(x, theme.HeaderBaseline-5), theme.ClockSize, theme.Text, clock)
@@ -129,10 +137,9 @@ func (s *Screen) drawApp(dst *image.RGBA, content Content, index int, focused bo
 	surface(dst, area, focused, theme.SelectedSurface)
 	section := s.sections[index]
 	label := section.Status
-	ink, iconInk := theme.Secondary, theme.Secondary
+	ink := theme.Secondary
 	switch index {
 	case home.Films:
-		iconInk = theme.Focus
 		switch content.Library {
 		case Connected:
 			label = "Browse library"
@@ -144,15 +151,17 @@ func (s *Screen) drawApp(dst *image.RGBA, content Content, index int, focused bo
 		case SignIn:
 			label = "Sign in to Jellyfin"
 		case Disconnected:
-			label, ink, iconInk = "Jellyfin disconnected", theme.DashboardOffline, theme.DashboardOffline
+			label, ink = "Jellyfin disconnected", theme.DashboardOffline
 		}
 	case home.Music:
 		if section.Ready {
-			label, iconInk = "Library and queue", theme.MusicMint
+			label = "Library and queue"
 		}
 	}
 	inner := area.Inset(theme.DashboardPaneInset)
-	drawIcon(dst, image.Pt(inner.Max.X-theme.DashboardIconSize, area.Min.Y+theme.DashboardCardTitle-theme.DashboardIconSize), index, iconInk)
+	appIcons := [...]brandicon.Icon{home.Films: brandicon.Films, home.Music: brandicon.Music, home.Games: brandicon.Games}
+	icon := image.Pt(inner.Max.X-theme.DashboardIconSize, area.Min.Y+theme.DashboardCardTitle-(theme.DashboardIconSize+theme.RailLabelSize*2/3)/2)
+	s.drawIcon(dst, icon, theme.DashboardIconSize, appIcons[index])
 	titleBox := inner
 	titleBox.Max.X -= theme.DashboardIconSize + theme.DashboardChipPadding
 	s.line(dst, titleBox, area.Min.Y+theme.DashboardCardTitle, theme.RailLabelSize, theme.Text, section.Label)
