@@ -131,17 +131,22 @@ func Crop(reader io.Reader, size image.Point) (image.Image, error) {
 		return nil, err
 	}
 	scaled := image.NewRGBA(image.Rectangle{Max: size})
-	scaleToFill(draw.BiLinear, scaled, source)
+	scaleToFill(draw.BiLinear, scaled, scaled.Bounds(), source)
 	return scaled, nil
 }
 
 // Fill scales existing artwork to cover dst and preserves its aspect ratio.
 func Fill(dst *image.RGBA, source image.Image) {
-	scaleToFill(draw.ApproxBiLinear, dst, source)
+	FillClipped(dst, dst.Bounds(), source)
 }
 
-func scaleToFill(scaler draw.Scaler, dst *image.RGBA, source image.Image) {
-	size := dst.Bounds().Size()
+// FillClipped fills area, clipping the output to the bounds of dst.
+func FillClipped(dst *image.RGBA, area image.Rectangle, source image.Image) {
+	scaleToFill(draw.ApproxBiLinear, dst, area, source)
+}
+
+func scaleToFill(scaler draw.Scaler, dst *image.RGBA, area image.Rectangle, source image.Image) {
+	size := area.Size()
 	bounds := source.Bounds()
 	width, height := bounds.Dx(), bounds.Dy()
 	if int64(width)*int64(size.Y) > int64(height)*int64(size.X) {
@@ -153,5 +158,5 @@ func scaleToFill(scaler draw.Scaler, dst *image.RGBA, source image.Image) {
 		bounds.Min.Y += (height - crop) / 2
 		bounds.Max.Y = bounds.Min.Y + crop
 	}
-	scaler.Scale(dst, dst.Bounds(), source, bounds, draw.Src, nil)
+	scaler.Scale(dst, area, source, bounds, draw.Src, nil)
 }

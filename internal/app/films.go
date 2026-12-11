@@ -67,47 +67,7 @@ func (f *films) root(ctx context.Context) (catalogPage, error) {
 	if err != nil {
 		return catalogPage{}, err
 	}
-	page := catalogPage{title: "Films and series", entries: []catalogEntry{
-		link("Continue watching", "Resume a film or episode", f.collection(client, "Continue watching", "", func(ctx context.Context) ([]jellyfin.Item, error) {
-			return client.ContinueWatching(ctx, filmPageSize)
-		})),
-		link("Next up", "The next episode of a series", f.collection(client, "Next up", "", func(ctx context.Context) ([]jellyfin.Item, error) {
-			return client.NextUp(ctx, filmPageSize)
-		})),
-		link("Search", "Films, series and episodes", searchPage(func(query string) catalogLoader {
-			return f.browse(client, "Search results", jellyfin.Browse{Query: query, Limit: filmPageSize})
-		})),
-	}}
-	var firstLibrary string
-	for _, library := range libraries {
-		switch strings.ToLower(library.CollectionType) {
-		case "", "movies", "tvshows", "mixed", "boxsets":
-			if firstLibrary == "" {
-				firstLibrary = library.ID
-			}
-			page.entries = append(page.entries, link(library.Name, "Library", f.library(client, library)))
-		}
-	}
-	previewContext, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-	shelf := "Continue watching"
-	items, err := client.ContinueWatching(previewContext, theme.FilmColumns)
-	if err == nil && len(items) == 0 && firstLibrary != "" {
-		shelf = "Recently added"
-		items, err = client.Latest(previewContext, firstLibrary, theme.FilmColumns)
-	}
-	page.gallery = &filmgallery.Layout{Navigation: len(page.entries), Shelf: shelf}
-	if err != nil {
-		page.notice = "Could not load the preview. Open a library to browse."
-	} else {
-		preview := f.items(client, shelf, "", items)
-		page.notice = preview.notice
-		if len(preview.entries) > 0 {
-			page.initialFocus = len(page.entries)
-			page.entries = append(page.entries, preview.entries...)
-		}
-	}
-	return page, nil
+	return (filmRoutes{films: f, client: client, libraries: videoLibraries(libraries)}).landing(ctx), nil
 }
 
 func (f *films) signIn(ctx context.Context) (catalogPage, error) {
@@ -138,17 +98,6 @@ func (f *films) signIn(ctx context.Context) (catalogPage, error) {
 func searchPage(search func(string) catalogLoader) catalogLoader {
 	return func(context.Context) (catalogPage, error) {
 		return catalogPage{title: "Search", notice: "Enter a title using the remote, keyboard or phone.", search: search}, nil
-	}
-}
-
-func (f *films) library(client *jellyfin.Client, library jellyfin.Item) catalogLoader {
-	return func(context.Context) (catalogPage, error) {
-		return catalogPage{title: library.Name, entries: []catalogEntry{
-			link("Browse", "", f.browse(client, library.Name, jellyfin.Browse{ParentID: library.ID, Limit: filmPageSize})),
-			link("Recently added", "", f.collection(client, "Recently added", "", func(ctx context.Context) ([]jellyfin.Item, error) {
-				return client.Latest(ctx, library.ID, filmPageSize)
-			})),
-		}}, nil
 	}
 }
 
@@ -222,6 +171,17 @@ func (f *films) items(client *jellyfin.Client, title, series string, items []jel
 			entry.row.Summary = "Resume at " + position.Truncate(time.Second).String()
 			if item.Overview != "" {
 				entry.row.Summary += "  ·  " + item.Overview
+			}
+		}
+		entry.row.Watched = item.UserData.Played
+		if item.RunTimeTicks > 0 && item.UserData.PlaybackPositionTicks > 0 && !entry.row.Watched {
+			entry.row.Progress = min(1, float64(item.UserData.PlaybackPositionTicks)/float64(item.RunTimeTicks))
+		}
+		if position >= time.Second && !entry.row.Watched {
+			if item.Type == "Episode" && item.IndexNumber > 0 {
+				entry.row.Detail = fmt.Sprintf("S%d E%d · Resume at %s", item.ParentIndexNumber, item.IndexNumber, dashboardTime(position))
+			} else {
+				entry.row.Detail = "Resume at " + dashboardTime(position)
 			}
 		}
 		page.entries = append(page.entries, filmArt(client, item, entry))

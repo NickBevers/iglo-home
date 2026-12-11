@@ -256,21 +256,34 @@ var (
 
 // Film galleries place artwork above two lines of readable metadata.
 const (
-	FilmColumns     = 5
-	FilmGap         = 24
-	FilmTileWidth   = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns
-	FilmNavTop      = 156
-	FilmNavHeight   = 68
-	FilmShelfY      = 304
-	FilmTileTop     = 344
-	FilmTileBottom  = 790
-	FilmTileInset   = 12
-	FilmArtHeight   = 328
-	FilmTitleY      = FilmTileTop + 379
-	FilmDetailY     = FilmTileTop + 419
-	FilmLabelSize   = 34
-	FilmSummaryTop  = 846
-	FilmSummaryLine = 39
+	FilmColumns          = 5
+	FilmResumeColumns    = 4
+	FilmNavColumns       = 6
+	FilmGap              = 24
+	FilmNavLongExtra     = 50
+	FilmNavGap           = 12
+	FilmNavTop           = 135
+	FilmNavHeight        = 58
+	FilmNavSearchWidth   = 164
+	FilmTileInset        = 12
+	FilmTileWidth        = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns
+	FilmGridTop          = 226
+	FilmGridHeight       = 530
+	FilmPosterHeight     = 400
+	FilmGridBottom       = Bottom
+	FilmResumeWidth      = (Right - Left - (FilmResumeColumns-1)*FilmGap) / FilmResumeColumns
+	FilmResumeTitle      = 280
+	FilmResumeTop        = 308
+	FilmResumeArtHeight  = 214
+	FilmResumeHeight     = 324
+	FilmCompactTitle     = 712
+	FilmCompactTop       = 739
+	FilmCompactHeight    = 124
+	FilmCompactArtWidth  = 126
+	FilmCompactArtHeight = 82
+	FilmLabelSize        = 34
+	FilmProgressHeight   = 6
+	FilmEmptyHeight      = 122
 )
 
 const (
