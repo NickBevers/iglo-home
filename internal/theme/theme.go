@@ -271,3 +271,22 @@ const (
 	FilmSummaryTop  = 846
 	FilmSummaryLine = 39
 )
+
+const (
+	LoadingWidth         = 500
+	LoadingHeight        = 176
+	LoadingTextSize      = 38
+	LoadingLabelOffset   = 62
+	LoadingSpinnerOffset = 26
+	LoadingSpinnerSize   = 76
+	LoadingSpinnerInner  = 20
+	LoadingSpinnerOuter  = 30
+	LoadingSpinnerStroke = 6
+	LoadingSpinnerSteps  = 12
+	LoadingInterval      = 85 * time.Millisecond
+)
+
+var (
+	LoadingBackground   = color.RGBA{A: 255}
+	LoadingSpinnerTrack = color.RGBA{R: 52, G: 65, B: 80, A: 255}
+)

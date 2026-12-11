@@ -38,6 +38,59 @@ func (d *testDisplay) Acquire() error {
 	return d.restoreErr
 }
 
+type loadingTestDisplay struct {
+	testDisplay
+	cleared bool
+	tick    chan struct{}
+}
+
+func (d *loadingTestDisplay) ReleaseWithFrame(frame *image.RGBA) error {
+	if frame == nil || !frame.Bounds().In(display.Bounds()) || frame.Bounds().Empty() {
+		return errors.New("loading frame does not fit the screen")
+	}
+	d.transitions = append(d.transitions, "loading")
+	return d.Release()
+}
+
+func (d *loadingTestDisplay) UpdateReleasedFrame(frame *image.RGBA) {
+	if frame == nil {
+		d.cleared = true
+		return
+	}
+	select {
+	case d.tick <- struct{}{}:
+	default:
+	}
+}
+
+func TestPlayClearsLoadingWhenPlaybackStarts(t *testing.T) {
+	screen := &loadingTestDisplay{tick: make(chan struct{}, 1)}
+	player := Player{Display: screen, Binary: fakeBinary(t, "loading")}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var started bool
+	err := player.Play(ctx, Request{Source: "/film.mkv"}, nil, func(event Event) {
+		switch event.Kind {
+		case FileLoaded:
+			// Loading still animates after file-loaded while the first frame
+			// is pending.
+			select {
+			case <-screen.tick:
+			case <-ctx.Done():
+				t.Error("loading did not animate")
+			}
+		case PropertyChanged:
+			started = screen.cleared
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !started || !slices.Equal(screen.transitions, []string{"loading", "release", "acquire"}) {
+		t.Fatalf("loader cleared before return = %v, display calls %v", started, screen.transitions)
+	}
+}
+
 func TestHDRKeepsTheHDRRendererWhenSDROverlayIsEnabled(t *testing.T) {
 	player := Player{DRM: true, SDRVideoOverlay: true, HDRRenderSize: "1280x720"}
 	hdr := player.arguments("ipc", Request{HDR: true})
@@ -309,6 +362,11 @@ func TestMPVProcessHelper(t *testing.T) {
 			sendAfterReply = append(sendAfterReply, message{Event: FileLoaded})
 			if mode == "eof" {
 				sendAfterReply = append(sendAfterReply, message{Event: EndFile, Reason: "eof"})
+			}
+			if mode == "loading" {
+				sendAfterReply = append(sendAfterReply, message{Event: playbackRestart},
+					message{Event: PropertyChanged, Name: "time-pos", Data: json.RawMessage("1")},
+					message{Event: EndFile, Reason: "eof"})
 			}
 			if mode == "control" {
 				sendAfterReply = append(sendAfterReply, message{Event: PropertyChanged, Name: "track-list", Data: json.RawMessage(`[{"id":1,"type":"audio"}]`)})

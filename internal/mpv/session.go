@@ -102,6 +102,9 @@ func (s *session) dispatch(m message) {
 	switch m.Event {
 	case FileLoaded:
 		s.loaded = true
+	case playbackRestart:
+		// mpv 0.40.0 input.rst, checked on 2026-12-11. This is emitted
+		// once playback starts and again after later seeks.
 	case EndFile:
 		event.Reason = m.Reason
 		if m.Reason != "redirect" {

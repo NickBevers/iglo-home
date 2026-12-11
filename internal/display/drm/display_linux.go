@@ -29,7 +29,7 @@ type Display struct {
 	closed bool
 }
 
-var _ display.Display = (*Display)(nil)
+var _ display.LoadingDisplay = (*Display)(nil)
 
 type buffer struct {
 	id, handle uint32
@@ -282,6 +282,10 @@ func (d *Display) Present(frame *image.RGBA, regions ...image.Rectangle) error {
 }
 
 func (d *Display) Release() error {
+	return d.ReleaseWithFrame(nil)
+}
+
+func (d *Display) ReleaseWithFrame(frame *image.RGBA) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -294,10 +298,13 @@ func (d *Display) Release() error {
 		return nil
 	}
 	// mpv 0.40.0 saves the scanout it takes over and restores it on exit.
-	// Checked in drm_common.c on 2026-12-11. Use the spare buffer for black
-	// scanout so the text console stays hidden in both directions.
+	// Checked in drm_common.c on 2026-12-11. Park the spare buffer on HDMI
+	// and keep the original menu buffer ready for the return.
 	front, spare := d.buf[d.front], d.buf[1-d.front]
 	clear(spare.pixels.Pix)
+	if frame != nil {
+		copyPixels(spare.pixels, frame, frame.Bounds(), d.pipe.format == formatXRGB)
+	}
 	if err := d.flip(spare); err != nil {
 		copyPixels(spare.pixels, front.pixels, display.Bounds(), false)
 		return fmt.Errorf("show playback transition: %w", err)
@@ -313,6 +320,20 @@ func (d *Display) Release() error {
 	d.active = false
 	d.master = false
 	return nil
+}
+
+func (d *Display) UpdateReleasedFrame(frame *image.RGBA) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.active || d.master || d.closed {
+		return
+	}
+	spare := d.buf[1-d.front].pixels
+	if frame == nil {
+		clear(spare.Pix)
+		return
+	}
+	copyPixels(spare, frame, frame.Bounds(), d.pipe.format == formatXRGB)
 }
 
 func (d *Display) flip(buffer buffer) error {
