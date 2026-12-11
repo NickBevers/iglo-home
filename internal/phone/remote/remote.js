@@ -13,7 +13,7 @@ export function setupRemote(view, request) {
   let pending = 0;
   let sequence = Promise.resolve();
 
-  function send(kind, text = "") {
+  function send(kind, text = "", repeat = false) {
     if (!enabled) return Promise.resolve(false);
     if (pending >= 12) {
       feedback.textContent = "TV is busy. Try again.";
@@ -25,7 +25,7 @@ export function setupRemote(view, request) {
       if (!enabled) return;
       feedback.textContent = "";
       try {
-        await request("api/action", { kind, text });
+        await request("api/action", { kind, text, repeat });
         sent = true;
       } catch (error) {
         feedback.textContent = error.message;
@@ -56,7 +56,7 @@ export function setupRemote(view, request) {
     const action = keys.get(event.key);
     if (!action) return;
     event.preventDefault();
-    send(action);
+    send(action, "", event.repeat);
   });
 
   return available => {

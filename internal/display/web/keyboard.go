@@ -37,7 +37,7 @@ func (d *Display) key(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid key", http.StatusBadRequest)
 		return
 	}
-	action := input.Action{Kind: keys[key]}
+	action := input.Action{Kind: keys[key], Repeat: r.Header.Get("X-Iglo-Key-Repeat") == "1"}
 	if action.Kind == "" {
 		character, size := utf8.DecodeRuneInString(key)
 		if size != len(key) || !unicode.IsPrint(character) || character == utf8.RuneError {

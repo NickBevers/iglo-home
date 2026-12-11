@@ -29,7 +29,7 @@ func (t Timeline) ASS() string {
 	}
 	switch {
 	case t.Jump != 0:
-		label(&out, 2, theme.Width/2, fmt.Sprintf("%+d s", t.Jump))
+		label(&out, 2, theme.Width/2, jumpLabel(t.Jump))
 	case t.Paused:
 		label(&out, 2, theme.Width/2, "Paused")
 	}
@@ -74,4 +74,14 @@ func clock(seconds int) string {
 		return fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
 	}
 	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
+}
+
+func jumpLabel(seconds int) string {
+	if seconds > -60 && seconds < 60 {
+		return fmt.Sprintf("%+d s", seconds)
+	}
+	if seconds < 0 {
+		return "-" + clock(-seconds)
+	}
+	return "+" + clock(seconds)
 }

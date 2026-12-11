@@ -329,8 +329,8 @@ func (held *cecPress) press(code byte, timestamp uint64) Action {
 			return Action{}
 		}
 		held.emitted = timestamp
-	} else {
-		*held = cecPress{code: code, pressed: true, start: timestamp, seen: timestamp, emitted: timestamp}
+		return Action{Kind: kind, Repeat: true}
 	}
+	*held = cecPress{code: code, pressed: true, start: timestamp, seen: timestamp, emitted: timestamp}
 	return Action{Kind: kind}
 }

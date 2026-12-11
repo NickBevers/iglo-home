@@ -43,7 +43,7 @@
       event.preventDefault();
       input = input.then(() => fetch("/keys", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Iglo-Request": "1" },
+        headers: { "Content-Type": "application/json", "X-Iglo-Request": "1", "X-Iglo-Key-Repeat": event.repeat ? "1" : "0" },
         body: JSON.stringify(event.key),
       })).catch(console.error);
     });

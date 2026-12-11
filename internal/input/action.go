@@ -20,6 +20,7 @@ const (
 )
 
 type Action struct {
-	Kind Kind
-	Text string
+	Kind   Kind
+	Text   string
+	Repeat bool
 }

@@ -1,0 +1,93 @@
+package mpv
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/NickBevers/iglo-home/internal/input"
+)
+
+func TestForwardTapTargets(t *testing.T) {
+	var seek forwardSeek
+	for i, want := range []int{10, 30, 60, 120, 180, 240} {
+		if jump := seek.tap(15.25 + float64(i)); jump != want || seek.target(jump, 500) != 15.25+float64(want) {
+			t.Fatalf("tap %d selected jump %d and target %v", i+1, jump, seek.target(jump, 500))
+		}
+	}
+	if target := seek.target(240, 150.25); target != 150.25 {
+		t.Fatalf("past-end target = %v", target)
+	}
+}
+
+func TestRightBurstSeeksOnceAndTimelineDismisses(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	client, server := net.Pipe()
+	s := newSession(client, nil)
+	defer s.close()
+	defer server.Close()
+	s.loaded = true
+	s.timeline.position = 21.25
+	actions := make(chan input.Action, 8)
+	commands := make(chan any, 16)
+	done := make(chan error, 1)
+	go func() {
+		decoder, encoder := json.NewDecoder(server), json.NewEncoder(server)
+		for {
+			var wire struct {
+				Arguments any   `json:"command"`
+				RequestID int64 `json:"request_id"`
+			}
+			if decoder.Decode(&wire) != nil {
+				return
+			}
+			commands <- wire.Arguments
+			if encoder.Encode(message{RequestID: wire.RequestID, Error: "success"}) != nil {
+				return
+			}
+		}
+	}()
+	go func() { done <- s.play(ctx, actions) }()
+	next := func() any {
+		t.Helper()
+		select {
+		case command := <-commands:
+			return command
+		case <-ctx.Done():
+			t.Fatal("no command from playback")
+			return nil
+		}
+	}
+	expectOverlay := func(format, label string) {
+		t.Helper()
+		got, ok := next().(map[string]any)
+		if !ok || got["format"] != format || !strings.Contains(got["data"].(string), label) {
+			t.Fatalf("expected %s overlay containing %q", format, label)
+		}
+	}
+	send := func(kind input.Kind) { actions <- input.Action{Kind: kind} }
+	send(input.Right)
+	expectOverlay("ass-events", "+10 s")
+	actions <- input.Action{Kind: input.Right, Repeat: true}
+	send(input.Right)
+	expectOverlay("ass-events", "+30 s")
+	send(input.Right)
+	expectOverlay("ass-events", "+1:00")
+	send(input.Down)
+	expectOverlay("none", "")
+	if got := next(); !reflect.DeepEqual(got, []any{"no-osd", "seek", 81.25, "absolute+exact"}) {
+		t.Fatalf("a burst must issue one exact seek to 81.25, got %v", got)
+	}
+	send(input.Up)
+	expectOverlay("ass-events", "1:21")
+	send(input.Up)
+	expectOverlay("none", "")
+	close(actions)
+	cancel()
+	<-done
+}

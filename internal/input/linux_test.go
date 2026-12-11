@@ -130,8 +130,10 @@ func TestCECAddressAndKeyRepeat(t *testing.T) {
 		{[]byte{0x04, cecKeyPressed, 0x00}, 2 * time.Second, OK},
 		{[]byte{0x04, cecKeyPressed, 0x0d}, 2 * time.Second, Back},
 	} {
-		if got := c.message(step.payload, start+uint64(step.offset)).Kind; got != step.want {
-			t.Errorf("message % x at %s = %q, want %q", step.payload, step.offset, got, step.want)
+		stepAction := c.message(step.payload, start+uint64(step.offset))
+		wantRepeat := step.offset == 320*time.Millisecond || step.offset == 450*time.Millisecond
+		if stepAction.Kind != step.want || stepAction.Repeat != wantRepeat {
+			t.Errorf("message % x at %s = %+v, want %q with repeat %t", step.payload, step.offset, stepAction, step.want, wantRepeat)
 		}
 	}
 }
