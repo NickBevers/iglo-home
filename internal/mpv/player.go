@@ -33,6 +33,7 @@ type EventKind string
 
 const (
 	FileLoaded      EventKind = "file-loaded"
+	playbackRestart EventKind = "playback-restart"
 	EndFile         EventKind = "end-file"
 	PropertyChanged EventKind = "property-change"
 )
@@ -89,7 +90,7 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 	}
 	defer os.RemoveAll(dir)
 	socket := filepath.Join(dir, "ipc")
-	return display.WithRelease(p.Display, func() error {
+	return p.withLoadingDisplay(func(ready func()) error {
 		proc, err := startProcess(p.Binary, p.arguments(socket, request))
 		if err != nil {
 			return err
@@ -99,7 +100,13 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 		if err != nil {
 			return err
 		}
-		session := newSession(conn, notify)
+		session := newSession(conn, func(event Event) {
+			if event.Kind == playbackRestart {
+				ready()
+			} else if notify != nil {
+				notify(event)
+			}
+		})
 		defer session.close()
 
 		if err := session.prepare(ctx, request, headers); err != nil {
