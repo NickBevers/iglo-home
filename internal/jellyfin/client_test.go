@@ -89,6 +89,18 @@ func TestPlaybackAndProgress(t *testing.T) {
 			}
 			io.WriteString(w, `{"PlaySessionId":"play-1","MediaSources":[{"Id":"source","TranscodingUrl":"/jf/videos/movie/master.m3u8?ApiKey=token&SegmentContainer=ts"}]}`)
 		case "/jf/Items/episode/PlaybackInfo":
+			var request struct {
+				DeviceProfile struct {
+					SubtitleProfiles []struct{ Format, Method string }
+				}
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				t.Errorf("decode episode PlaybackInfo request: %v", err)
+			}
+			profiles := request.DeviceProfile.SubtitleProfiles
+			if len(profiles) != 1 || profiles[0].Format != "ass" || profiles[0].Method != "Embed" {
+				t.Errorf("PlaybackInfo must declare embedded ASS support, got %+v", profiles)
+			}
 			io.WriteString(w, `{"PlaySessionId":"play-2","MediaSources":[{"Id":"source","SupportsDirectPlay":true,"MediaStreams":[{"Type":"Video","VideoRange":"HDR","VideoRangeType":"HLG"}]}]}`)
 		case "/jf/Sessions/Playing/Progress":
 			var report playbackReport

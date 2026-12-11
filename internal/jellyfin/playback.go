@@ -61,9 +61,11 @@ type profile struct {
 	DirectPlayProfiles  []directProfile
 	TranscodingProfiles []transcodeProfile
 	CodecProfiles       []codecProfile
+	SubtitleProfiles    []subtitleProfile
 }
 
 type directProfile struct{ Type, Container, VideoCodec, AudioCodec string }
+type subtitleProfile struct{ Format, Method string }
 type transcodeProfile struct{ Type, Context, Protocol, Container, VideoCodec, AudioCodec string }
 type codecProfile struct {
 	Type, Codec string
@@ -86,6 +88,9 @@ func piProfile() profile {
 		TranscodingProfiles: []transcodeProfile{
 			{Type: "Video", Context: "Streaming", Protocol: "hls", Container: "ts", VideoCodec: "h264", AudioCodec: "aac,ac3,eac3"},
 		},
+		// Jellyfin 12.4.0 accepts embedded ASS for direct play with this
+		// profile. Verified on the Pi with mpv 0.40.0 on 2026-12-11.
+		SubtitleProfiles: []subtitleProfile{{Format: "ass", Method: "Embed"}},
 		CodecProfiles: []codecProfile{
 			{Type: "Video", Codec: "h264", Conditions: []condition{
 				{Condition: "LessThanEqual", Property: "VideoBitDepth", Value: "8", IsRequired: true},
