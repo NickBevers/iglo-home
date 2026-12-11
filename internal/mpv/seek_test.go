@@ -87,6 +87,14 @@ func TestRightBurstSeeksOnceAndTimelineDismisses(t *testing.T) {
 	expectOverlay("ass-events", "1:21")
 	send(input.Up)
 	expectOverlay("none", "")
+	send(input.Up)
+	expectOverlay("ass-events", "1:21")
+	send(input.Back)
+	expectOverlay("none", "")
+	send(input.Back)
+	if got := next(); !reflect.DeepEqual(got, []any{"stop"}) {
+		t.Fatalf("Back with the timeline closed must stop playback, got %v", got)
+	}
 	close(actions)
 	cancel()
 	<-done

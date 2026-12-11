@@ -238,6 +238,10 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 				actions = nil
 				continue
 			}
+			if action.Kind == input.Back && hideAt != nil {
+				hide()
+				continue
+			}
 			if action.Kind == input.Back || action.Kind == input.Home || action.Kind == input.Stop {
 				return s.stopPlayback(ctx)
 			}
