@@ -12,6 +12,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
+	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
@@ -35,6 +36,10 @@ type ringPixel struct {
 
 func New(details Details, now time.Time) (*image.RGBA, *Indicator, error) {
 	fonts, err := text.New()
+	if err != nil {
+		return nil, nil, err
+	}
+	icons, err := brandicon.Load()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -99,6 +104,8 @@ func New(details Details, now time.Time) (*image.RGBA, *Indicator, error) {
 
 	diameter := 2 * theme.LoadingSpinnerRadius
 	spinner := centered(theme.LoadingSpinnerY-theme.LoadingSpinnerRadius, diameter, diameter)
+	mark := centered(theme.LoadingSpinnerY-theme.LoadingBrandSize/2, theme.LoadingBrandSize, theme.LoadingBrandSize)
+	icons.Draw(frame, mark, brandicon.Home)
 	track := centered(theme.LoadingTrackY, theme.LoadingTrackWidth, theme.LoadingTrackHeight)
 	indicator := &Indicator{spinner: image.NewRGBA(spinner), background: image.NewRGBA(spinner), track: image.NewRGBA(track)}
 	draw.Draw(indicator.background, spinner, frame, spinner.Min, draw.Src)
