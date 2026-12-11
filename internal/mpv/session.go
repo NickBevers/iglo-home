@@ -192,11 +192,11 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 		hideAt = nil
 		s.hideTimeline(ctx)
 	}
-	forwardTimer := time.NewTimer(forwardTapWindow)
-	forwardTimer.Stop()
-	defer forwardTimer.Stop()
+	seekTimer := time.NewTimer(seekTapWindow)
+	seekTimer.Stop()
+	defer seekTimer.Stop()
 	var seekAt <-chan time.Time
-	var forward forwardSeek
+	var burst tapSeek
 	for !s.ended {
 		if s.loaded && loadAlarm != nil {
 			load.Stop()
@@ -209,7 +209,7 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 			hide()
 		case <-seekAt:
 			seekAt = nil
-			forward = forwardSeek{}
+			burst = tapSeek{}
 			target := s.timeline.target
 			// mpv 0.40.0 input.rst documents exact seeks and combined flags.
 			// Checked on 2026-12-11.
@@ -263,16 +263,20 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 				}
 			case input.Down:
 				hide()
-			case input.Right:
+			case input.Left, input.Right:
 				if action.Repeat {
 					continue
 				}
-				jump := forward.tap(s.timeline.position)
-				s.timeline.target = forward.target(jump, s.timeline.duration)
+				direction := 1
+				if action.Kind == input.Left {
+					direction = -1
+				}
+				jump := burst.tap(s.timeline.position, direction)
+				s.timeline.target = burst.target(jump, s.timeline.duration)
 				s.timeline.preview = true
 				s.timeline.state.Jump = jump
-				forwardTimer.Reset(forwardTapWindow)
-				seekAt = forwardTimer.C
+				seekTimer.Reset(seekTapWindow)
+				seekAt = seekTimer.C
 				show()
 			default:
 				args, jump := control(action.Kind)
@@ -280,9 +284,9 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 					continue
 				}
 				if jump != 0 && seekAt != nil {
-					forwardTimer.Stop()
+					seekTimer.Stop()
 					seekAt = nil
-					forward = forwardSeek{}
+					burst = tapSeek{}
 					s.timeline.preview = false
 				}
 				if err := s.call(ctx, args...); err != nil {
@@ -336,8 +340,6 @@ func control(kind input.Kind) (args []any, jump int) {
 	switch kind {
 	case input.OK, input.PlayPause:
 		return []any{"cycle", "pause"}, 0
-	case input.Left:
-		jump = -seekSeconds
 	case input.Previous:
 		jump = -longSeekSeconds
 	case input.Next:
