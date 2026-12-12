@@ -174,7 +174,7 @@ func (s *Screen) drawConnection(dst *image.RGBA, connected bool) image.Rectangle
 	if connected {
 		label, ink = "Connected", theme.MusicMint
 	}
-	s.fonts.Draw(dst, image.Pt(theme.SectionHeaderRight-s.fonts.Width(theme.MinText, label), theme.HeaderBaseline), theme.MinText, ink, label)
+	s.fonts.Draw(dst, image.Pt(theme.SectionHeaderRight-s.fonts.Width(theme.MinText, label), s.fonts.CenteredBaseline(theme.MinText, theme.SectionHeaderCenterY, label)), theme.MinText, ink, label)
 	return area
 }
 

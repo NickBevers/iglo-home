@@ -40,7 +40,7 @@ func (s *Screen) Draw(dst *image.RGBA, page browser.Page, layout Layout, focus i
 		if layout.Total == 1 {
 			count = "1 matching title"
 		}
-		s.fonts.Draw(dst, image.Pt(theme.SectionHeaderRight-s.fonts.Width(theme.MinText, count), theme.HeaderBaseline),
+		s.fonts.Draw(dst, image.Pt(theme.SectionHeaderRight-s.fonts.Width(theme.MinText, count), s.fonts.CenteredBaseline(theme.MinText, theme.SectionHeaderCenterY, count)),
 			theme.MinText, theme.Secondary, count)
 	} else {
 		s.DrawTime(dst, now)
@@ -53,7 +53,7 @@ func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 	area := image.Rect(theme.SectionHeaderRight-theme.FilmClockWidth, theme.SafeY, theme.SectionHeaderRight, theme.HeaderBaseline+theme.HeaderSpacing)
 	paint.Fill(dst, area, theme.Background)
 	label := now.Format(theme.ClockFormat)
-	at := image.Pt(theme.SectionHeaderRight-s.bold.Width(theme.StatusSize, label), theme.HeaderBaseline)
+	at := image.Pt(theme.SectionHeaderRight-s.bold.Width(theme.StatusSize, label), s.bold.CenteredBaseline(theme.StatusSize, theme.SectionHeaderCenterY, label))
 	s.bold.Draw(dst, at, theme.StatusSize, theme.Text, label)
 	return area
 }
@@ -228,6 +228,9 @@ func (s *Screen) drawCount(dst *image.RGBA, area image.Rectangle, baseline int, 
 	}
 	count := fmt.Sprintf("%d–%d of %d titles", layout.Offset+first-layout.Navigation+1,
 		min(layout.Total, layout.Offset+end-layout.Navigation), layout.Total)
+	if layout.SideRail {
+		baseline = s.fonts.CenteredBaseline(theme.MinText, theme.SectionHeaderCenterY, count)
+	}
 	x := area.Max.X - s.fonts.Width(theme.MinText, count)
 	s.fonts.Draw(dst, image.Pt(x, baseline), theme.MinText, theme.Secondary, count)
 }
