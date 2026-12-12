@@ -29,12 +29,12 @@ func New(regular, bold *text.Fonts) Screen {
 }
 
 func (s Screen) Draw(dst *image.RGBA, categories Categories, view View) {
-	y := theme.SettingsContentY
+	y := theme.SettingsRailContentY
 	info := "Choose a category to set its starting audio and subtitles."
 	if view.Editing {
 		info = categories[view.Category].Label
 	}
-	s.bold.Draw(dst, image.Pt(theme.Left, y+theme.SettingsSectionText), theme.SettingsSectionText, theme.Text, info)
+	s.bold.Draw(dst, image.Pt(theme.FilmRailContentLeft, y+theme.SettingsSectionText), theme.SettingsSectionText, theme.Text, info)
 	y += theme.SettingsSectionHeight
 	if view.Editing {
 		category := categories[view.Category]
@@ -42,18 +42,18 @@ func (s Screen) Draw(dst *image.RGBA, categories Categories, view View) {
 		y += theme.SettingsDetailRow + theme.SettingsTabGap
 		s.row(dst, y, "Subtitles", "‹  "+category.Subtitles+"  ›", view.Field == 1)
 		y += theme.SettingsDetailRow
-		s.regular.Draw(dst, image.Pt(theme.Left, y+theme.SettingsSectionHeight), theme.SettingsBodyText, theme.Secondary, "Left or Right changes and saves · Back returns to categories")
+		s.regular.Draw(dst, image.Pt(theme.FilmRailContentLeft, y+theme.SettingsSectionHeight), theme.SettingsBodyText, theme.Secondary, "Left or Right changes and saves · Back returns to categories")
 		return
 	}
 	for i, category := range categories {
 		s.row(dst, y, category.Label, category.Audio+"  ·  "+category.Subtitles, view.Focused && view.Category == i)
 		y += theme.SettingsDetailRow + theme.SettingsTabGap
 	}
-	s.regular.Draw(dst, image.Pt(theme.Left, y+theme.SettingsSectionHeight), theme.SettingsBodyText, theme.Secondary, "Changes apply the next time a video starts.")
+	s.regular.Draw(dst, image.Pt(theme.FilmRailContentLeft, y+theme.SettingsSectionHeight), theme.SettingsBodyText, theme.Secondary, "Changes apply the next time a video starts.")
 }
 
 func (s Screen) row(dst *image.RGBA, y int, label, value string, focused bool) {
-	box := image.Rect(theme.Left, y, theme.Right, y+theme.SettingsDetailRow)
+	box := image.Rect(theme.FilmRailContentLeft, y, theme.Right, y+theme.SettingsDetailRow)
 	fill, border, edge := theme.SettingsPanel, theme.DashboardBorder, theme.HintCapBorder
 	if focused {
 		fill, border, edge = theme.FocusSurface, theme.Focus, theme.FocusRing

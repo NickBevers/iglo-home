@@ -45,8 +45,8 @@ func (s *Screen) Draw(dst *image.RGBA, state State, notice string, focus int) im
 	s.bold.Draw(dst, header, theme.HeaderSize, theme.Secondary, home)
 	header.X += s.bold.Width(theme.HeaderSize, home)
 	s.bold.Draw(dst, header, theme.HeaderSize, theme.Text, state.Title)
-	addressX := max(theme.Right-theme.ClockWidth, theme.Right-s.regular.Width(theme.MinText, state.Address))
-	address := dst.SubImage(image.Rect(addressX, theme.SafeY, theme.Right, theme.HeaderBaseline+theme.HeaderSpacing)).(*image.RGBA)
+	addressX := max(theme.SectionHeaderRight-theme.ClockWidth, theme.SectionHeaderRight-s.regular.Width(theme.MinText, state.Address))
+	address := dst.SubImage(image.Rect(addressX, theme.SafeY, theme.SectionHeaderRight, theme.HeaderBaseline+theme.HeaderSpacing)).(*image.RGBA)
 	s.regular.Draw(address, image.Pt(addressX, theme.HeaderBaseline), theme.MinText, theme.Secondary, state.Address)
 
 	center := bounds.Min.Add(bounds.Size().Div(2))

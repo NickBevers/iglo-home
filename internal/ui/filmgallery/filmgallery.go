@@ -9,8 +9,8 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/categoryrail"
 	"github.com/NickBevers/iglo-home/internal/ui/filmempty"
-	"github.com/NickBevers/iglo-home/internal/ui/filmgallery/categoryrail"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
@@ -40,7 +40,7 @@ func (s *Screen) Draw(dst *image.RGBA, page browser.Page, layout Layout, focus i
 		if layout.Total == 1 {
 			count = "1 matching title"
 		}
-		s.fonts.Draw(dst, image.Pt(theme.Right-s.fonts.Width(theme.MinText, count), theme.HeaderBaseline),
+		s.fonts.Draw(dst, image.Pt(theme.SectionHeaderRight-s.fonts.Width(theme.MinText, count), theme.HeaderBaseline),
 			theme.MinText, theme.Secondary, count)
 	} else {
 		s.DrawTime(dst, now)
@@ -50,10 +50,10 @@ func (s *Screen) Draw(dst *image.RGBA, page browser.Page, layout Layout, focus i
 }
 
 func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
-	area := image.Rect(theme.Right-theme.FilmClockWidth, theme.SafeY, theme.Right, theme.HeaderBaseline+theme.HeaderSpacing)
+	area := image.Rect(theme.SectionHeaderRight-theme.FilmClockWidth, theme.SafeY, theme.SectionHeaderRight, theme.HeaderBaseline+theme.HeaderSpacing)
 	paint.Fill(dst, area, theme.Background)
 	label := now.Format(theme.ClockFormat)
-	at := image.Pt(theme.Right-s.bold.Width(theme.StatusSize, label), theme.HeaderBaseline)
+	at := image.Pt(theme.SectionHeaderRight-s.bold.Width(theme.StatusSize, label), theme.HeaderBaseline)
 	s.bold.Draw(dst, at, theme.StatusSize, theme.Text, label)
 	return area
 }
@@ -71,7 +71,7 @@ func (s *Screen) DrawContents(dst *image.RGBA, page browser.Page, layout Layout,
 			page.Section = parent
 			s.drawHeading(dst.SubImage(header).(*image.RGBA), page)
 		}
-		countArea = image.Rect(header.Max.X, theme.SafeY, theme.Right-theme.FilmClockWidth, theme.FilmNavTop)
+		countArea = image.Rect(header.Max.X, theme.SafeY, theme.SectionHeaderRight-theme.FilmClockWidth, theme.FilmNavTop)
 		paint.Fill(dst, countArea, theme.Background)
 		first, end := layout.Visible(len(page.Rows), focus)
 		s.drawCount(dst, countArea, theme.HeaderBaseline, layout, first, end)
@@ -99,7 +99,7 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, pr
 	first, end := layout.Visible(len(page.Rows), focus)
 	if before != first {
 		if layout.SideRail {
-			area := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.Right-theme.FilmClockWidth, theme.FilmNavTop)
+			area := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.SectionHeaderRight-theme.FilmClockWidth, theme.FilmNavTop)
 			paint.Fill(dst, area, theme.Background)
 			s.drawCount(dst, area, theme.HeaderBaseline, layout, first, end)
 			damage = append(damage, area)

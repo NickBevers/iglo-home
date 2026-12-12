@@ -49,7 +49,7 @@ func TestMusicOpensWithPlayPauseFocused(t *testing.T) {
 	done := make(chan error, 1)
 	frame := image.NewRGBA(display.Bounds())
 	go func() {
-		_, err := (catalogContext{screen, frame, actions, nil}).run(ctx, "Music", (musicScreen{client}).nowPlaying)
+		_, err := (catalogContext{display: screen, frame: frame, actions: actions}).run(ctx, "Music", (musicScreen{client}).nowPlaying)
 		done <- err
 	}()
 	x := theme.MusicPanelLeft + theme.MusicControlSize + theme.MusicControlGap + theme.MusicControlSize/2

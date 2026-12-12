@@ -20,7 +20,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 	"github.com/NickBevers/iglo-home/internal/ui/homecards"
 	"github.com/NickBevers/iglo-home/internal/ui/settings"
-	"github.com/NickBevers/iglo-home/internal/video"
 )
 
 type Options struct {
@@ -71,6 +70,14 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		media[home.Games] = (gamesScreen{options.Games}).root
 		enableSection(sections, home.Games, "Wolf", "Pair Moonlight and launch games offered by Wolf.")
 	}
+	for _, index := range []int{home.Films, home.Music, home.Games} {
+		if media[index] == nil {
+			section := sections[index]
+			media[index] = func(context.Context) (catalogPage, error) {
+				return catalogPage{title: section.Label, notice: section.Summary}, nil
+			}
+		}
+	}
 	look, err := readAppearance(options.AppearancePath)
 	if err != nil {
 		return err
@@ -111,8 +118,11 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	frame := image.NewRGBA(display.Bounds())
 	var view home.View
-	var settingsScreen *settings.Screen
-	var settingsView settings.View
+	pane := settingsPane{pages: preferences, look: &look, playback: playback, idle: idle, now: now, control: control,
+		notice: func(message string) { shell.DrawNotice(frame, message) }}
+	openSettings := func(ctx context.Context) (bool, error) {
+		return pane.run(ctx, screen, frame, actions)
+	}
 	var started time.Time
 	var content homecards.Content
 	if sources.films != nil {
@@ -125,13 +135,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		}
 		return 0
 	}
-	settingsAppearance := func() settings.AppearanceOptions {
-		return settings.AppearanceOptions{Animated: look.animated, Idle: look.idle}
-	}
 	draw := func() image.Rectangle {
-		if view.InPane {
-			return settingsScreen.Draw(frame, preferences, settingsView, settingsAppearance(), playback.screen(), now())
-		}
 		return launcher.Draw(frame, content, view.Section, now(), elapsed())
 	}
 	if look.animated {
@@ -147,7 +151,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	defer motion.Stop()
 	var tick <-chan time.Time
 	updateMotion := func() {
-		if !view.InPane && look.animated {
+		if look.animated {
 			motion.Reset(theme.DashboardPanInterval)
 			tick = motion.C
 		} else {
@@ -195,9 +199,6 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	defer musicClock.Stop()
 
 	presentDashboardChange := func(update func() []image.Rectangle) error {
-		if view.InPane {
-			return nil
-		}
 		if focus := content.ClampFocus(view.Section); focus != view.Section {
 			view.Section = focus
 			return screen.Present(frame, draw())
@@ -218,13 +219,9 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		case <-ctx.Done():
 			return nil
 		case <-filmsClock.C:
-			if !view.InPane {
-				refreshFilms()
-			}
+			refreshFilms()
 		case <-musicClock.C:
-			if !view.InPane {
-				refreshMusic()
-			}
+			refreshMusic()
 		case data := <-filmsReady:
 			filmsReady = nil
 			filmsData = data
@@ -267,13 +264,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			}
 			updateMotion()
 		case <-clock.C:
-			var damage image.Rectangle
-			if view.InPane {
-				damage = settingsScreen.DrawTime(frame, now())
-			} else {
-				damage = launcher.DrawHeader(frame, view.Section, now(), elapsed(), true)
-			}
-			if err := screen.Present(frame, damage); err != nil {
+			if err := screen.Present(frame, launcher.DrawHeader(frame, view.Section, now(), elapsed(), true)); err != nil {
 				return err
 			}
 			clock.Reset(untilNextMinute(now()))
@@ -313,7 +304,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				continue
 			}
 			section := view.Section
-			if !view.InPane && action.Kind == input.OK {
+			if action.Kind == input.OK {
 				switch {
 				case section == homecards.NowPlaying:
 					section = home.Music
@@ -347,7 +338,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				}
 			}
 			if section < home.Settings && media[section] != nil && action.Kind == input.OK {
-				toHome, err := (catalogContext{screen, frame, actions, control}).run(ctx, sections[section].Label, media[section])
+				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, settings: openSettings}).run(ctx, sections[section].Label, media[section])
 				if err != nil {
 					return err
 				}
@@ -355,6 +346,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					view = home.View{}
 				}
 				refreshAfterCatalog()
+				updateMotion()
 				notice = false
 				draw()
 				if err := screen.Present(frame); err != nil {
@@ -363,97 +355,30 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				clock.Reset(untilNextMinute(now()))
 				continue
 			}
-			if view.InPane && action.Kind != input.Home && (action.Kind != input.Back || settingsView.PlaybackEditing) {
-				if settingsView.PlaybackEditing && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.OK) {
-					if action.Repeat {
-						continue
-					}
-					step := 1
-					if action.Kind == input.Left {
-						step = -1
-					}
-					category := video.PlaybackCategories()[settingsView.ContentRow]
-					err := playback.change(category, settingsView.PlaybackField == 1, step)
-					if err != nil {
-						shell.DrawNotice(frame, "Could not save playback defaults.")
-						notice = true
-						if err := screen.Present(frame); err != nil {
-							return err
-						}
-					} else if notice {
-						notice = false
-						if err := screen.Present(frame, draw()); err != nil {
-							return err
-						}
-					} else if err := screen.Present(frame, settingsScreen.DrawContent(frame, preferences, settingsView, settingsAppearance(), playback.screen())); err != nil {
-						return err
-					}
-					continue
+			next := navigate(view, action.Kind, content)
+			if next.InPane {
+				toHome, err := openSettings(ctx)
+				if err != nil {
+					return err
 				}
-				if settingsView.InContent && settingsView.Selected == settings.Appearance && action.Kind == input.OK {
-					var err error
-					if settingsView.ContentRow == settings.IdleDimming {
-						err = look.adjustIdle()
-						if err == nil {
-							err = idle.SetLevel(*look.idle)
-						}
-					} else {
-						err = look.toggle()
-						started = time.Now()
-					}
-					if err != nil {
-						shell.DrawNotice(frame, "Could not save appearance settings.")
-						notice = true
-						if err := screen.Present(frame); err != nil {
-							return err
-						}
-						continue
-					}
-					if notice {
-						notice = false
-						if err := screen.Present(frame, draw()); err != nil {
-							return err
-						}
-					} else if err := screen.Present(frame, settingsScreen.DrawContent(frame, preferences, settingsView, settingsAppearance(), playback.screen())); err != nil {
-						return err
-					}
-					continue
+				if toHome {
+					view = home.View{}
 				}
-				previous := settingsView
-				settingsView = previous.Move(action.Kind, look.idle != nil)
-				if previous == settingsView {
-					continue
+				if ctx.Err() != nil {
+					return nil
 				}
-				if notice {
-					notice = false
-					if err := screen.Present(frame, draw()); err != nil {
-						return err
-					}
-					continue
-				}
-				damage := settingsScreen.DrawTabs(frame, settingsView)
-				if previous.Selected != settingsView.Selected || previous.InContent != settingsView.InContent || previous.ContentRow != settingsView.ContentRow || previous.PlaybackEditing != settingsView.PlaybackEditing || previous.PlaybackField != settingsView.PlaybackField {
-					damage = damage.Union(settingsScreen.DrawContent(frame, preferences, settingsView, settingsAppearance(), playback.screen()))
-				}
-				if err := screen.Present(frame, damage); err != nil {
+				notice = false
+				started = time.Now()
+				updateMotion()
+				clock.Reset(untilNextMinute(now()))
+				if err := screen.Present(frame, draw()); err != nil {
 					return err
 				}
 				continue
 			}
-			next := navigate(view, action.Kind, content)
-			if next.InPane && !view.InPane {
-				if settingsScreen == nil {
-					settingsScreen, err = settings.New()
-					if err != nil {
-						return err
-					}
-				}
-				settingsView = settings.View{InContent: true}
-			}
-			if notice || view.InPane != next.InPane {
+			if notice {
 				notice = false
 				view = next
-				updateMotion()
 				if err := screen.Present(frame, draw()); err != nil {
 					return err
 				}

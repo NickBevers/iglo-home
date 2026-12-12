@@ -51,7 +51,7 @@ func New() (*Screen, error) {
 func (s *Screen) Draw(dst *image.RGBA, page Page, focus int, poster image.Image, now time.Time) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.Background)
 	topbar.DrawLocation(dst, s.fonts, page.Section)
-	topbar.DrawTime(dst, s.fonts, now)
+	topbar.DrawTimeAt(dst, s.fonts, now, theme.SectionHeaderRight)
 	s.fonts.Draw(dst.SubImage(titleBounds()).(*image.RGBA), image.Pt(theme.Left, theme.BrowserTitleY), theme.TitleSize, theme.Text, page.Title)
 	if page.Notice != "" {
 		s.fonts.Draw(dst.SubImage(noticeBounds()).(*image.RGBA), image.Pt(theme.Left, theme.BrowserNoticeY), theme.StatusSize, theme.Secondary, page.Notice)
@@ -149,7 +149,7 @@ func (s *Screen) DrawSearchInput(dst *image.RGBA, page Page, before, focus int, 
 }
 
 func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
-	return topbar.DrawTime(dst, s.fonts, now)
+	return topbar.DrawTimeAt(dst, s.fonts, now, theme.SectionHeaderRight)
 }
 
 func (s *Screen) drawRow(dst *image.RGBA, page Page, row Row, index int, focused bool) image.Rectangle {

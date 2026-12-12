@@ -14,3 +14,12 @@ const (
 	FilmRailContentLeft   = Left + FilmRailWidth + FilmRailGap
 	FilmRailPosterColumns = 4
 )
+
+const SettingsRailContentY = FilmRailTop
+
+const (
+	SettingsGearSize   = 58
+	SettingsGearInset  = 13
+	SettingsGearGap    = 24
+	SectionHeaderRight = Right - SettingsGearSize - SettingsGearGap
+)

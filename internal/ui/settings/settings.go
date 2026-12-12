@@ -11,6 +11,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/settings/playbackdefaults"
+	"github.com/NickBevers/iglo-home/internal/ui/settings/sidebar"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
@@ -57,30 +58,37 @@ type View struct {
 }
 
 func (v View) Move(kind input.Kind, hasIdle bool) View {
-	if v.InContent && v.Selected == PlaybackDefaults {
+	if v.InContent && v.PlaybackEditing {
 		return v.movePlayback(kind)
 	}
+	if v.InContent && kind == input.Left {
+		v.InContent = false
+		return v
+	}
 	if v.InContent {
-		switch {
-		case kind == input.Up && v.ContentRow == IdleDimming:
+		if v.Selected == PlaybackDefaults {
+			return v.movePlayback(kind)
+		}
+		switch kind {
+		case input.Up:
 			v.ContentRow = AnimatedBackground
-		case kind == input.Up:
-			v.InContent = false
-		case kind == input.Down && hasIdle:
-			v.ContentRow = IdleDimming
+		case input.Down:
+			if hasIdle {
+				v.ContentRow = IdleDimming
+			}
 		}
 		return v
 	}
 	switch kind {
-	case input.Left:
+	case input.Up:
 		v.Focus = max(0, v.Focus-1)
-	case input.Right:
+	case input.Down:
 		v.Focus = min(tabCount-1, v.Focus+1)
 	case input.OK:
 		v.Selected = v.Focus
-	case input.Down:
-		v.InContent = v.Selected == v.Focus && (v.Selected == Appearance || v.Selected == PlaybackDefaults)
-		if v.InContent {
+	case input.Right:
+		if v.Selected == v.Focus && (v.Selected == Appearance || v.Selected == PlaybackDefaults) {
+			v.InContent = true
 			v.ContentRow = 0
 		}
 	}
@@ -101,11 +109,7 @@ func (v View) movePlayback(kind input.Kind) View {
 	}
 	switch kind {
 	case input.Up:
-		if v.ContentRow == 0 {
-			v.InContent = false
-		} else {
-			v.ContentRow--
-		}
+		v.ContentRow = max(0, v.ContentRow-1)
 	case input.Down:
 		v.ContentRow = min(len(playbackdefaults.Categories{})-1, v.ContentRow+1)
 	case input.OK:
@@ -116,7 +120,7 @@ func (v View) movePlayback(kind input.Kind) View {
 
 type Screen struct {
 	regular, bold *text.Fonts
-	tabWidths     [tabCount]int
+	sidebar       sidebar.Screen
 	playback      playbackdefaults.Screen
 }
 
@@ -129,18 +133,14 @@ func New() (*Screen, error) {
 	if err != nil {
 		return nil, err
 	}
-	screen := &Screen{regular: regular, bold: bold, playback: playbackdefaults.New(regular, bold)}
-	for index, label := range labels {
-		screen.tabWidths[index] = bold.Width(theme.SettingsTabText, label) + 2*theme.SettingsTabPad
-	}
-	return screen, nil
+	return &Screen{regular: regular, bold: bold, playback: playbackdefaults.New(regular, bold), sidebar: sidebar.New(regular, bold)}, nil
 }
 
 func (s *Screen) Draw(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions, defaults playbackdefaults.Categories, now time.Time) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.Background)
 	s.drawTitle(dst)
 	s.DrawTime(dst, now)
-	s.DrawTabs(dst, view)
+	s.DrawSidebar(dst, view)
 	s.DrawContent(dst, pages, view, appearance, defaults)
 	return dst.Bounds()
 }
@@ -172,29 +172,16 @@ func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 	return area
 }
 
-func (s *Screen) DrawTabs(dst *image.RGBA, view View) image.Rectangle {
-	area := image.Rect(theme.Left, theme.SettingsTabsY, theme.Right, theme.SettingsTabsY+theme.SettingsTabHeight)
-	paint.Fill(dst, area, theme.Background)
-	x := area.Min.X
-	for index, label := range labels {
-		tab := image.Rect(x, area.Min.Y, x+s.tabWidths[index], area.Max.Y)
-		fill, border, ink, stroke := theme.SettingsPanel, theme.DashboardBorder, theme.Text, theme.HintCapBorder
-		if index == view.Selected {
-			fill, border, ink = theme.Text, theme.Text, theme.Background
-		}
-		if index == view.Focus && !view.InContent {
-			fill, border, ink, stroke = theme.FocusSurface, theme.Focus, theme.Text, theme.FocusRing
-		}
-		paint.Outlined(dst, tab, theme.SettingsTabRadius, stroke, border, fill)
-		tab.Min.X += theme.SettingsTabPad
-		s.line(s.bold, dst, tab, theme.SettingsTabText, ink, label, false)
-		x = tab.Max.X + theme.SettingsTabGap
+func (s *Screen) DrawSidebar(dst *image.RGBA, view View) image.Rectangle {
+	focus := view.Focus
+	if view.InContent {
+		focus = -1
 	}
-	return area
+	return s.sidebar.Draw(dst, labels[:], view.Selected, focus)
 }
 
 func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions, defaults playbackdefaults.Categories) image.Rectangle {
-	area := image.Rect(theme.Left-theme.FocusRing, theme.SettingsContentY-theme.FocusRing, theme.Right+theme.FocusRing, theme.Bottom)
+	area := image.Rect(theme.FilmRailContentLeft-theme.FocusRing, theme.SettingsRailContentY-theme.FocusRing, theme.Right+theme.FocusRing, theme.Bottom)
 	paint.Fill(dst, area, theme.Background)
 	if view.Selected == PlaybackDefaults {
 		s.playback.Draw(dst, defaults, playbackdefaults.View{Focused: view.InContent, Editing: view.PlaybackEditing, Category: view.ContentRow, Field: view.PlaybackField})
@@ -204,10 +191,10 @@ func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance
 		s.drawAppearance(dst, view, appearance)
 		return area
 	}
-	y := theme.SettingsContentY
+	y := theme.SettingsRailContentY
 	for _, group := range pages[view.Selected] {
 		if group.Label != "" {
-			s.bold.Draw(dst, image.Pt(theme.Left, y+theme.SettingsSectionText), theme.SettingsSectionText, theme.Secondary, group.Label)
+			s.bold.Draw(dst, image.Pt(theme.FilmRailContentLeft, y+theme.SettingsSectionText), theme.SettingsSectionText, theme.Secondary, group.Label)
 			y += theme.SettingsSectionHeight
 		}
 		s.drawGroup(dst, &y, group.Rows)
@@ -217,7 +204,7 @@ func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance
 }
 
 func (s *Screen) drawAppearance(dst *image.RGBA, view View, appearance AppearanceOptions) {
-	row := image.Rect(theme.Left, theme.SettingsContentY, theme.Right, theme.SettingsContentY+theme.SettingsToggleRow)
+	row := image.Rect(theme.FilmRailContentLeft, theme.SettingsRailContentY, theme.Right, theme.SettingsRailContentY+theme.SettingsToggleRow)
 	focused := view.InContent && view.ContentRow == AnimatedBackground
 	s.preferenceRow(dst, row, focused)
 	enabled := appearance.Animated
@@ -253,13 +240,13 @@ func (s *Screen) preferenceRow(dst *image.RGBA, row image.Rectangle, focused boo
 
 func (s *Screen) drawOLEDCare(dst *image.RGBA, bottom int, level oledcare.Level, focused bool) {
 	y := bottom + theme.SettingsOLEDGap
-	s.bold.Draw(dst, image.Pt(theme.Left, y+theme.SettingsSectionText), theme.SettingsSectionText, theme.Text, "OLED care")
+	s.bold.Draw(dst, image.Pt(theme.FilmRailContentLeft, y+theme.SettingsSectionText), theme.SettingsSectionText, theme.Text, "OLED care")
 	y += theme.SettingsSectionHeight
-	row := image.Rect(theme.Left, y, theme.Right, y+theme.SettingsToggleRow)
+	row := image.Rect(theme.FilmRailContentLeft, y, theme.Right, y+theme.SettingsToggleRow)
 	s.preferenceRow(dst, row, focused)
 	content := row.Inset(theme.SettingsRowPad)
 	content.Max.X -= theme.SettingsOLEDLevelWidth
-	s.rowLabel(dst, content, "Dim when idle", "Dims after 1 minute. The TV stays on. Press an arrow to restore brightness.")
+	s.rowLabel(dst, content, "Dim when idle", "Dims after 1 minute. Press an arrow to restore brightness.")
 	levelArea := image.Rect(content.Max.X, row.Min.Y, row.Max.X-theme.SettingsRowPad, row.Max.Y)
 	ink := theme.Focus
 	if level == oledcare.Off {
@@ -281,7 +268,7 @@ func (s *Screen) drawGroup(dst *image.RGBA, y *int, rows []Row) {
 			heights += theme.SettingsDetailRow - theme.SettingsValueRow
 		}
 	}
-	box := image.Rect(theme.Left, *y, theme.Right, *y+heights)
+	box := image.Rect(theme.FilmRailContentLeft, *y, theme.Right, *y+heights)
 	paint.Outlined(dst, box, theme.SettingsRadius, theme.HintCapBorder, theme.DashboardBorder, theme.SettingsPanel)
 	for index, row := range rows {
 		height := theme.SettingsValueRow
