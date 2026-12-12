@@ -50,7 +50,6 @@ type catalogEntry struct {
 	back    bool
 	row     browser.Row
 	open    catalogLoader
-	options catalogLoader
 	after   catalogLoader
 	run     catalogAction
 	play    func(context.Context, <-chan input.Action, image.Image) error
@@ -606,16 +605,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if layout := route.page.musicBrowse; layout != nil && (action.Kind == input.Up || action.Kind == input.Down || action.Kind == input.Left || action.Kind == input.Right) {
 				if pending == nil {
 					next := layout.Move(len(route.rows), route.focus, action.Kind)
-					if next == route.focus && (action.Kind == input.Left || action.Kind == input.Right) && !action.Repeat && route.focus < len(route.page.entries) {
-						entry := route.page.entries[route.focus]
-						if entry.options != nil {
-							push(entry.options, entry.row.Title)
-							if err := paint(); err != nil {
-								return false, err
-							}
-							continue
-						}
-					}
 					if next != route.focus {
 						previous := route.focus
 						route.focus = next

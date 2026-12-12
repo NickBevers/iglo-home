@@ -417,20 +417,6 @@ func (m musicScreen) trackLink(track api.Track, ids []string, index int) catalog
 	if track.Album != "" {
 		entry.row.Detail += " · " + track.Album
 	}
-	entry.options = func(context.Context) (catalogPage, error) {
-		page := catalogPage{title: track.Title, notice: track.Artist}
-		for _, entry := range []catalogEntry{
-			m.playAction("Play from here", func(ctx context.Context) error { return m.client.Play(ctx, api.PlayRequest{Tracks: ids, Index: index}) }),
-			m.act("Play next", func(ctx context.Context) error {
-				return m.client.Add(ctx, api.AddRequest{Tracks: []string{track.ID}, Next: true})
-			}),
-			m.act("Add to queue", func(ctx context.Context) error { return m.client.Add(ctx, api.AddRequest{Tracks: []string{track.ID}}) }),
-		} {
-			entry.row.Summary = track.Album
-			page.entries = append(page.entries, m.cover(track.AlbumID, entry))
-		}
-		return musicPage(page, false), nil
-	}
 	return m.cover(track.AlbumID, entry)
 }
 

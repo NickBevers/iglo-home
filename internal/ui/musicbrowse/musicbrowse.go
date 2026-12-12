@@ -146,14 +146,8 @@ func (s *Screen) drawRow(dst *image.RGBA, row browser.Row, cover image.Image, sh
 		inner.Min.X = art.Max.X + theme.MusicBrowseGap
 	}
 	if row.Kind == "Track" {
-		dot := theme.MusicBrowseDot
-		x := inner.Max.X - 5*dot
-		for i := range 3 {
-			left := x + 2*i*dot
-			top := box.Min.Y + (box.Dy()-dot)/2
-			paint.Rounded(dst, image.Rect(left, top, left+dot, top+dot), dot/2, theme.MusicMuted)
-		}
-		end := image.Rect(x-theme.MusicBrowseGap-s.regular.Width(theme.MinText, row.Summary), inner.Min.Y, x-theme.MusicBrowseGap, inner.Max.Y)
+		width := s.regular.Width(theme.MinText, row.Summary)
+		end := image.Rect(inner.Max.X-width, inner.Min.Y, inner.Max.X, inner.Max.Y)
 		s.line(dst, s.regular, end, box.Min.Y+box.Dy()/2, theme.MinText, row.Summary, true)
 		inner.Max.X = end.Min.X - theme.MusicBrowseGap
 	}
