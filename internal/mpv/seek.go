@@ -2,7 +2,8 @@ package mpv
 
 import "time"
 
-const seekTapWindow = 450 * time.Millisecond
+// Each tap keeps the preview open long enough to finish the sequence on a TV remote.
+const seekTapWindow = 750 * time.Millisecond
 
 type tapSeek struct {
 	from      float64
