@@ -44,14 +44,11 @@ card for your existing installation.
   confirm its resume position appears in Jellyfin.
 - If Iglo Video is set up, set `video_provider` to `iglo-video` and pair
   the TV. Then check these on the Pi, because a laptop can't answer them:
-  - mpv refuses the stream with the wrong server IP in the URL, with a
-    name that is not on the certificate and with a different root in
-    `--tls-ca-file`. Direct playback waits for this check.
-  - mpv does not send the device header off the service. FFmpeg 7.1
-    follows up to eight redirects and keeps custom headers, and it has
-    no `max_redirects` option to turn that off. Serve a test redirect to
-    another host from a copy of the service, or check the FFmpeg version
-    on the Pi for `max_redirects`. Record which one holds.
+  - Verify mpv rejects a mismatched IP or DNS name and a different root
+    with `--tls-ca-file`. Retest after changing the player or FFmpeg.
+  - Verify mpv blocks redirects before reaching a second origin when
+    `--stream-lavf-o=max_redirects=0` is set. Use a loopback fixture
+    and a synthetic credential for this check.
   - Start and seek times on a direct stream, including a 4K HEVC HDR
     title and the receiver passthrough formats in use.
   - Whether a stream keeps playing when Sonarr or Radarr replaces the
@@ -93,3 +90,17 @@ used, and the result of each check. Mark any check that needs an unavailable
 device or service as skipped. For playback failures, check
 `journalctl -u iglo-music-player -b` and `journalctl -u iglo-home -b`.
 Keep credentials out of the report.
+
+## Iglo Video TLS results on the TV Pi
+
+On 2026-12-12, Iglo Home `9310abe` ran with mpv 0.40.0 and FFmpeg
+7.1.5-0+deb13u1+rpt2 at runtime. The live HTTPS health check returned
+`{"api_version":1,"status":"ok"}` with the verified Iglo root.
+
+A loopback playback fixture decoded its generated clip with a trusted
+root and matching IP. A mismatched IP, mismatched DNS name and different
+root were each rejected before any HTTP request. With the production
+redirect flag, a 307 response stopped at the source. The fixture
+confirmed the second origin received no request. The control run
+without the flag reached both origins. The fixture used only a synthetic
+credential.

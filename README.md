@@ -165,10 +165,11 @@ mpv plays the stream from the configured IP. It gets the device header,
 `--tls-ca-file` and `--tls-verify=yes`. The root file mpv reads is a copy
 of the verified root, `iglo-video-root.pem` under `state_dir` with mode
 0600. mpv checks the IP address on the certificate, which Iglo-OS
-includes. It also gets `--stream-lavf-o=max_redirects=0`, so an FFmpeg
-that has that option does not follow a redirect with the device header.
-The FFmpeg on Raspberry Pi OS Trixie does not have it yet. The Jellyfin
-provider keeps its own TLS settings.
+includes. It also gets `--stream-lavf-o=max_redirects=0`. The updated
+FFmpeg 7.1.5 Raspberry Pi OS build on the test Pi supports this option.
+On older builds without it, credential handling depends on the Iglo
+Video service serving streams directly. The Jellyfin provider keeps its
+own TLS settings.
 
 When the service closes a play session or replaces its file, the TV gets
 fresh playback info and reopens the stream where it was.

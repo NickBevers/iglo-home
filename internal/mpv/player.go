@@ -292,16 +292,10 @@ func (p *Player) argumentsFor(socket string, request Request, scanout bool) []st
 		args = append(args, "--tls-ca-file="+request.TLSCAFile)
 	}
 	if request.NoRedirects {
-		// FFmpeg's HTTP protocol follows up to eight redirects and keeps
-		// custom headers, so a redirect would carry the device header to
-		// its target. Checked in libavformat/http.c of FFmpeg n7.1 on
-		// 2026-12-11. The max_redirects option that turns this off is not
-		// in FFmpeg n7.1 or n8.0, only in later releases such as 9.0.1.
-		// mpv 0.40.0 ignores an unknown --stream-lavf-o option, so this
-		// is safe on the Pi and takes effect once its FFmpeg has it.
-		// Until then the device header relies on the service never
-		// redirecting, and its certificate is pinned. docs/pi-test.md has
-		// the check.
+		// The Pi's FFmpeg 7.1.5-0+deb13u1+rpt2 backport honors this
+		// option, verified with mpv 0.40.0 on 2026-12-12. Older FFmpeg
+		// builds may ignore the option. Iglo Video serves streams directly.
+		// See docs/pi-test.md for the Pi verification.
 		args = append(args, "--stream-lavf-o=max_redirects=0")
 	}
 	return args
