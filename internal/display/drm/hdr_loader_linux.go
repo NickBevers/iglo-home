@@ -9,8 +9,8 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display"
 )
 
-// Encode the SDR loader at 150 nits while HDMI is signaling BT.2020 PQ.
-// The matrix converts linear BT.709 RGB to BT.2020 before PQ encoding.
+// Convert the loader from linear BT.709 RGB to BT.2020 before encoding
+// it as either 150 nit PQ or HLG reference white.
 var hdrLoader = newHDRLoader()
 
 func newHDRLoader() (out struct {
