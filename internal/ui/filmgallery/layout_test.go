@@ -88,3 +88,24 @@ func TestCategoryScrollLeavesSearchOutsideViewport(t *testing.T) {
 		t.Fatalf("category slide = %v, %v", area, shift)
 	}
 }
+
+func TestRailKeepsTheCurrentGridRow(t *testing.T) {
+	layout := Layout{Navigation: 9, Active: 4, SideRail: true}
+	grid := layout.Navigation + layout.Columns()*3
+	layout.FollowNav(grid)
+	before, _ := layout.Visible(40, grid)
+	focus := layout.Move(40, grid, input.Left)
+	if focus != layout.Active {
+		t.Fatalf("Left from the grid should focus the active category, got %d", focus)
+	}
+	layout.FollowNav(focus)
+	if after, _ := layout.Visible(40, focus); after != before {
+		t.Fatalf("entering the rail scrolled from %d to %d", before, after)
+	}
+	if got := layout.Move(40, focus, input.Right); got != grid {
+		t.Fatalf("Right from the rail should restore %d, got %d", grid, got)
+	}
+	if got := layout.Move(40, 0, input.Up); got != layout.SearchIndex() {
+		t.Fatalf("Search should be above the first category, got %d", got)
+	}
+}

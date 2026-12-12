@@ -54,11 +54,12 @@ type catalogEntry struct {
 }
 
 type catalogRoute struct {
-	loader catalogLoader
-	page   catalogPage
-	rows   []browser.Row
-	focus  int
-	query  string
+	loader     catalogLoader
+	page       catalogPage
+	rows       []browser.Row
+	focus      int
+	resumeGrid int
+	query      string
 }
 
 type catalogResult struct {
@@ -111,6 +112,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 
 	var refreshing bool
 	var switchingTab bool
+	type categoryPosition struct {
+		loader catalogLoader
+		focus  int
+	}
+	categories := make(map[int]categoryPosition)
 	defer clock.Stop()
 	routes := []catalogRoute{{loader: root}}
 	var pending <-chan catalogResult
@@ -216,6 +222,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		pending, refreshing = nil, false
 		art.reset()
 		art.cache = artwork.New(12 << 20)
+		clear(categories)
 		routes = []catalogRoute{{loader: root, page: catalogPage{title: section}}}
 		load()
 	}
@@ -319,7 +326,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				beforePlayer = playerView()
 			}
 			beforeFocus, beforePairing := route.focus, route.page.pairing
-			wasGallery := route.page.gallery != nil
+			previousLayout := route.page.gallery
+			wasGallery := previousLayout != nil
 			oldArt := selectedArt(route)
 			if result.err != nil && errors.Is(result.err, video.ErrUnavailable) && len(route.page.entries) > 0 && !route.page.entries[0].reload {
 				// Keep the last view while the service cannot read its media.
@@ -335,6 +343,17 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				route.page = result.page
 				route.focus = clamp(route.focus, len(route.page.entries))
+				if layout := route.page.gallery; layout != nil && layout.SideRail {
+					switch {
+					case wasSwitchingTab:
+						route.focus = layout.Active
+						layout.GridFocus = route.resumeGrid
+					case previousLayout != nil && previousLayout.SideRail && previousLayout.Active == layout.Active:
+						layout.GridFocus, layout.NavFirst = previousLayout.GridFocus, previousLayout.NavFirst
+					}
+					route.resumeGrid = 0
+					layout.FollowNav(route.focus)
+				}
 			}
 			route.rows = make([]browser.Row, len(route.page.entries))
 			for i, entry := range route.page.entries {
@@ -458,7 +477,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
-			if layout := route.page.gallery; layout != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
+			if layout := route.page.gallery; layout != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down || (layout.SideRail && action.Kind == input.Menu && !action.Repeat)) {
 				if pending == nil {
 					next := layout.Move(len(route.rows), route.focus, action.Kind)
 					if next != route.focus {
@@ -594,7 +613,27 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							*route = catalogRoute{loader: entry.open, page: catalogPage{title: entry.row.Title}}
 							load()
 						} else if entry.tab && layout != nil && layout.Navigation > 0 {
-							if len(routes) == 1 {
+							if layout.SideRail {
+								target := route.focus
+								if len(routes) > 1 {
+									if target == layout.Active {
+										continue
+									}
+									categories[layout.Active] = categoryPosition{loader: route.loader, focus: layout.GridFocus}
+								}
+								loader, resumeGrid := entry.open, 0
+								if saved, ok := categories[target]; ok {
+									loader, resumeGrid = saved.loader, saved.focus
+								}
+								if len(routes) == 1 {
+									push(loader, entry.row.Title)
+									current().resumeGrid = resumeGrid
+								} else {
+									routes = routes[:2]
+									*current() = catalogRoute{loader: loader, page: catalogPage{title: entry.row.Title}, resumeGrid: resumeGrid}
+									load()
+								}
+							} else if len(routes) == 1 {
 								push(entry.open, entry.row.Title)
 							} else if route.focus != layout.Active {
 								*route = catalogRoute{loader: entry.open, page: catalogPage{title: entry.row.Title}}

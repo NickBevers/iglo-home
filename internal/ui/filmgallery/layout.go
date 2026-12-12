@@ -24,6 +24,8 @@ const (
 type Layout struct {
 	Navigation, Active int
 	NavFirst           int
+	SideRail           bool
+	GridFocus          int
 	TabsOnly           bool
 	EpisodeOrder       bool
 	Cards              Cards
@@ -35,6 +37,9 @@ type Layout struct {
 }
 
 func (l Layout) Columns() int {
+	if l.SideRail && l.Cards == Posters {
+		return theme.FilmRailPosterColumns
+	}
 	switch l.Cards {
 	case Landscape:
 		return theme.FilmResumeColumns
@@ -53,6 +58,18 @@ func (l Layout) SearchIndex() int {
 }
 
 func (l *Layout) FollowNav(focus int) {
+	if l.SideRail {
+		if focus >= l.Navigation {
+			l.GridFocus = focus
+		}
+		if category := focus; category == l.SearchIndex() {
+			return
+		} else if category >= 0 && category < l.Navigation {
+			l.NavFirst = min(l.NavFirst, category)
+			l.NavFirst = max(l.NavFirst, category-theme.FilmRailRows+1)
+		}
+		return
+	}
 	tabs := l.Navigation
 	if !l.TabsOnly {
 		tabs--
@@ -68,6 +85,9 @@ func (l Layout) Visible(count, focus int) (start, end int) {
 	}
 	if l.Results != nil {
 		return l.Results.visible(focus)
+	}
+	if l.SideRail && focus < l.Navigation {
+		focus = max(l.Navigation, min(count-1, l.GridFocus))
 	}
 	index := max(0, focus-l.Navigation)
 	columns, rows := l.Columns(), 2
@@ -87,6 +107,14 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 		return 0
 	}
 	columns := l.Columns()
+	if l.SideRail {
+		if focus < l.Navigation {
+			return l.moveRail(count, focus, key)
+		}
+		if (key == input.Left && l.leftEdge(focus)) || key == input.Menu {
+			return l.Active
+		}
+	}
 	if focus < l.Navigation {
 		switch key {
 		case input.Left:
@@ -130,7 +158,7 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 		if index >= columns {
 			return focus - columns
 		}
-		if l.Navigation > 0 {
+		if l.Navigation > 0 && !l.SideRail {
 			if l.TabsOnly && l.Active >= 0 {
 				return l.Active
 			}
@@ -159,6 +187,9 @@ func (l Layout) moveLanding(count, focus int, key input.Kind) int {
 		if first == rows.ResumeEnd && rows.ResumeEnd > l.Navigation {
 			return min(rows.ResumeEnd-1, l.Navigation+rows.compactColumn(focus))
 		}
+		if l.SideRail {
+			return focus
+		}
 		return min(l.Navigation-1, l.NavFirst+focus-first)
 	case input.Down:
 		if focus < rows.ResumeEnd && rows.ResumeEnd < count {
@@ -173,6 +204,37 @@ func (l Layout) moveLanding(count, focus int, key input.Kind) int {
 		}
 	}
 	return focus
+}
+
+func (l Layout) moveRail(count, focus int, key input.Kind) int {
+	search := l.SearchIndex()
+	switch key {
+	case input.Up:
+		if focus == 0 {
+			return search
+		}
+		if focus != search {
+			return focus - 1
+		}
+	case input.Down:
+		if focus == search {
+			return 0
+		}
+		return min(search-1, focus+1)
+	case input.Right, input.Menu:
+		if count > l.Navigation {
+			return min(count-1, max(l.Navigation, l.GridFocus))
+		}
+	}
+	return focus
+}
+
+func (l Layout) leftEdge(focus int) bool {
+	index := focus - l.Navigation
+	if rows := l.Landing; rows != nil {
+		return focus == l.Navigation || focus == rows.ResumeEnd
+	}
+	return index%l.Columns() == 0
 }
 
 func (l Landing) compactColumn(index int) int {
