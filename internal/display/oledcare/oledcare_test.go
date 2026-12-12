@@ -108,7 +108,7 @@ func (b *playbackBackend) PlaybackMode(float64) (string, string, string) {
 	return "3840x2160@24", "/dev/dri/card0", "HDMI-A-1"
 }
 func (b *playbackBackend) ReleaseWithFrame(*image.RGBA) error { return b.Release() }
-func (b *playbackBackend) ReleaseHDR10Frame(*image.RGBA) error {
+func (b *playbackBackend) ReleaseHDRFrame(*image.RGBA, display.HDRSignal) error {
 	b.hdrReleased = true
 	return b.Release()
 }
@@ -124,7 +124,7 @@ func TestDecoratorMaintainsHDRPlaybackInterfaces(t *testing.T) {
 	if mode, device, connector := output.PlaybackMode(24); mode != "3840x2160@24" || device != "/dev/dri/card0" || connector != "HDMI-A-1" {
 		t.Fatalf("unexpected playback mode %q, %q, %q", mode, device, connector)
 	}
-	if err := output.ReleaseHDR10Frame(image.NewRGBA(display.Bounds())); err != nil || !backend.hdrReleased || !screen.released {
+	if err := output.ReleaseHDRFrame(image.NewRGBA(display.Bounds()), display.PQ); err != nil || !backend.hdrReleased || !screen.released {
 		t.Fatalf("HDR playback did not release the display: %v", err)
 	}
 	if err := output.Acquire(); err != nil || screen.released {

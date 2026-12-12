@@ -68,9 +68,10 @@ func (r *Request) applyLocalProbe(data []byte) {
 			return
 		}
 	}
-	r.HDR10Scanout = stream.Codec == "hevc" && stream.PixelFormat == "yuv420p10le" &&
-		stream.Transfer == "smpte2084" && stream.Primaries == "bt2020" &&
-		stream.ColorSpace == "bt2020nc" && stream.ColorRange == "tv"
+	scanout := stream.Codec == "hevc" && stream.PixelFormat == "yuv420p10le" &&
+		stream.Primaries == "bt2020" && stream.ColorSpace == "bt2020nc" && stream.ColorRange == "tv"
+	r.HDR10Scanout = scanout && stream.Transfer == "smpte2084"
+	r.HLGScanout = scanout && stream.Transfer == "arib-std-b67"
 }
 
 func parseFrameRate(rate string) float64 {

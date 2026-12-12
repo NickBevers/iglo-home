@@ -39,9 +39,12 @@ to the display plane.
 
 On a Pi 4 with an HDR10 TV, compatible HEVC HDR10 and HDR10+ video uses the
 same direct scanout path at the source resolution. HDR10+ uses its HDR10
-base layer. The dashboard returns to its SDR mode when you exit playback.
-Jellyfin provides the stream metadata. Local files use `ffprobe` when it is
-installed.
+base layer. Iglo Video and local files also use direct HLG output for
+compatible 10 bit HEVC on a display that advertises HLG. The dashboard
+returns to its SDR mode when you exit playback. The
+`mpv.disable_hdr10_scanout` option disables both direct HDR paths.
+Jellyfin and Iglo Video provide stream metadata. Local files use
+`ffprobe` when it is installed.
 
 For HDR, Iglo Home uses an available HDMI refresh rate that matches the
 video cadence at the current output resolution. Use `mpv.drm_mode` to select

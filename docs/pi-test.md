@@ -104,3 +104,15 @@ redirect flag, a 307 response stopped at the source. The fixture
 confirmed the second origin received no request. The control run
 without the flag reached both origins. The fixture used only a synthetic
 credential.
+
+## Direct HLG on the TV Pi
+
+On 2026-12-12, Blue Planet III S1E1 played over Iglo Video on the Pi 4
+and LG C5. The GPU renderer turned purple while audio continued, with
+1,024 open descriptors including 965 GPU synchronization handles.
+
+The direct scanout trial used HLG and 25 Hz HDMI. At 3:10 the player
+reported zero dropped frames and zero GPU synchronization handles.
+Total open descriptors stayed between 62 and 64 in the sampled window.
+The TV showed HDR and Nick reported smooth motion. Selecting the
+embedded English track during playback produced a brief stutter.

@@ -134,7 +134,7 @@ type hdrTestDisplay struct {
 	loadingTestDisplay
 }
 
-func (d *hdrTestDisplay) ReleaseHDR10Frame(frame *image.RGBA) error {
+func (d *hdrTestDisplay) ReleaseHDRFrame(frame *image.RGBA, _ display.HDRSignal) error {
 	d.transitions = append(d.transitions, "hdr")
 	return d.ReleaseWithFrame(frame)
 }

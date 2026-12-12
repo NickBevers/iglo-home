@@ -7,7 +7,7 @@ import (
 )
 
 type playbackDisplay interface {
-	display.HDR10Display
+	display.HDRDisplay
 	PlaybackMode(float64) (mode, device, connector string)
 }
 
@@ -58,8 +58,8 @@ func (s *playbackScreen) ReleaseWithFrame(frame *image.RGBA) error {
 	return s.release(func() error { return s.output.ReleaseWithFrame(frame) })
 }
 
-func (s *playbackScreen) ReleaseHDR10Frame(frame *image.RGBA) error {
-	return s.release(func() error { return s.output.ReleaseHDR10Frame(frame) })
+func (s *playbackScreen) ReleaseHDRFrame(frame *image.RGBA, signal display.HDRSignal) error {
+	return s.release(func() error { return s.output.ReleaseHDRFrame(frame, signal) })
 }
 
 func (s *playbackScreen) UpdateReleasedFrame(frame *image.RGBA) {
