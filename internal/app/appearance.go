@@ -4,11 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-
-	"github.com/NickBevers/iglo-home/internal/ui/home"
 )
-
-const appearanceLabel = "Appearance"
 
 type appearance struct {
 	path     string
@@ -46,17 +42,6 @@ func (a *appearance) toggle() error {
 	}
 	a.animated = next
 	return nil
-}
-
-func (a appearance) group() home.Group {
-	value := "Off"
-	if a.animated {
-		value = "On"
-	}
-	return home.Group{Label: appearanceLabel, Facts: []home.Fact{
-		{Label: "Animated background", Value: value},
-		{Label: "Change setting", Value: "Press OK"},
-	}}
 }
 
 func writeAppearance(path string, enabled bool) error {
