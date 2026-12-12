@@ -126,8 +126,9 @@ If a preferred subtitle is missing, subtitles start off.
 
 On the TV, open **Settings → Playback defaults** to edit Anime, Movies,
 Series, or Dutch titles. Select a category with OK and use Left or Right
-to change a preference. Changes save on the Pi and apply the next time a
-video opens. Choose the default again to use the provider or library
+to change a preference. Press OK to save both choices and return to the
+category list, or Back to discard your edits. Saved choices apply the next
+time a video opens. Choose the default again to use the provider or library
 configuration.
 
 Library keys match names or IDs. An explicit library entry overrides its

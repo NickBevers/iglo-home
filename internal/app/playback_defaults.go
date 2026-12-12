@@ -43,18 +43,8 @@ func readPlaybackDefaults(path string) (*playbackDefaults, error) {
 	return p, nil
 }
 
-func (p *playbackDefaults) change(category video.PlaybackCategory, subtitle bool, step int) error {
-	if p == nil {
-		return nil
-	}
-	current := p.values[category]
-	next := current
-	if subtitle {
-		next.Subtitles = cycleDefault(subtitleDefaults, current.Subtitles, step)
-	} else {
-		next.Audio = cycleDefault(audioDefaults, current.Audio, step)
-	}
-	if next == current {
+func (p *playbackDefaults) save(category video.PlaybackCategory, next video.TrackDefaults) error {
+	if p == nil || next == p.values[category] {
 		return nil
 	}
 	values := make(map[video.PlaybackCategory]video.TrackDefaults, len(p.values)+1)
@@ -94,10 +84,14 @@ func (p *playbackDefaults) value(category video.PlaybackCategory) video.TrackDef
 func (p *playbackDefaults) screen() playbackdefaults.Categories {
 	var page playbackdefaults.Categories
 	for i, category := range video.PlaybackCategories() {
-		configured, builtin := p.value(category), category.Defaults()
-		page[i] = playbackdefaults.Category{Label: category.Label(), Audio: defaultLabel(configured.Audio, builtin.Audio), Subtitles: defaultLabel(configured.Subtitles, builtin.Subtitles)}
+		page[i] = playbackCategory(category, p.value(category))
 	}
 	return page
+}
+
+func playbackCategory(category video.PlaybackCategory, configured video.TrackDefaults) playbackdefaults.Category {
+	builtin := category.Defaults()
+	return playbackdefaults.Category{Label: category.Label(), Audio: defaultLabel(configured.Audio, builtin.Audio), Subtitles: defaultLabel(configured.Subtitles, builtin.Subtitles)}
 }
 
 func defaultLabel(choice, fallback string) string {

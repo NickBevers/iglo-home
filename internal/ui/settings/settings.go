@@ -146,7 +146,7 @@ func (s *Screen) Draw(dst *image.RGBA, pages Pages, view View, appearance Appear
 }
 
 func (s *Screen) drawTitle(dst *image.RGBA) {
-	baseline := theme.SettingsHeaderY
+	baseline := theme.HeaderBaseline
 	x := theme.Left
 	arrow := image.Pt(x+theme.SettingsArrowSize, baseline-theme.SettingsArrowSize)
 	size := theme.SettingsArrowSize
@@ -161,14 +161,14 @@ func (s *Screen) drawTitle(dst *image.RGBA) {
 }
 
 func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
-	area := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.Right, theme.SettingsHeaderY+theme.SettingsHeaderPad)
+	area := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.Right, theme.HeaderBaseline+theme.SettingsHeaderPad)
 	paint.Fill(dst, area, theme.Background)
 	clock := now.Format(theme.ClockFormat)
 	x := area.Max.X - s.bold.Width(theme.SettingsClockText, clock)
-	s.bold.Draw(dst, image.Pt(x, theme.SettingsHeaderY), theme.SettingsClockText, theme.Text, clock)
+	s.bold.Draw(dst, image.Pt(x, s.bold.CenteredBaseline(theme.SettingsClockText, theme.SectionHeaderCenterY, clock)), theme.SettingsClockText, theme.Text, clock)
 	date := now.Format(theme.DateFormat)
 	x -= theme.DateGap + s.regular.Width(theme.SettingsBodyText, date)
-	s.regular.Draw(dst, image.Pt(x, theme.SettingsHeaderY), theme.SettingsBodyText, theme.Secondary, date)
+	s.regular.Draw(dst, image.Pt(x, s.regular.CenteredBaseline(theme.SettingsBodyText, theme.SectionHeaderCenterY, date)), theme.SettingsBodyText, theme.Secondary, date)
 	return area
 }
 

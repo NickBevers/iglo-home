@@ -17,11 +17,8 @@ func Draw(dst *image.RGBA, fonts, bold *text.Fonts, rows []browser.Row, first, a
 	paint.Fill(dst, area, theme.Background)
 	paint.Fill(dst, image.Rect(divider, area.Min.Y, divider+1, area.Max.Y), theme.DashboardBorder)
 
-	search := len(rows) - 1
-	box := image.Rect(theme.Left, area.Min.Y, right, area.Min.Y+theme.FilmRailSearchHeight)
-	DrawItem(dst, bold, box, rows[search].Title, false, focus == search, true)
-	for i := first; i < min(search, first+theme.FilmRailRows); i++ {
-		y := theme.FilmRailCategoryTop + (i-first)*theme.FilmRailPitch
+	for i := first; i < min(len(rows), first+theme.FilmRailRows); i++ {
+		y := theme.FilmRailTop + (i-first)*theme.FilmRailPitch
 		box := image.Rect(theme.Left, y, right, y+theme.FilmRailRowHeight)
 		face := fonts
 		if i == active || i == focus {

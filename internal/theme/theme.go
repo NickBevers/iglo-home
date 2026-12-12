@@ -409,7 +409,6 @@ var PairingPlate = color.RGBA{R: 35, G: 40, B: 47, A: 255}
 
 // Settings uses a single column under its category tabs.
 const (
-	SettingsHeaderY          = 90
 	SettingsHeaderPad        = 12
 	SettingsHeadingText      = 38
 	SettingsClockText        = 32

@@ -109,3 +109,13 @@ func TestRailKeepsTheCurrentGridRow(t *testing.T) {
 		t.Fatalf("Search should be above the first category, got %d", got)
 	}
 }
+
+func TestUpFromFirstPosterRowFocusesHeaderSearch(t *testing.T) {
+	layout := Layout{Navigation: 6, Active: 1, SideRail: true}
+	if got := layout.Move(16, 6, input.Up); got != layout.SearchIndex() {
+		t.Fatalf("Up from the first row focused %d instead of Search", got)
+	}
+	if got := layout.Move(16, layout.SearchIndex(), input.Left); got != layout.Active {
+		t.Fatalf("Left from Search focused %d instead of the active category", got)
+	}
+}
