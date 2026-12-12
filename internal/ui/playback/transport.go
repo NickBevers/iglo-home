@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/playback/ass"
 )
 
 // Transport is the brief feedback for a playback toggle.
@@ -37,8 +38,8 @@ func drawTransport(paused bool) string {
 	half := theme.PlaybackFeedbackIcon / 2
 	if paused {
 		stroke := theme.PlaybackFeedbackStroke
-		rect(&out, x-half, y-half, x-half+stroke, y+half, theme.MusicOnMint, 0)
-		rect(&out, x+half-stroke, y-half, x+half, y+half, theme.MusicOnMint, 0)
+		ass.Rect(&out, x-half, y-half, x-half+stroke, y+half, theme.MusicOnMint, 0)
+		ass.Rect(&out, x+half-stroke, y-half, x+half, y+half, theme.MusicOnMint, 0)
 	} else {
 		vector(&out, x-half+theme.PlaybackFeedbackStroke/2, y-half, theme.MusicOnMint,
 			fmt.Sprintf("m 0 0 l %d %d 0 %d", 2*half, half, 2*half))

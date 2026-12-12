@@ -242,12 +242,18 @@ func (s *session) prepare(ctx context.Context, request Request, headers []string
 }
 
 // mpvTrack holds the track-list fields of mpv 0.40.0, checked in
-// DOCS/man/input.rst on 2026-12-11.
+// DOCS/man/input.rst on 2026-12-12.
 type mpvTrack struct {
-	ID       int    `json:"id"`
-	Type     string `json:"type"`
-	External bool   `json:"external"`
-	Filename string `json:"external-filename"`
+	ID              int    `json:"id"`
+	Type            string `json:"type"`
+	External        bool   `json:"external"`
+	Filename        string `json:"external-filename"`
+	Title           string `json:"title"`
+	Language        string `json:"lang"`
+	Selected        bool   `json:"selected"`
+	Selection       int    `json:"main-selection"`
+	Forced          bool   `json:"forced"`
+	HearingImpaired bool   `json:"hearing-impaired"`
 }
 
 // applyTracks selects tracks by the IDs mpv lists. Embedded tracks come
@@ -351,6 +357,9 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 		s.timeline.clearTransport()
 	}
 	show := func() {
+		if s.timeline.settings.open {
+			return
+		}
 		visibility.Reset(theme.PlaybackVisibility)
 		hideAt = visibility.C
 	}
@@ -429,23 +438,41 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 				}
 				continue
 			}
-			if action.Kind == input.Back && hideAt != nil {
+			if action.Kind == input.Home || action.Kind == input.Stop {
+				return s.stopPlayback(ctx)
+			}
+			menu := &s.timeline.settings
+			if menu.open && action.Kind != input.PlayPause {
+				if action.Kind == input.Back || action.Kind == input.Menu {
+					if !action.Repeat {
+						menu.end()
+						show()
+					}
+				} else if err := s.changePlaybackSettings(ctx, action); err != nil {
+					return err
+				}
+				break
+			}
+			if action.Kind == input.Back {
+				if hideAt == nil {
+					return s.stopPlayback(ctx)
+				}
 				hide()
 				continue
-			}
-			if action.Kind == input.Back || action.Kind == input.Home || action.Kind == input.Stop {
-				return s.stopPlayback(ctx)
 			}
 			if !s.loaded {
 				continue
 			}
 			switch action.Kind {
-			case input.Up:
+			case input.Up, input.Menu:
 				if action.Repeat {
 					continue
 				}
-				if hideAt != nil {
-					hide()
+				if hideAt != nil || action.Kind == input.Menu {
+					visibility.Stop()
+					hideAt = nil
+					clearFeedback()
+					menu.begin()
 				} else {
 					if !s.timeline.preview {
 						s.timeline.state.Jump = 0
@@ -501,10 +528,11 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 				show()
 			}
 		}
-		if hideAt != nil && !s.ended {
+		if (hideAt != nil || s.timeline.settings.open) && !s.ended {
 			if err := s.drawTimeline(ctx); err != nil {
 				visibility.Stop()
 				hideAt = nil
+				s.timeline.settings.end()
 				_ = s.call(ctx, "show-progress")
 			}
 		}

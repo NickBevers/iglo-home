@@ -3,19 +3,20 @@ package playback
 
 import (
 	"fmt"
-	"image/color"
 	"strings"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/playback/ass"
 )
 
 // Timeline uses whole seconds so normal playback repaints at most once a second.
 type Timeline struct {
-	Position  int
-	Duration  int
-	Jump      int
-	Paused    bool
-	Transport Transport
+	Position     int
+	Duration     int
+	Jump         int
+	Paused       bool
+	Transport    Transport
+	SettingsOpen bool
 }
 
 var gradient = drawGradient()
@@ -34,16 +35,19 @@ func (t Timeline) ASS() string {
 	case t.Paused:
 		label(&out, 2, theme.Width/2, "Paused")
 	}
-	rect(&out, theme.Left, theme.PlaybackTrackY, theme.Right, theme.PlaybackTrackY+theme.PlaybackTrackHeight, theme.PlaybackTrack, 0)
+	ass.Rect(&out, theme.Left, theme.PlaybackTrackY, theme.Right, theme.PlaybackTrackY+theme.PlaybackTrackHeight, theme.PlaybackTrack, 0)
 	if t.Duration > 0 {
 		width := theme.Right - theme.Left
 		at := theme.Left + int(float64(width)*min(1, max(0, float64(t.Position)/float64(t.Duration))))
 		if at > theme.Left {
-			rect(&out, theme.Left, theme.PlaybackTrackY, at, theme.PlaybackTrackY+theme.PlaybackTrackHeight, theme.Focus, 0)
+			ass.Rect(&out, theme.Left, theme.PlaybackTrackY, at, theme.PlaybackTrackY+theme.PlaybackTrackHeight, theme.Focus, 0)
 		}
 		left := min(theme.Right-theme.PlaybackThumbWidth, max(theme.Left, at-theme.PlaybackThumbWidth/2))
 		top := theme.PlaybackTrackY - (theme.PlaybackThumbHeight-theme.PlaybackTrackHeight)/2
-		rect(&out, left, top, left+theme.PlaybackThumbWidth, top+theme.PlaybackThumbHeight, theme.Text, 0)
+		ass.Rect(&out, left, top, left+theme.PlaybackThumbWidth, top+theme.PlaybackThumbHeight, theme.Text, 0)
+	}
+	if !t.SettingsOpen {
+		text(&out, 3, theme.Right, theme.PlaybackSettingsHintY, theme.MinText, "↑ Settings")
 	}
 	out.WriteString(transportArt[t.Transport])
 	return out.String()
@@ -55,20 +59,19 @@ func drawGradient() string {
 	for y := top; y < theme.Height; y += theme.PlaybackGradientStep {
 		bottom := min(y+theme.PlaybackGradientStep, theme.Height)
 		alpha := 255 * (theme.Height - bottom) / (theme.PlaybackPanelHeight - theme.PlaybackGradientStep)
-		rect(&out, 0, y, theme.Width, bottom, theme.PlaybackShade, alpha)
+		ass.Rect(&out, 0, y, theme.Width, bottom, theme.PlaybackShade, alpha)
 	}
 	return out.String()
 }
 
-func rect(out *strings.Builder, x0, y0, x1, y1 int, ink color.RGBA, transparency int) {
-	fmt.Fprintf(out, "{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&H%02X%02X%02X&\\1a&H%02X&\\p1}m 0 0 l %d 0 %d %d 0 %d{\\p0}\n",
-		x0, y0, ink.B, ink.G, ink.R, transparency, x1-x0, x1-x0, y1-y0, y1-y0)
+func label(out *strings.Builder, align, x int, value string) {
+	text(out, align, x, theme.PlaybackTimeY, theme.PlaybackTimeSize, value)
 }
 
-func label(out *strings.Builder, align, x int, value string) {
+func text(out *strings.Builder, align, x, y, size int, value string) {
 	ink, edge := theme.Text, theme.PlaybackTextOutlineColor
 	fmt.Fprintf(out, "{\\an%d\\pos(%d,%d)\\fs%d\\shad0\\bord%d\\1c&H%02X%02X%02X&\\3c&H%02X%02X%02X&}%s\n",
-		align, x, theme.PlaybackTimeY, theme.PlaybackTimeSize, theme.PlaybackTextOutline, ink.B, ink.G, ink.R, edge.B, edge.G, edge.R, value)
+		align, x, y, size, theme.PlaybackTextOutline, ink.B, ink.G, ink.R, edge.B, edge.G, edge.R, value)
 }
 
 func clock(seconds int) string {

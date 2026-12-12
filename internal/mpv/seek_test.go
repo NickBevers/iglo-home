@@ -43,6 +43,12 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 	defer server.Close()
 	s.loaded = true
 	s.timeline.position = 21.25
+	s.timeline.settings.observe(json.RawMessage(`[
+		{"id":1,"type":"audio","lang":"eng","selected":true},
+		{"id":2,"type":"audio","lang":"jpn"},
+		{"id":1,"type":"sub","lang":"eng","title":"Full"},
+		{"id":2,"type":"sub","lang":"eng","hearing-impaired":true}
+	]`))
 	actions := make(chan input.Action, 8)
 	commands := make(chan any, 16)
 	done := make(chan error, 1)
@@ -118,11 +124,38 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 		t.Fatalf("a backward burst must issue one exact seek to 171.25, got %v", got)
 	}
 	send(input.Up)
-	expectOverlay("ass-events", "2:51")
+	expectOverlay("ass-events", "↑ Settings")
 	send(input.Up)
-	expectOverlay("none", "")
+	expectOverlay("ass-events", "Playback settings")
+	send(input.Down)
+	expectOverlay("ass-events", "English · Full")
+	send(input.OK)
+	if got := next(); !reflect.DeepEqual(got, []any{"set_property", "sid", float64(1)}) {
+		t.Fatalf("subtitle selection sent %v", got)
+	}
+	expectOverlay("ass-events", "Active")
+	send(input.Right)
+	expectOverlay("ass-events", "Japanese")
+	send(input.Down)
+	expectOverlay("ass-events", "Japanese")
+	send(input.OK)
+	if got := next(); !reflect.DeepEqual(got, []any{"set_property", "aid", float64(2)}) {
+		t.Fatalf("audio selection sent %v", got)
+	}
+	expectOverlay("ass-events", "Active")
+	send(input.Left)
+	expectOverlay("ass-events", "English · Full")
 	send(input.Up)
-	expectOverlay("ass-events", "2:51")
+	expectOverlay("ass-events", "Off")
+	send(input.OK)
+	if got := next(); !reflect.DeepEqual(got, []any{"set_property", "sid", "no"}) {
+		t.Fatalf("turning off subtitles sent %v", got)
+	}
+	expectOverlay("ass-events", "Active")
+	send(input.Back)
+	if ass := expectOverlay("ass-events", "↑ Settings"); strings.Contains(ass, "Playback settings") {
+		t.Fatal("Back should return to the timeline")
+	}
 	send(input.Back)
 	expectOverlay("none", "")
 	const circle = `\pos(902,482)`
