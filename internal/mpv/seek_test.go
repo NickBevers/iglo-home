@@ -35,7 +35,7 @@ func TestTapSeekTargets(t *testing.T) {
 }
 
 func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 	client, server := net.Pipe()
 	s := newSession(client, nil)
@@ -97,10 +97,16 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 	expectOverlay("ass-events", "+30 s")
 	send(input.Right)
 	expectOverlay("ass-events", "+1:00")
+	time.Sleep(500 * time.Millisecond)
+	send(input.Right)
+	expectOverlay("ass-events", "+2:00")
+	time.Sleep(500 * time.Millisecond)
+	send(input.Right)
+	expectOverlay("ass-events", "+3:00")
 	send(input.Down)
 	expectOverlay("none", "")
-	if got := next(); !reflect.DeepEqual(got, []any{"no-osd", "seek", 81.25, "absolute+exact"}) {
-		t.Fatalf("a burst must issue one exact seek to 81.25, got %v", got)
+	if got := next(); !reflect.DeepEqual(got, []any{"no-osd", "seek", 201.25, "absolute+exact"}) {
+		t.Fatalf("a burst must issue one exact seek to 201.25, got %v", got)
 	}
 	send(input.Left)
 	expectOverlay("ass-events", "-10 s")
@@ -108,15 +114,15 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 	expectOverlay("ass-events", "-30 s")
 	send(input.Down)
 	expectOverlay("none", "")
-	if got := next(); !reflect.DeepEqual(got, []any{"no-osd", "seek", 51.25, "absolute+exact"}) {
-		t.Fatalf("a backward burst must issue one exact seek to 51.25, got %v", got)
+	if got := next(); !reflect.DeepEqual(got, []any{"no-osd", "seek", 171.25, "absolute+exact"}) {
+		t.Fatalf("a backward burst must issue one exact seek to 171.25, got %v", got)
 	}
 	send(input.Up)
-	expectOverlay("ass-events", "0:51")
+	expectOverlay("ass-events", "2:51")
 	send(input.Up)
 	expectOverlay("none", "")
 	send(input.Up)
-	expectOverlay("ass-events", "0:51")
+	expectOverlay("ass-events", "2:51")
 	send(input.Back)
 	expectOverlay("none", "")
 	const circle = `\pos(902,482)`
@@ -129,7 +135,7 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 			t.Fatalf("expected the matching play or pause symbol %q", symbol)
 		}
 	}
-	if ass := expectOverlay("ass-events", "0:51"); strings.Contains(ass, circle) {
+	if ass := expectOverlay("ass-events", "2:51"); strings.Contains(ass, circle) {
 		t.Fatal("the central play/pause icon did not time out")
 	}
 	send(input.Back)
