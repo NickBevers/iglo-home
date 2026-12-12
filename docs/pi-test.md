@@ -13,10 +13,14 @@ card for your existing installation.
 2. Install iglo-music-player on the Pi using the
    [Music installation guide](https://github.com/NickBevers/iglo-music/blob/main/deploy/README.md).
    Select the ALSA output connected to the TV or sound system. In the Iglo
-   Music Android app, connect to the Pi on port 8791. Browse the real library
-   and play a track. Confirm you can hear it through the intended output.
-   If Android is unavailable, the player also serves a browser remote on
-   the same port. Record which client you used.
+   Music Android app, pair with `https://<pi-address>:8793`. Compare the
+   fingerprint shown by the app with the one the installer printed. Enter
+   the player token if one is configured. Browse the real library and play
+   a track, then confirm you can hear it through the intended output.
+   If Android is unavailable, the browser remote is also on port 8791.
+   For a token protected player, open the browser remote over HTTPS on
+   port 8793 after trusting the player's certificate in your browser.
+   Record which client you used.
 3. Install Iglo Home on the same Pi using the
    [Home installation guide](../deploy/README.md). In
    `/var/lib/iglo-home/config.json`, set `music.url` to
