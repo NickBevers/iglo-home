@@ -10,6 +10,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/filmempty"
+	"github.com/NickBevers/iglo-home/internal/ui/filmgallery/categoryrail"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
@@ -49,7 +50,7 @@ func (s *Screen) Draw(dst *image.RGBA, page browser.Page, layout Layout, focus i
 }
 
 func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
-	area := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.Right, theme.HeaderBaseline+theme.HeaderSpacing)
+	area := image.Rect(theme.Right-theme.FilmClockWidth, theme.SafeY, theme.Right, theme.HeaderBaseline+theme.HeaderSpacing)
 	paint.Fill(dst, area, theme.Background)
 	label := now.Format(theme.ClockFormat)
 	at := image.Pt(theme.Right-s.bold.Width(theme.StatusSize, label), theme.HeaderBaseline)
@@ -61,13 +62,32 @@ func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 func (s *Screen) DrawContents(dst *image.RGBA, page browser.Page, layout Layout, focus int) []image.Rectangle {
 	header := image.Rect(theme.Left, theme.SafeY, theme.Right-theme.ClockWidth, theme.FilmNavTop)
 	paint.Fill(dst, header, theme.Background)
-	if layout.Results != nil {
-		page.Section = "‹ Search"
-	} else if layout.Empty != nil {
-		page.Title = page.Section
+	var countArea image.Rectangle
+	if layout.SideRail {
+		parent := "‹ Home" + theme.Separator + page.Section
+		if page.Title == page.Section {
+			s.line(dst, header, theme.HeaderBaseline, theme.HeaderSize, parent, false)
+		} else {
+			page.Section = parent
+			s.drawHeading(dst.SubImage(header).(*image.RGBA), page)
+		}
+		countArea = image.Rect(header.Max.X, theme.SafeY, theme.Right-theme.FilmClockWidth, theme.FilmNavTop)
+		paint.Fill(dst, countArea, theme.Background)
+		first, end := layout.Visible(len(page.Rows), focus)
+		s.drawCount(dst, countArea, theme.HeaderBaseline, layout, first, end)
+	} else {
+		if layout.Results != nil {
+			page.Section = "‹ Search"
+		} else if layout.Empty != nil {
+			page.Title = page.Section
+		}
+		s.drawHeading(dst.SubImage(header).(*image.RGBA), page)
 	}
-	s.drawHeading(dst.SubImage(header).(*image.RGBA), page)
-	return []image.Rectangle{header, s.drawNav(dst, page, layout, focus), s.drawShelf(dst, page, layout, focus)}
+	damage := []image.Rectangle{header, s.drawNav(dst, page, layout, focus), s.drawShelf(dst, page, layout, focus)}
+	if !countArea.Empty() {
+		damage = append(damage, countArea)
+	}
+	return damage
 }
 
 func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, previous, focus int) []image.Rectangle {
@@ -78,6 +98,12 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, pr
 	before, _ := layout.Visible(len(page.Rows), previous)
 	first, end := layout.Visible(len(page.Rows), focus)
 	if before != first {
+		if layout.SideRail {
+			area := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.Right-theme.FilmClockWidth, theme.FilmNavTop)
+			paint.Fill(dst, area, theme.Background)
+			s.drawCount(dst, area, theme.HeaderBaseline, layout, first, end)
+			damage = append(damage, area)
+		}
 		return append(damage, s.drawShelf(dst, page, layout, focus))
 	}
 	for _, i := range []int{previous, focus} {
@@ -112,6 +138,9 @@ func (s *Screen) drawHeading(dst *image.RGBA, page browser.Page) {
 }
 
 func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, layout Layout, focus int) image.Rectangle {
+	if layout.SideRail {
+		return categoryrail.Draw(dst, s.fonts, s.bold, page.Rows[:layout.Navigation], layout.NavFirst, layout.Active, focus)
+	}
 	area := image.Rect(theme.Left, theme.FilmNavTop, theme.Right, theme.FilmNavTop+theme.FilmNavHeight)
 	if layout.Navigation == 0 {
 		return image.Rectangle{}
@@ -165,7 +194,7 @@ func (s *Screen) navButton(dst *image.RGBA, box image.Rectangle, label string, f
 }
 
 func (s *Screen) drawShelf(dst *image.RGBA, page browser.Page, layout Layout, focus int) image.Rectangle {
-	area := image.Rect(theme.Left, theme.FilmNavTop+theme.FilmNavHeight, theme.Right, theme.FilmGridBottom)
+	area := image.Rect(layout.contentLeft(), layout.shelfTop(), theme.Right, theme.FilmGridBottom)
 	paint.Fill(dst, area, theme.Background)
 	if layout.Landing != nil {
 		s.drawLanding(dst, page, layout, focus)
@@ -184,16 +213,23 @@ func (s *Screen) drawShelf(dst *image.RGBA, page browser.Page, layout Layout, fo
 			state.Action != "" && focus == 0)
 	} else if layout.Results != nil {
 		s.drawResultHeadings(dst, layout.Results, first, end)
-	} else if layout.Total > 0 {
-		count := fmt.Sprintf("%d–%d of %d titles", layout.Offset+first-layout.Navigation+1,
-			min(layout.Total, layout.Offset+end-layout.Navigation), layout.Total)
-		x := area.Max.X - s.fonts.Width(theme.MinText, count)
-		s.fonts.Draw(dst, image.Pt(x, area.Min.Y+theme.MinText), theme.MinText, theme.Secondary, count)
+	} else if !layout.SideRail {
+		s.drawCount(dst, area, area.Min.Y+theme.MinText, layout, first, end)
 	}
 	for i := first; i < end; i++ {
 		s.drawCard(dst, page, layout, i, first, i == focus)
 	}
 	return area
+}
+
+func (s *Screen) drawCount(dst *image.RGBA, area image.Rectangle, baseline int, layout Layout, first, end int) {
+	if layout.Total <= 0 || first >= end {
+		return
+	}
+	count := fmt.Sprintf("%d–%d of %d titles", layout.Offset+first-layout.Navigation+1,
+		min(layout.Total, layout.Offset+end-layout.Navigation), layout.Total)
+	x := area.Max.X - s.fonts.Width(theme.MinText, count)
+	s.fonts.Draw(dst, image.Pt(x, baseline), theme.MinText, theme.Secondary, count)
 }
 
 func (s *Screen) line(dst *image.RGBA, area image.Rectangle, baseline, size int, label string, secondary bool) {

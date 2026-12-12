@@ -40,13 +40,42 @@ func (l Layout) cardHeight() int {
 	}
 }
 
-func scrollBounds() image.Rectangle {
-	return image.Rect(theme.Left, theme.FilmGridTop+theme.MinText, theme.Right, theme.FilmGridBottom)
+func (l Layout) scrollBounds() image.Rectangle {
+	return image.Rect(l.contentLeft(), l.gridTop()+theme.MinText, theme.Right, theme.FilmGridBottom)
+}
+
+func (l Layout) contentLeft() int {
+	if l.SideRail {
+		return theme.FilmRailContentLeft
+	}
+	return theme.Left
+}
+
+func (l Layout) gridTop() int {
+	if l.SideRail {
+		return theme.FilmRailTop + theme.MinText
+	}
+	return theme.FilmGridTop
+}
+
+func (l Layout) shelfTop() int {
+	if l.SideRail {
+		return theme.FilmRailTop
+	}
+	return theme.FilmNavTop + theme.FilmNavHeight
+}
+
+func (l Layout) cardWidth(columns int) int {
+	return (theme.Right - l.contentLeft() - (columns-1)*theme.FilmGap) / columns
 }
 
 // ScrollRegion keeps the Search button outside the horizontal transition.
 func (l Layout) ScrollRegion(count, before, focus, previousNavFirst int) (image.Rectangle, image.Point) {
 	if previousNavFirst != l.NavFirst {
+		if l.SideRail {
+			area := image.Rect(theme.Left, theme.FilmRailCategoryTop, theme.Left+theme.FilmRailWidth, theme.FilmGridBottom)
+			return area, image.Pt(0, (l.NavFirst-previousNavFirst)*theme.FilmRailPitch)
+		}
 		right := theme.Right
 		if l.SearchIndex() >= 0 {
 			right -= theme.FilmNavSearchWidth + theme.FilmNavGap
@@ -55,7 +84,7 @@ func (l Layout) ScrollRegion(count, before, focus, previousNavFirst int) (image.
 		return area, image.Pt(area.Dx()*(l.NavFirst-previousNavFirst)/theme.FilmNavColumns, 0)
 	}
 	if delta := l.ScrollDelta(count, before, focus); delta != 0 {
-		return scrollBounds(), image.Pt(0, delta)
+		return l.scrollBounds(), image.Pt(0, delta)
 	}
 	return image.Rectangle{}, image.Point{}
 }

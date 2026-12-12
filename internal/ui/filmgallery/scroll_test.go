@@ -11,7 +11,7 @@ import (
 )
 
 func TestScrollClipsAndSettlesOnTheNewViewport(t *testing.T) {
-	area := scrollBounds()
+	area := (Layout{}).scrollBounds()
 	frame := image.NewRGBA(area.Inset(-1))
 	before := color.RGBA{R: 220, A: 255}
 	after := color.RGBA{B: 220, A: 255}

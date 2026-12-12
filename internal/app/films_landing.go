@@ -128,13 +128,14 @@ func (r filmRoutes) providerStatus() string {
 
 func (r filmRoutes) emptyResume() filmempty.State {
 	return filmempty.State{Heading: "Continue watching", Title: "Nothing in Continue watching",
-		Body: "Choose a library or Recently added above to start watching.", Status: r.providerStatus()}
+		Body: "Choose a library or Recently added to start watching.", Status: r.providerStatus()}
 }
 
 func (r filmRoutes) grid(page catalogPage, active int, library video.Library, cursor string) catalogPage {
 	tabs := r.tabs(library)
 	page.entries = append(tabs, page.entries...)
 	page.gallery.Navigation = len(tabs)
+	page.gallery.SideRail = true
 	page.gallery.Active = active
 	page.gallery.FollowNav(active)
 	page.initialFocus = active
@@ -235,7 +236,7 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 
 	page := catalogPage{title: "Films and series", entries: r.tabs(video.Library{})}
 	layout := &filmgallery.Landing{ResumeEmpty: r.emptyResume()}
-	page.gallery = &filmgallery.Layout{Navigation: len(page.entries), Active: 0, Landing: layout}
+	page.gallery = &filmgallery.Layout{Navigation: len(page.entries), Active: 0, SideRail: true, Landing: layout}
 	appendShelf := func(items []video.Item, limit int) int {
 		for _, item := range items[:min(len(items), limit)] {
 			entries := r.films.items(r.client, "", "", video.Page{Items: []video.Item{item}}).entries

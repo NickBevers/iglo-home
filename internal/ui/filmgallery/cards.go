@@ -14,13 +14,14 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 	row := page.Rows[index]
 	cover := page.Thumbnails[row.ArtKey]
 	if layout.Landing != nil {
+		width := layout.cardWidth(theme.FilmResumeColumns)
 		if index < layout.Landing.ResumeEnd {
-			x := theme.Left + (index-first)*(theme.FilmResumeWidth+theme.FilmGap)
-			box := image.Rect(x, theme.FilmResumeTop, x+theme.FilmResumeWidth, theme.FilmResumeTop+theme.FilmResumeHeight)
+			x := layout.contentLeft() + (index-first)*(width+theme.FilmGap)
+			box := image.Rect(x, theme.FilmResumeTop, x+width, theme.FilmResumeTop+theme.FilmResumeHeight)
 			return s.drawArtCard(dst, box, row, cover, theme.FilmResumeArtHeight, focused, true)
 		}
-		x := theme.Left + layout.Landing.compactColumn(index)*(theme.FilmResumeWidth+theme.FilmGap)
-		box := image.Rect(x, theme.FilmCompactTop, x+theme.FilmResumeWidth, theme.FilmCompactTop+theme.FilmCompactHeight)
+		x := layout.contentLeft() + layout.Landing.compactColumn(index)*(width+theme.FilmGap)
+		box := image.Rect(x, theme.FilmCompactTop, x+width, theme.FilmCompactTop+theme.FilmCompactHeight)
 		surface(dst, box, focused)
 		inner := box.Inset(theme.FilmTileInset)
 		y := (box.Min.Y + box.Max.Y - theme.FilmCompactArtHeight) / 2
@@ -38,13 +39,13 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 	if layout.Cards == Landscape {
 		artHeight = theme.FilmResumeArtHeight
 	}
-	width := (theme.Right - theme.Left - (columns-1)*theme.FilmGap) / columns
+	width := layout.cardWidth(columns)
 	visible := index - first
 	col, gridRow := visible%columns, visible/columns
-	x := theme.Left + col*(width+theme.FilmGap)
-	y := theme.FilmGridTop + theme.MinText + gridRow*(height+theme.FilmGap)
+	x := layout.contentLeft() + col*(width+theme.FilmGap)
+	y := layout.gridTop() + theme.MinText + gridRow*(height+theme.FilmGap)
 	box := image.Rect(x, y, x+width, y+height)
-	viewport := dst.SubImage(image.Rect(theme.Left, theme.FilmGridTop, theme.Right, theme.FilmGridBottom)).(*image.RGBA)
+	viewport := dst.SubImage(image.Rect(layout.contentLeft(), layout.gridTop(), theme.Right, theme.FilmGridBottom)).(*image.RGBA)
 	if layout.Cards == Rows {
 		return s.drawListCard(viewport, box, row, cover, focused, false)
 	}
