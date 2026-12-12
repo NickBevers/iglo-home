@@ -1,0 +1,257 @@
+// Package settings draws the TV settings and moves focus within it.
+package settings
+
+import (
+	"image"
+	"image/color"
+	"time"
+
+	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/paint"
+	"github.com/NickBevers/iglo-home/internal/ui/text"
+)
+
+const (
+	Appearance = iota
+	Display
+	Remote
+	Services
+	About
+	tabCount
+)
+
+var labels = [tabCount]string{"Appearance", "Display", "Remote", "Services", "About"}
+
+type Row struct {
+	Label, Detail, Value string
+	Accent, Badge        bool
+}
+
+type Group struct {
+	Label string
+	Rows  []Row
+}
+
+type Pages [tabCount][]Group
+
+type View struct {
+	Selected, Focus int
+	InContent       bool
+}
+
+func (v View) Move(kind input.Kind) View {
+	if v.InContent {
+		if kind == input.Up {
+			v.InContent = false
+		}
+		return v
+	}
+	switch kind {
+	case input.Left:
+		v.Focus = max(0, v.Focus-1)
+	case input.Right:
+		v.Focus = min(tabCount-1, v.Focus+1)
+	case input.OK:
+		v.Selected = v.Focus
+	case input.Down:
+		v.InContent = v.Selected == Appearance && v.Focus == Appearance
+	}
+	return v
+}
+
+type Screen struct {
+	regular, bold *text.Fonts
+	tabWidths     [tabCount]int
+}
+
+func New() (*Screen, error) {
+	regular, err := text.New()
+	if err != nil {
+		return nil, err
+	}
+	bold, err := text.NewBold()
+	if err != nil {
+		return nil, err
+	}
+	screen := &Screen{regular: regular, bold: bold}
+	for index, label := range labels {
+		screen.tabWidths[index] = bold.Width(theme.SettingsTabText, label) + 2*theme.SettingsTabPad
+	}
+	return screen, nil
+}
+
+func (s *Screen) Draw(dst *image.RGBA, pages Pages, view View, animated bool, now time.Time) image.Rectangle {
+	paint.Fill(dst, dst.Bounds(), theme.Background)
+	s.drawTitle(dst)
+	s.DrawTime(dst, now)
+	s.DrawTabs(dst, view)
+	s.DrawContent(dst, pages, view, animated)
+	return dst.Bounds()
+}
+
+func (s *Screen) drawTitle(dst *image.RGBA) {
+	baseline := theme.SettingsHeaderY
+	x := theme.Left
+	arrow := image.Pt(x+theme.SettingsArrowSize, baseline-theme.SettingsArrowSize)
+	size := theme.SettingsArrowSize
+	paint.Stroke(dst, arrow, arrow.Add(image.Pt(size, -size)), theme.SettingsArrowStroke, theme.Secondary)
+	paint.Stroke(dst, arrow, arrow.Add(image.Pt(size, size)), theme.SettingsArrowStroke, theme.Secondary)
+	paint.Stroke(dst, arrow, arrow.Add(image.Pt(2*size, 0)), theme.SettingsArrowStroke, theme.Secondary)
+	x += 3*size + theme.SettingsArrowGap
+	home := "Home" + theme.Separator
+	s.bold.Draw(dst, image.Pt(x, baseline), theme.SettingsHeadingText, theme.Secondary, home)
+	x += s.bold.Width(theme.SettingsHeadingText, home)
+	s.bold.Draw(dst, image.Pt(x, baseline), theme.SettingsHeadingText, theme.Text, "Settings")
+}
+
+func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
+	area := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.Right, theme.SettingsHeaderY+theme.SettingsHeaderPad)
+	paint.Fill(dst, area, theme.Background)
+	clock := now.Format(theme.ClockFormat)
+	x := area.Max.X - s.bold.Width(theme.SettingsClockText, clock)
+	s.bold.Draw(dst, image.Pt(x, theme.SettingsHeaderY), theme.SettingsClockText, theme.Text, clock)
+	date := now.Format(theme.DateFormat)
+	x -= theme.DateGap + s.regular.Width(theme.SettingsBodyText, date)
+	s.regular.Draw(dst, image.Pt(x, theme.SettingsHeaderY), theme.SettingsBodyText, theme.Secondary, date)
+	return area
+}
+
+func (s *Screen) DrawTabs(dst *image.RGBA, view View) image.Rectangle {
+	area := image.Rect(theme.Left, theme.SettingsTabsY, theme.Right, theme.SettingsTabsY+theme.SettingsTabHeight)
+	paint.Fill(dst, area, theme.Background)
+	x := area.Min.X
+	for index, label := range labels {
+		tab := image.Rect(x, area.Min.Y, x+s.tabWidths[index], area.Max.Y)
+		fill, border, ink, stroke := theme.SettingsPanel, theme.DashboardBorder, theme.Text, theme.HintCapBorder
+		if index == view.Selected {
+			fill, border, ink = theme.Text, theme.Text, theme.Background
+		}
+		if index == view.Focus && !view.InContent {
+			fill, border, ink, stroke = theme.FocusSurface, theme.Focus, theme.Text, theme.FocusRing
+		}
+		paint.Outlined(dst, tab, theme.SettingsTabRadius, stroke, border, fill)
+		tab.Min.X += theme.SettingsTabPad
+		s.line(s.bold, dst, tab, theme.SettingsTabText, ink, label, false)
+		x = tab.Max.X + theme.SettingsTabGap
+	}
+	return area
+}
+
+func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, animated bool) image.Rectangle {
+	area := image.Rect(theme.Left-theme.FocusRing, theme.SettingsContentY-theme.FocusRing, theme.Right+theme.FocusRing, theme.Bottom)
+	paint.Fill(dst, area, theme.Background)
+	if view.Selected == Appearance {
+		s.drawAppearance(dst, view.InContent, animated)
+		return area
+	}
+	y := theme.SettingsContentY
+	for _, group := range pages[view.Selected] {
+		if group.Label != "" {
+			s.bold.Draw(dst, image.Pt(theme.Left, y+theme.SettingsSectionText), theme.SettingsSectionText, theme.Secondary, group.Label)
+			y += theme.SettingsSectionHeight
+		}
+		s.drawGroup(dst, &y, group.Rows)
+		y += theme.SettingsGroupGap
+	}
+	return area
+}
+
+func (s *Screen) drawAppearance(dst *image.RGBA, focused, enabled bool) {
+	row := image.Rect(theme.Left, theme.SettingsContentY, theme.Right, theme.SettingsContentY+theme.SettingsToggleRow)
+	fill, border, stroke := theme.SettingsPanel, theme.DashboardBorder, theme.HintCapBorder
+	if focused {
+		fill, border, stroke = theme.FocusSurface, theme.Focus, theme.FocusRing
+	}
+	paint.Outlined(dst, row, theme.SettingsRadius, stroke, border, fill)
+	s.rowLabel(dst, row.Inset(theme.SettingsRowPad), "Animated background", "Animate the background on the Home dashboard.")
+	at := image.Pt(row.Max.X-theme.SettingsRowPad-theme.SettingsSwitchWidth, row.Min.Y+(row.Dy()-theme.SettingsSwitchHeight)/2)
+	track := image.Rectangle{Min: at, Max: at.Add(image.Pt(theme.SettingsSwitchWidth, theme.SettingsSwitchHeight))}
+	trackFill, knobInk, labelInk, label, hint := theme.SettingsSwitchOff, theme.Text, theme.Secondary, "Off", "Press OK to turn on."
+	knob := track.Inset(theme.SettingsSwitchInset)
+	knob.Max.X = knob.Min.X + knob.Dy()
+	if enabled {
+		trackFill, knobInk, labelInk, label, hint = theme.Focus, theme.SettingsSwitchOnKnob, theme.Focus, "On", "Press OK to turn off."
+		knob = knob.Add(image.Pt(track.Max.X-theme.SettingsSwitchInset-knob.Max.X, 0))
+	}
+	paint.Outlined(dst, track, track.Dy()/2, theme.HintCapBorder, theme.KeyBorder, trackFill)
+	paint.Rounded(dst, knob, knob.Dy()/2, knobInk)
+	status := image.Rect(track.Min.X-theme.SettingsSwitchLabelWidth, row.Min.Y, track.Min.X-theme.SettingsSwitchLabelGap, row.Max.Y)
+	s.line(s.bold, dst, status, theme.SettingsBodyText, labelInk, label, true)
+	if focused {
+		s.regular.Draw(dst, image.Pt(row.Min.X+theme.SettingsHintInset, row.Max.Y+theme.SettingsHintY), theme.SettingsBodyText, theme.Secondary, hint)
+	}
+}
+
+func (s *Screen) drawGroup(dst *image.RGBA, y *int, rows []Row) {
+	if len(rows) == 0 {
+		return
+	}
+	heights := theme.SettingsValueRow * len(rows)
+	for _, row := range rows {
+		if row.Detail != "" {
+			heights += theme.SettingsDetailRow - theme.SettingsValueRow
+		}
+	}
+	box := image.Rect(theme.Left, *y, theme.Right, *y+heights)
+	paint.Outlined(dst, box, theme.SettingsRadius, theme.HintCapBorder, theme.DashboardBorder, theme.SettingsPanel)
+	for index, row := range rows {
+		height := theme.SettingsValueRow
+		if row.Detail != "" {
+			height = theme.SettingsDetailRow
+		}
+		rect := image.Rect(box.Min.X+theme.SettingsRowPad, *y, box.Max.X-theme.SettingsRowPad, *y+height)
+		value := image.Rect(rect.Min.X+rect.Dx()/2, rect.Min.Y, rect.Max.X, rect.Max.Y)
+		label := image.Rect(rect.Min.X, rect.Min.Y, value.Min.X-theme.SettingsRowPad, rect.Max.Y)
+		s.rowLabel(dst, label, row.Label, row.Detail)
+		s.drawValue(dst, value, row)
+		*y += height
+		if index+1 < len(rows) {
+			paint.Fill(dst, image.Rect(box.Min.X+theme.HintCapBorder, *y, box.Max.X-theme.HintCapBorder, *y+theme.HintCapBorder), theme.DashboardBorder)
+		}
+	}
+}
+
+func (s *Screen) rowLabel(dst *image.RGBA, rect image.Rectangle, label, detail string) {
+	if detail == "" {
+		s.line(s.regular, dst, rect, theme.SettingsBodyText, theme.Secondary, label, false)
+		return
+	}
+	center := (rect.Min.Y + rect.Max.Y) / 2
+	title := image.Rect(rect.Min.X, center-2*theme.SettingsLabelGap, rect.Max.X, center)
+	body := image.Rect(rect.Min.X, center, rect.Max.X, center+2*theme.SettingsLabelGap)
+	s.line(s.bold, dst, title, theme.SettingsLabelText, theme.Text, label, false)
+	s.line(s.regular, dst, body, theme.SettingsBodyText, theme.Secondary, detail, false)
+}
+
+func (s *Screen) drawValue(dst *image.RGBA, rect image.Rectangle, row Row) {
+	if row.Badge {
+		width := s.bold.Width(theme.SettingsBodyText, row.Value) + 2*theme.SettingsBadgePad
+		center := (rect.Min.Y + rect.Max.Y) / 2
+		box := image.Rect(rect.Max.X-width, center-theme.SettingsBadgeHeight/2, rect.Max.X, center+theme.SettingsBadgeHeight/2)
+		fill, border, ink := theme.SettingsSwitchOff, theme.KeyBorder, theme.Text
+		if row.Accent {
+			fill, border, ink = theme.SettingsReadyFill, theme.SettingsReadyFill, theme.SettingsReadyText
+		}
+		paint.Outlined(dst, box, theme.SettingsTabRadius, theme.HintCapBorder, border, fill)
+		box.Min.X += theme.SettingsBadgePad
+		box.Max.X -= theme.SettingsBadgePad
+		s.line(s.bold, dst, box, theme.SettingsBodyText, ink, row.Value, true)
+	} else if row.Accent {
+		s.line(s.bold, dst, rect, theme.SettingsBodyText, theme.Focus, row.Value, true)
+	} else {
+		s.line(s.regular, dst, rect, theme.SettingsBodyText, theme.Text, row.Value, true)
+	}
+}
+
+func (s *Screen) line(fonts *text.Fonts, dst *image.RGBA, rect image.Rectangle, size int, ink color.RGBA, label string, right bool) {
+	if rect.Empty() || label == "" {
+		return
+	}
+	x := rect.Min.X
+	if right {
+		x = max(x, rect.Max.X-fonts.Width(size, label))
+	}
+	baseline := fonts.CenteredBaseline(size, (rect.Min.Y+rect.Max.Y)/2, label)
+	fonts.Draw(dst.SubImage(rect).(*image.RGBA), image.Pt(x, baseline), size, ink, label)
+}

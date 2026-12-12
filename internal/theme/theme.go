@@ -406,3 +406,49 @@ const (
 )
 
 var PairingPlate = color.RGBA{R: 35, G: 40, B: 47, A: 255}
+
+// Settings uses a single column under its category tabs.
+const (
+	SettingsHeaderY          = 90
+	SettingsHeaderPad        = 12
+	SettingsHeadingText      = 38
+	SettingsClockText        = 32
+	SettingsArrowSize        = 9
+	SettingsArrowStroke      = 3
+	SettingsArrowGap         = 11
+	SettingsTabsY            = 132
+	SettingsTabHeight        = 54
+	SettingsTabText          = 27
+	SettingsTabPad           = 25
+	SettingsTabGap           = 17
+	SettingsTabRadius        = 10
+	SettingsContentY         = 224
+	SettingsRadius           = 15
+	SettingsRowPad           = 34
+	SettingsLabelText        = 30
+	SettingsLabelGap         = 24
+	SettingsBodyText         = 27
+	SettingsSectionText      = 33
+	SettingsSectionHeight    = 59
+	SettingsValueRow         = 86
+	SettingsDetailRow        = 133
+	SettingsGroupGap         = 45
+	SettingsToggleRow        = 137
+	SettingsHintInset        = 8
+	SettingsHintY            = 51
+	SettingsSwitchWidth      = 78
+	SettingsSwitchHeight     = 45
+	SettingsSwitchInset      = 6
+	SettingsSwitchLabelWidth = 94
+	SettingsSwitchLabelGap   = 24
+	SettingsBadgeHeight      = 49
+	SettingsBadgePad         = 22
+)
+
+var (
+	SettingsPanel        = color.RGBA{R: 28, G: 32, B: 38, A: 255}
+	SettingsSwitchOff    = color.RGBA{R: 44, G: 51, B: 62, A: 255}
+	SettingsSwitchOnKnob = color.RGBA{R: 23, G: 47, B: 65, A: 255}
+	SettingsReadyFill    = color.RGBA{R: 33, G: 46, B: 43, A: 255}
+	SettingsReadyText    = color.RGBA{R: 210, G: 240, B: 229, A: 255}
+)
