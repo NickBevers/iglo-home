@@ -331,9 +331,9 @@ const (
 	FilmDetailTop            = 174
 	FilmDetailPosterWidth    = 480
 	FilmDetailPosterHeight   = 720
-	FilmDetailEpisodeWidth   = 660
-	FilmDetailEpisodeHeight  = 372
-	FilmDetailEpisodeTop     = 330
+	FilmDetailEpisodeWidth   = 688
+	FilmDetailEpisodeHeight  = 387
+	FilmDetailEpisodeTop     = 306
 	FilmDetailGap            = 48
 	FilmDetailTitleSize      = 56
 	FilmDetailTitleLine      = 64
@@ -343,6 +343,22 @@ const (
 	FilmDetailActionHeight   = 76
 	FilmDetailActionGap      = 20
 	FilmDetailActionInset    = 22
+	FilmEpisodeTitleSize     = 46
+	FilmEpisodeTitleLine     = 54
+	FilmEpisodeTitleOffset   = 62
+	FilmEpisodeActionsOffset = 104
+	FilmEpisodeActionWidth   = 430
+	FilmEpisodeActionHeight  = 92
+	FilmEpisodeNextWidth     = 288
+	FilmEpisodeNextHeight    = 84
+	FilmEpisodeActionGap     = 24
+	FilmEpisodeBodyGap       = 60
+	FilmEpisodeSummarySize   = 28
+	FilmEpisodeSummaryLine   = 45
+	FilmEpisodeCaptionGap    = 56
+	FilmDetailIconSize       = 24
+	FilmDetailIconGap        = 20
+	FilmDetailIconStroke     = 3
 	FilmDetailBackdropHeight = 486
 	FilmDetailBackdropShade  = 223
 )

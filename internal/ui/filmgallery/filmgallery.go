@@ -26,11 +26,17 @@ func New() (*Screen, error) {
 
 func (s *Screen) Draw(dst *image.RGBA, page browser.Page, layout Layout, focus int, now time.Time) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.Background)
-	s.drawHeading(dst, page)
 	topbar.DrawTime(dst, s.fonts, now)
-	s.drawNav(dst, page, layout, focus)
-	s.drawShelf(dst, page, layout, focus)
+	s.DrawContents(dst, page, layout, focus)
 	return dst.Bounds()
+}
+
+// DrawContents updates a category without touching the top right clock.
+func (s *Screen) DrawContents(dst *image.RGBA, page browser.Page, layout Layout, focus int) []image.Rectangle {
+	header := image.Rect(theme.Left, theme.SafeY, theme.Right-theme.ClockWidth, theme.FilmNavTop)
+	paint.Fill(dst, header, theme.Background)
+	s.drawHeading(dst.SubImage(header).(*image.RGBA), page)
+	return []image.Rectangle{header, s.drawNav(dst, page, layout, focus), s.drawShelf(dst, page, layout, focus)}
 }
 
 func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, previous, focus int) []image.Rectangle {

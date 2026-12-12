@@ -14,7 +14,7 @@ import (
 type Scroll struct {
 	from, to *image.RGBA
 	start    time.Time
-	delta    int
+	shift    image.Point
 }
 
 func (l Layout) ScrollDelta(count, before, focus int) int {
@@ -41,31 +41,48 @@ func scrollBounds() image.Rectangle {
 	return image.Rect(theme.Left, theme.FilmGridTop+theme.MinText, theme.Right, theme.FilmGridBottom)
 }
 
-func (s *Scroll) CaptureBefore(frame *image.RGBA) {
-	if s.from == nil {
-		s.from = image.NewRGBA(scrollBounds())
-		s.to = image.NewRGBA(scrollBounds())
+// ScrollRegion keeps the Search button outside the horizontal transition.
+func (l Layout) ScrollRegion(count, before, focus, previousNavFirst int) (image.Rectangle, image.Point) {
+	if previousNavFirst != l.NavFirst {
+		right := theme.Right
+		if l.SearchIndex() >= 0 {
+			right -= theme.FilmNavSearchWidth + theme.FilmNavGap
+		}
+		area := image.Rect(theme.Left, theme.FilmNavTop, right, theme.FilmNavTop+theme.FilmNavHeight)
+		return area, image.Pt(area.Dx()*(l.NavFirst-previousNavFirst)/theme.FilmNavColumns, 0)
 	}
-	draw.Draw(s.from, s.from.Bounds(), frame, s.from.Bounds().Min, draw.Src)
+	if delta := l.ScrollDelta(count, before, focus); delta != 0 {
+		return scrollBounds(), image.Pt(0, delta)
+	}
+	return image.Rectangle{}, image.Point{}
 }
 
-func (s *Scroll) Start(frame *image.RGBA, delta int, now time.Time) {
-	area := scrollBounds()
-	s.delta, s.start = max(-area.Dy(), min(area.Dy(), delta)), now
+func (s *Scroll) CaptureBefore(frame *image.RGBA, area image.Rectangle) {
+	if s.from == nil || s.from.Bounds() != area {
+		s.from = image.NewRGBA(area)
+		s.to = image.NewRGBA(area)
+	}
+	draw.Draw(s.from, area, frame, area.Min, draw.Src)
+}
+
+func (s *Scroll) Start(frame *image.RGBA, shift image.Point, now time.Time) {
+	area := s.to.Bounds()
+	s.shift = image.Pt(max(-area.Dx(), min(area.Dx(), shift.X)), max(-area.Dy(), min(area.Dy(), shift.Y)))
+	s.start = now
 	draw.Draw(s.to, area, frame, area.Min, draw.Src)
 }
 
 func (s *Scroll) Frame(dst *image.RGBA, now time.Time) (image.Rectangle, bool) {
-	area := scrollBounds()
+	area := s.to.Bounds()
 	t := min(1, max(0, float64(now.Sub(s.start))/float64(theme.FilmScrollDuration)))
 	if t == 1 {
 		draw.Draw(dst, area, s.to, area.Min, draw.Src)
 		return area, false
 	}
 	ease := 1 - (1-t)*(1-t)*(1-t)
-	move := int(math.Round(float64(s.delta) * ease))
-	oldArea := area.Add(image.Pt(0, -move))
-	newArea := area.Add(image.Pt(0, s.delta-move))
+	move := image.Pt(int(math.Round(float64(s.shift.X)*ease)), int(math.Round(float64(s.shift.Y)*ease)))
+	oldArea := area.Sub(move)
+	newArea := area.Add(s.shift.Sub(move))
 	copyShifted := func(source *image.RGBA, shifted image.Rectangle) {
 		visible := shifted.Intersect(area)
 		draw.Draw(dst, visible, source, area.Min.Add(visible.Min.Sub(shifted.Min)), draw.Src)

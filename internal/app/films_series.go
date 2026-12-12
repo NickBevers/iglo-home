@@ -37,7 +37,7 @@ func (f *films) season(client video.Catalog, series video.Item, seasons []video.
 			tabs[index] = link(season.Title, "", f.season(client, series, seasons, index, ""))
 			tabs[index].tab = true
 		}
-		page.gallery = &filmgallery.Layout{Navigation: len(tabs), Active: active, TabsOnly: true, Cards: filmgallery.Rows,
+		page.gallery = &filmgallery.Layout{Navigation: len(tabs), Active: active, TabsOnly: true, EpisodeOrder: true, Cards: filmgallery.Rows,
 			Offset: episodes.Offset, Total: episodes.Total}
 		page.gallery.FollowNav(active)
 		page.initialFocus = active

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
 )
 
 func TestLandingFocusMovesBetweenShelves(t *testing.T) {
@@ -68,5 +69,22 @@ func TestTwoColumnCardsDoNotWrapOnRight(t *testing.T) {
 	}
 	if got := layout.Move(8, 4, input.Up); got != 2 {
 		t.Fatalf("Up from the first row = %d, want the selected season", got)
+	}
+}
+
+func TestRightAdvancesEpisodesAcrossRows(t *testing.T) {
+	layout := Layout{Navigation: 2, TabsOnly: true, Cards: Rows, EpisodeOrder: true}
+	for _, step := range []struct{ from, want int }{{2, 3}, {3, 4}, {4, 5}, {5, 5}} {
+		if got := layout.Move(6, step.from, input.Right); got != step.want {
+			t.Errorf("Right from %d = %d, want %d", step.from, got, step.want)
+		}
+	}
+}
+
+func TestCategoryScrollLeavesSearchOutsideViewport(t *testing.T) {
+	layout := Layout{Navigation: 10, NavFirst: 6}
+	area, shift := layout.ScrollRegion(14, 5, 6, 0)
+	if area.Empty() || shift.X != area.Dx() || shift.Y != 0 || area.Max.X >= theme.Right {
+		t.Fatalf("category slide = %v, %v", area, shift)
 	}
 }

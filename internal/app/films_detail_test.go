@@ -8,6 +8,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/mpv"
+	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
 
@@ -41,7 +42,7 @@ func TestEpisodeDetailKeepsPlaybackChoices(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !page.detail.Episode || page.detail.Breadcrumb != first.SeriesTitle ||
-		!slices.Equal(page.detail.Actions, []string{"Resume at 1:10", "Play from the beginning", "Next episode"}) ||
+		!slices.Equal(page.detail.Actions, []filmdetail.Action{{Label: "Resume at 1:10", Kind: filmdetail.Play}, {Label: "Play from the beginning", Kind: filmdetail.Restart}, {Label: "Next episode", Kind: filmdetail.NextEpisode}}) ||
 		page.detailArt[0].art == nil {
 		t.Fatalf("episode details = %+v", page.detail)
 	}
@@ -58,7 +59,7 @@ func TestEpisodeDetailKeepsPlaybackChoices(t *testing.T) {
 		t.Fatal("next episode should keep Back returning to the season")
 	}
 	nextPage, err := next.open(ctx)
-	if err != nil || nextPage.title != second.Title || !slices.Equal(nextPage.detail.Actions, []string{"Play"}) ||
+	if err != nil || nextPage.title != second.Title || !slices.Equal(nextPage.detail.Actions, []filmdetail.Action{{Label: "Play", Kind: filmdetail.Play}}) ||
 		nextPage.detail.Progress != 0 {
 		t.Fatalf("next episode = %+v, %v", nextPage.detail, err)
 	}

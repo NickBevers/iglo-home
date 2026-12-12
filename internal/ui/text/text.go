@@ -18,6 +18,9 @@ import (
 //go:embed AtkinsonHyperlegible-Regular.ttf
 var atkinson []byte
 
+//go:embed AtkinsonHyperlegible-Bold.ttf
+var atkinsonBold []byte
+
 // Fonts is a collection of faces and their glyphs for one drawing loop.
 type Fonts struct {
 	base  *opentype.Font
@@ -25,7 +28,15 @@ type Fonts struct {
 }
 
 func New() (*Fonts, error) {
-	base, err := opentype.Parse(atkinson)
+	return newFonts(atkinson)
+}
+
+func NewBold() (*Fonts, error) {
+	return newFonts(atkinsonBold)
+}
+
+func newFonts(data []byte) (*Fonts, error) {
+	base, err := opentype.Parse(data)
 	if err != nil {
 		return nil, err
 	}

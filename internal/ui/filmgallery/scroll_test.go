@@ -19,9 +19,9 @@ func TestScrollClipsAndSettlesOnTheNewViewport(t *testing.T) {
 	for _, delta := range []int{-200, 200} {
 		var scroll Scroll
 		draw.Draw(frame, area, image.NewUniform(before), image.Point{}, draw.Src)
-		scroll.CaptureBefore(frame)
+		scroll.CaptureBefore(frame, area)
 		draw.Draw(frame, area, image.NewUniform(after), image.Point{}, draw.Src)
-		scroll.Start(frame, delta, now)
+		scroll.Start(frame, image.Pt(0, delta), now)
 		damage, more := scroll.Frame(frame, now.Add(theme.FilmScrollDuration/2))
 		if !more || damage != area {
 			t.Fatalf("middle of scroll: damage %v, more %v", damage, more)

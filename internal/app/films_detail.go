@@ -15,22 +15,29 @@ import (
 )
 
 func (f *films) episodeDetail(client video.Catalog, episodes []video.Item, index int) catalogLoader {
+	return f.episodeDetailFrom(client, episodes, index, episodes[index].Episode)
+}
+
+func (f *films) episodeDetailFrom(client video.Catalog, episodes []video.Item, index, returnEpisode int) catalogLoader {
 	var next catalogLoader
 	if index+1 < len(episodes) && episodes[index+1].Kind == video.Episode {
 		next = func(ctx context.Context) (catalogPage, error) {
-			return f.episodeDetail(client, episodes, index+1)(ctx)
+			return f.episodeDetailFrom(client, episodes, index+1, returnEpisode)(ctx)
 		}
 	}
-	return f.detail(client, episodes[index], next)
+	return f.detail(client, episodes[index], next, returnEpisode)
 }
 
-func (f *films) detail(client video.Catalog, previous video.Item, next catalogLoader) catalogLoader {
+func (f *films) detail(client video.Catalog, previous video.Item, next catalogLoader, returnEpisode int) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
 		item, err := client.Item(ctx, previous.ID)
 		if err != nil {
 			return catalogPage{}, err
 		}
 		state := itemDetails(item)
+		if returnEpisode > 0 && state.Season != "" {
+			state.ReturnHint = fmt.Sprintf("Back returns to Episode %d in %s", returnEpisode, state.Season)
+		}
 		page := catalogPage{title: item.Title, detail: &state}
 		size := filmdetail.ArtworkSize(state.Episode)
 		if item.HasArt || item.Art != "" {
@@ -39,8 +46,8 @@ func (f *films) detail(client video.Catalog, previous video.Item, next catalogLo
 		if item.HasBackdrop || item.Backdrop != "" {
 			page.detailArt[1] = detailArtwork(client, item, video.Backdrop, item.Backdrop, image.Pt(960, 540))
 		}
-		add := func(label string, offset time.Duration) {
-			state.Actions = append(state.Actions, label)
+		add := func(label string, kind filmdetail.ActionKind, offset time.Duration) {
+			state.Actions = append(state.Actions, filmdetail.Action{Label: label, Kind: kind})
 			page.entries = append(page.entries, catalogEntry{
 				row: browser.Row{Title: label},
 				play: func(ctx context.Context, actions <-chan input.Action, art image.Image) error {
@@ -49,13 +56,13 @@ func (f *films) detail(client video.Catalog, previous video.Item, next catalogLo
 			})
 		}
 		if item.Resume >= time.Second {
-			add("Resume at "+dashboardTime(item.Resume), item.Resume)
-			add("Play from the beginning", 0)
+			add("Resume at "+dashboardTime(item.Resume), filmdetail.Play, item.Resume)
+			add("Play from the beginning", filmdetail.Restart, 0)
 		} else {
-			add("Play", 0)
+			add("Play", filmdetail.Play, 0)
 		}
 		if next != nil {
-			state.Actions = append(state.Actions, "Next episode")
+			state.Actions = append(state.Actions, filmdetail.Action{Label: "Next episode", Kind: filmdetail.NextEpisode})
 			entry := link("Next episode", "", next)
 			entry.replace = true
 			page.entries = append(page.entries, entry)
@@ -70,7 +77,8 @@ func itemDetails(item video.Item) filmdetail.State {
 	if state.Episode {
 		state.Breadcrumb = item.SeriesTitle
 		if item.Season > 0 {
-			meta = append(meta, fmt.Sprintf("Season %d", item.Season))
+			state.Season = fmt.Sprintf("Season %d", item.Season)
+			meta = append(meta, state.Season)
 		}
 		if item.Episode > 0 {
 			meta = append(meta, fmt.Sprintf("Episode %d", item.Episode))

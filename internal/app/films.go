@@ -231,7 +231,7 @@ func (f *films) items(client video.Catalog, title, series string, items video.Pa
 		case video.Season:
 			open = f.episodes(client, series, item.ID, item.Title)
 		case video.Film, video.Episode:
-			open = f.detail(client, item, nil)
+			open = f.detail(client, item, nil, 0)
 			if item.Kind == video.Episode && series != "" {
 				open = f.episodeDetail(client, items.Items, index)
 			}

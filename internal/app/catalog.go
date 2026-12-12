@@ -107,6 +107,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 
 	var refreshing bool
+	var switchingTab bool
 	defer clock.Stop()
 	routes := []catalogRoute{{loader: root}}
 	var pending <-chan catalogResult
@@ -180,6 +181,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return c.display.Present(c.frame, renderer.Draw(c.frame, view(), current().focus, art.poster, time.Now()))
 	}
 	load := func() {
+		switchingTab = false
 		schedule(0)
 		refreshing = false
 		cancelLoad()
@@ -210,6 +212,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 
 	pop := func() error {
+		switchingTab = false
 		cancelLoad()
 		pending = nil
 		refreshing = false
@@ -247,12 +250,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 
 		case <-clock.C:
-			if current().page.player == nil {
-				drawTime := renderer.DrawTime
-				if current().page.detail != nil {
-					drawTime = detailScreen.DrawTime
+			if current().page.detail != nil {
+				if err := paint(); err != nil {
+					return false, err
 				}
-				if err := c.display.Present(c.frame, drawTime(c.frame, time.Now())); err != nil {
+			} else if current().page.player == nil {
+				if err := c.display.Present(c.frame, renderer.DrawTime(c.frame, time.Now())); err != nil {
 					return false, err
 				}
 			}
@@ -267,8 +270,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			refreshAt = nil
 			go func() { page, err := loader(loading); result <- catalogResult{page, err} }()
 		case result := <-pending:
-			wasRefreshing := refreshing
-			refreshing = false
+			wasRefreshing, wasSwitchingTab := refreshing, switchingTab
+			refreshing, switchingTab = false, false
 			pending = nil
 			route := current()
 			if result.err != nil && errors.Is(result.err, video.ErrSignedOut) && len(routes) > 1 {
@@ -346,6 +349,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
+			if wasSwitchingTab && route.page.gallery != nil {
+				stopScroll()
+				if err := c.display.Present(c.frame, galleryScreen.DrawContents(c.frame, view(), *route.page.gallery, route.focus)...); err != nil {
+					return false, err
+				}
+				continue
+			}
 			if err := paint(); err != nil {
 				return false, err
 			}
@@ -360,7 +370,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			key := result.entry.artID
 			if route.page.detail != nil {
-				if key == selectedArt(route) {
+				if key == selectedArt(route) && !route.page.detail.Episode {
 					damage := detailScreen.DrawPoster(c.frame, detailView(), art.poster)
 					if err := c.display.Present(c.frame, damage); err != nil {
 						return false, err
@@ -421,7 +431,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			if route.page.detail != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
 				if pending == nil {
-					if next := filmdetail.Move(route.focus, len(route.page.entries), action.Kind); next != route.focus {
+					if next := filmdetail.Move(route.focus, route.page.detail.Actions, action.Kind); next != route.focus {
 						previous := route.focus
 						route.focus = next
 						if err := c.display.Present(c.frame, detailScreen.DrawFocus(c.frame, detailView(), previous, next)...); err != nil {
@@ -440,20 +450,21 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					if next != route.focus {
 						previous := route.focus
 						route.focus = next
+						previousNavFirst := layout.NavFirst
 						layout.FollowNav(next)
 						art.sync(ctx, route)
-						delta := layout.ScrollDelta(len(route.rows), previous, next)
-						if scrollAt != nil && delta == 0 {
+						area, shift := layout.ScrollRegion(len(route.rows), previous, next, previousNavFirst)
+						if scrollAt != nil && shift == (image.Point{}) {
 							scrollDirty = true
 							continue
 						}
-						if delta != 0 {
-							scroll.CaptureBefore(c.frame)
+						if shift != (image.Point{}) {
+							scroll.CaptureBefore(c.frame, area)
 						}
 						damage := galleryScreen.DrawFocus(c.frame, view(), *layout, previous, next)
-						if delta != 0 {
+						if shift != (image.Point{}) {
 							now := time.Now()
-							scroll.Start(c.frame, delta, now)
+							scroll.Start(c.frame, shift, now)
 							scroll.Frame(c.frame, now)
 							scrollTimer.Reset(theme.FilmScrollInterval)
 							scrollAt = scrollTimer.C
@@ -555,11 +566,20 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						if entry.replace {
 							*route = catalogRoute{loader: entry.open, page: catalogPage{title: entry.row.Title}}
 							load()
-						} else if entry.tab && len(routes) > 1 && layout != nil && layout.Navigation > 0 {
-							if route.focus != layout.Active {
+						} else if entry.tab && layout != nil && layout.Navigation > 0 {
+							if len(routes) == 1 {
+								push(entry.open, entry.row.Title)
+							} else if route.focus != layout.Active {
 								*route = catalogRoute{loader: entry.open, page: catalogPage{title: entry.row.Title}}
 								load()
+							} else {
+								continue
 							}
+							// Keep the current frame while the category loads. The
+							// gallery will update its content and leave the clock alone.
+							stopScroll()
+							switchingTab = true
+							continue
 						} else {
 							push(entry.open, entry.row.Title)
 						}

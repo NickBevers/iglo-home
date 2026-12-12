@@ -23,6 +23,7 @@ type Layout struct {
 	Navigation, Active int
 	NavFirst           int
 	TabsOnly           bool
+	EpisodeOrder       bool
 	Cards              Cards
 	Offset, Total      int
 	Shelf              string
@@ -112,7 +113,7 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 			return focus - 1
 		}
 	case input.Right:
-		if index%columns < columns-1 {
+		if l.EpisodeOrder || index%columns < columns-1 {
 			return min(count-1, focus+1)
 		}
 	case input.Up:
