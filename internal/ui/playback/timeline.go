@@ -17,6 +17,7 @@ type Timeline struct {
 	Paused       bool
 	Transport    Transport
 	SettingsOpen bool
+	Title        string
 }
 
 var gradient = drawGradient()
@@ -25,10 +26,21 @@ func (t Timeline) ASS() string {
 	var out strings.Builder
 	out.Grow(len(gradient) + 620)
 	out.WriteString(gradient)
-	label(&out, 1, theme.Left, clock(t.Position))
+	timestamp := clock(t.Position)
 	if t.Duration > 0 {
-		label(&out, 3, theme.Right, clock(t.Duration))
+		timestamp += " / " + clock(t.Duration)
 	}
+	clockX := theme.Left
+	if title := ass.PlainText(t.Title); title != "" {
+		runes := []rune(title)
+		if len(runes) > 24 {
+			title = string(runes[:23]) + "…"
+		}
+		clockX += theme.PlaybackTitleWidth
+		label(&out, 1, theme.Left, fmt.Sprintf("{\\clip(%d,%d,%d,%d)}%s", theme.Left-4, theme.PlaybackTimeY-theme.PlaybackTimeSize*2,
+			clockX-theme.MinText/2, theme.PlaybackTimeY+4, title))
+	}
+	label(&out, 1, clockX, timestamp)
 	switch {
 	case t.Jump != 0:
 		label(&out, 2, theme.Width/2, jumpLabel(t.Jump))
@@ -46,10 +58,14 @@ func (t Timeline) ASS() string {
 		top := theme.PlaybackTrackY - (theme.PlaybackThumbHeight-theme.PlaybackTrackHeight)/2
 		ass.Rect(&out, left, top, left+theme.PlaybackThumbWidth, top+theme.PlaybackThumbHeight, theme.Text, 0)
 	}
+	buttonLeft := theme.Right - theme.PlaybackSettingsButtonWidth
+	buttonTop := theme.PlaybackTimeY - theme.PlaybackSettingsButtonHeight + 8
+	ass.RoundRect(&out, buttonLeft, buttonTop, theme.Right, buttonTop+theme.PlaybackSettingsButtonHeight, theme.PlaybackSettingsRadius, theme.DashboardBorder)
+	ass.RoundRect(&out, buttonLeft+1, buttonTop+1, theme.Right-1, buttonTop+theme.PlaybackSettingsButtonHeight-1, theme.PlaybackSettingsRadius-1, theme.PlaybackDialogSurface)
+	text(&out, 5, buttonLeft+theme.PlaybackSettingsButtonWidth/2, buttonTop+theme.PlaybackSettingsButtonHeight/2, theme.MinText, "↑ Settings")
 	if !t.SettingsOpen {
-		text(&out, 3, theme.Right, theme.PlaybackSettingsHintY, theme.MinText, "↑ Settings")
+		out.WriteString(transportArt[t.Transport])
 	}
-	out.WriteString(transportArt[t.Transport])
 	return out.String()
 }
 

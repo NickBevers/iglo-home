@@ -236,6 +236,7 @@ func (s *session) prepare(ctx context.Context, request Request, headers []string
 			return err
 		}
 	}
+	s.timeline.state.Title = request.Loading.Title
 	s.tracks = request.Tracks
 	s.from, s.end = request.From.Seconds(), request.End.Seconds()
 	return s.call(ctx, "loadfile", request.Source, "replace", -1, request.options())
@@ -254,6 +255,7 @@ type mpvTrack struct {
 	Selection       int    `json:"main-selection"`
 	Forced          bool   `json:"forced"`
 	HearingImpaired bool   `json:"hearing-impaired"`
+	ChannelCount    int    `json:"demux-channel-count"`
 }
 
 // applyTracks selects tracks by the IDs mpv lists. Embedded tracks come

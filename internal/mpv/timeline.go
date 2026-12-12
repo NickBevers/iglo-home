@@ -6,6 +6,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/playback"
+	"github.com/NickBevers/iglo-home/internal/ui/playback/settings"
 )
 
 const timelineID = 1
@@ -68,7 +69,7 @@ func (s *session) drawTimeline(ctx context.Context) error {
 	}
 	data := state.ASS()
 	if t.settings.open {
-		data += t.settings.panel().ASS()
+		data = settings.Scrim() + data + t.settings.panel().ASS()
 	}
 	err := s.callCommand(ctx, "osd-overlay", map[string]any{
 		"name": "osd-overlay", "id": timelineID, "format": "ass-events",

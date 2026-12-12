@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/ui/playback/ass"
 	"github.com/NickBevers/iglo-home/internal/ui/playback/settings"
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
@@ -62,7 +63,10 @@ func (m *playbackSettings) refresh() {
 		}
 		label := track.label()
 		counts[label]++
-		m.options = append(m.options, settings.Option{ID: track.ID, Label: label, Active: active})
+		m.options = append(m.options, settings.Option{ID: track.ID, Label: label, Detail: track.detail(), Active: active})
+	}
+	if !m.audio && len(m.options) == 1 {
+		m.options = m.options[:0]
 	}
 	for i := range m.options {
 		option := &m.options[i]
@@ -133,7 +137,7 @@ func (s *session) changePlaybackSettings(ctx context.Context, action input.Actio
 			if fatal(err) != nil {
 				return err
 			}
-			m.status = "Could not switch tracks. Press OK to retry."
+			m.status = "Press OK to retry or Back to return."
 			break
 		}
 		for i := range m.list {
@@ -155,14 +159,7 @@ func (t mpvTrack) label() string {
 	if tag, err := language.Parse(t.Language); err == nil && tag != language.Und {
 		name = display.English.Languages().Name(tag)
 	}
-	title := strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		switch r {
-		case '{', '}', '\\':
-			// ASS interprets these characters inside or between override tags.
-			return ' '
-		}
-		return r
-	}, t.Title)), " ")
+	title := ass.PlainText(t.Title)
 	switch {
 	case name == "":
 		name = title
@@ -183,4 +180,20 @@ func (t mpvTrack) label() string {
 		name = string(runes[:29]) + "…"
 	}
 	return name
+}
+
+func (t mpvTrack) detail() string {
+	if t.Type != "audio" {
+		return ""
+	}
+	switch t.ChannelCount {
+	case 0:
+		return ""
+	case 1:
+		return "Mono"
+	case 2:
+		return "Stereo"
+	default:
+		return fmt.Sprintf("%d channels", t.ChannelCount)
+	}
 }

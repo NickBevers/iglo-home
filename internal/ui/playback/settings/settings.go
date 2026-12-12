@@ -1,4 +1,4 @@
-// Package settings draws the audio and subtitle picker over video.
+// Package settings draws the audio and subtitle dialog over video.
 package settings
 
 import (
@@ -11,9 +11,9 @@ import (
 )
 
 type Option struct {
-	ID     int
-	Label  string
-	Active bool
+	ID            int
+	Label, Detail string
+	Active        bool
 }
 
 type Panel struct {
@@ -23,59 +23,130 @@ type Panel struct {
 	Status  string
 }
 
+var scrim = func() string {
+	var out strings.Builder
+	ass.Rect(&out, 0, 0, theme.Width, theme.Height, theme.PlaybackTextOutlineColor, theme.PlaybackSettingsScrim)
+	return out.String()
+}()
+
+func Scrim() string { return scrim }
+
 func (p Panel) ASS() string {
 	var out strings.Builder
 	start := max(0, p.Focus-theme.PlaybackSettingsRows+1)
 	end := min(len(p.Options), start+theme.PlaybackSettingsRows)
 	pad := theme.PlaybackSettingsPadding
 	left := (theme.Width - theme.PlaybackSettingsWidth) / 2
-	right := left + theme.PlaybackSettingsWidth
-	height := 5*pad + theme.PlaybackSettingsTabH + theme.PlaybackSettingsRows*theme.PlaybackSettingsRow + 2*theme.MinText
-	top := (theme.Height - height) / 2
-	bottom := top + height
-	ass.Rect(&out, 0, 0, theme.Width, theme.Height, theme.PlaybackTextOutlineColor, theme.PlaybackSettingsScrim)
-	ass.Rect(&out, left, top, right, bottom, theme.PlaybackTrack, 0)
-	ass.Rect(&out, left+1, top+1, right-1, bottom-1, theme.PlaybackShade, 0)
-	text(&out, 4, left+pad, top+pad+theme.MinText/2, theme.PlaybackSettingsTitle, theme.Text, "Playback settings")
-
-	y := top + 2*pad + theme.MinText
-	for i, title := range []string{"Subtitles", "Audio"} {
-		x := left + pad + i*(theme.PlaybackSettingsTab+pad/2)
-		ink := theme.Text
-		if p.Audio == (i == 1) {
-			ass.Rect(&out, x, y, x+theme.PlaybackSettingsTab, y+theme.PlaybackSettingsTabH, theme.Focus, 0)
-			ink = theme.PlaybackTextOutlineColor
-		}
-		text(&out, 5, x+theme.PlaybackSettingsTab/2, y+theme.PlaybackSettingsTabH/2, theme.MinText, ink, title)
+	right, top := left+theme.PlaybackSettingsWidth, theme.PlaybackSettingsTop
+	x0, x1 := left+pad, right-pad
+	y := top + pad + theme.PlaybackSettingsTabH + 2*theme.PlaybackSettingsRowGap
+	rowHeight := theme.PlaybackSettingsRow
+	if p.Audio {
+		rowHeight = theme.PlaybackSettingsAudioRow
 	}
-	y += theme.PlaybackSettingsTabH + pad/2
-	if len(p.Options) == 0 {
-		text(&out, 4, left+pad, y+theme.PlaybackSettingsRow/2, theme.MinText, theme.Text, "No tracks available")
+	contentHeight := (end - start) * (rowHeight + theme.PlaybackSettingsRowGap)
+	if end == start {
+		contentHeight = 2 * theme.PlaybackSettingsRow
+	}
+	if p.Status != "" {
+		contentHeight += theme.PlaybackSettingsAudioRow + theme.PlaybackSettingsRowGap
+	}
+	footer := y + contentHeight + 2*theme.PlaybackSettingsRowGap
+	bottom := footer + pad + theme.MinText
+
+	box(&out, left, top, right, bottom, theme.DashboardBorder, theme.PlaybackDialogSurface, 1)
+	for i, title := range []string{"Subtitles", "Audio"} {
+		x := x0 + i*(theme.PlaybackSettingsTab+theme.PlaybackSettingsRowGap*2)
+		fill, border, ink := theme.SelectedSurface, theme.DashboardBorder, theme.Text
+		edge := 1
+		if p.Audio == (i == 1) {
+			fill, border, ink = theme.Text, theme.Text, theme.Background
+			if end == start {
+				border, edge = theme.Focus, theme.FocusRing
+			}
+		}
+		box(&out, x, top+pad, x+theme.PlaybackSettingsTab, top+pad+theme.PlaybackSettingsTabH, border, fill, edge)
+		text(&out, 5, x+theme.PlaybackSettingsTab/2, top+pad+theme.PlaybackSettingsTabH/2, theme.MinText, ink, true, title)
+	}
+	text(&out, 6, x1, top+pad+theme.PlaybackSettingsTabH/2, theme.MinText, theme.Secondary, false, "Applies to this video")
+	ass.Rect(&out, x0, y-theme.PlaybackSettingsRowGap, x1, y-theme.PlaybackSettingsRowGap+1, theme.DashboardBorder, 0)
+
+	if p.Status != "" {
+		box(&out, x0, y, x1, y+theme.PlaybackSettingsAudioRow, theme.PlaybackErrorBorder, theme.PlaybackErrorSurface, 1)
+		text(&out, 4, x0+18, y+28, theme.MinText, theme.PlaybackErrorInk, true, "Couldn’t switch tracks")
+		text(&out, 4, x0+18, y+65, theme.MinText, theme.PlaybackErrorInk, false, p.Status)
+		y += theme.PlaybackSettingsAudioRow + theme.PlaybackSettingsRowGap
+	}
+	if end == start {
+		title, instruction := "No subtitles available for this title", "Press Right to check audio tracks."
+		if p.Audio {
+			title, instruction = "No audio tracks available", "Press Left to check subtitle tracks."
+		}
+		box(&out, x0, y, x1, y+contentHeight, theme.DashboardBorder, theme.SelectedSurface, 1)
+		text(&out, 4, x0+22, y+contentHeight/2-24, theme.MinText, theme.Text, true, title)
+		text(&out, 4, x0+22, y+contentHeight/2+20, theme.MinText, theme.Secondary, false, instruction)
 	}
 	for i, option := range p.Options[start:end] {
-		if start+i == p.Focus {
-			ass.Rect(&out, left+pad, y, right-pad, y+theme.PlaybackSettingsRow, theme.Focus, 0)
-			ass.Rect(&out, left+pad+theme.FocusRing, y+theme.FocusRing, right-pad-theme.FocusRing, y+theme.PlaybackSettingsRow-theme.FocusRing, theme.PlaybackShade, 0)
-		}
-		mid := y + theme.PlaybackSettingsRow/2
-		label := fmt.Sprintf("{\\clip(%d,%d,%d,%d)}%s", left+pad, y, right-2*pad-3*theme.MinText, y+theme.PlaybackSettingsRow, option.Label)
-		text(&out, 4, left+pad+pad/2, mid, theme.MinText, theme.Text, label)
+		focused := start+i == p.Focus
+		fill, border, ink := theme.SelectedSurface, theme.DashboardBorder, theme.Text
+		edge := 1
 		if option.Active {
-			text(&out, 6, right-pad-pad/2, mid, theme.MinText, theme.Focus, "Active")
+			fill, border, ink = theme.SettingsReadyFill, theme.Ready, theme.SettingsReadyText
 		}
-		y += theme.PlaybackSettingsRow
+		if focused {
+			border, edge = theme.Focus, theme.FocusRing
+			if !option.Active {
+				fill = theme.FocusSurface
+			}
+		}
+		box(&out, x0, y, x1, y+rowHeight, border, fill, edge)
+		mid := y + rowHeight/2
+		labelY := mid
+		if option.Detail != "" {
+			labelY -= theme.MinText / 2
+			text(&out, 4, x0+18, mid+theme.MinText/2+4, theme.MinText, theme.Secondary, false, option.Detail)
+		}
+		rightLimit := x1 - 18
+		if option.Active {
+			rightLimit -= 140
+			text(&out, 6, x1-18, mid, theme.MinText, theme.Ready, false, "✓ Active")
+		}
+		label := fmt.Sprintf("{\\clip(%d,%d,%d,%d)}%s", x0, y, rightLimit, y+rowHeight, option.Label)
+		text(&out, 4, x0+18, labelY, theme.MinText, ink, option.Active || focused, label)
+		y += rowHeight + theme.PlaybackSettingsRowGap
 	}
-	status := p.Status
-	if status == "" {
-		status = "← → Tabs     ↑ ↓ Tracks     OK Select     Back"
+	ass.Rect(&out, x0, footer, x1, footer+1, theme.DashboardBorder, 0)
+	hint := "OK applies · Back returns"
+	if p.Status != "" {
+		hint = "OK retries · Back returns"
 	}
-	text(&out, 4, left+pad, bottom-pad-theme.MinText/2, theme.MinText, theme.Text, status)
-	if len(p.Options) > theme.PlaybackSettingsRows {
-		text(&out, 6, right-pad, bottom-pad-theme.MinText/2, theme.MinText, theme.Text, fmt.Sprintf("%d / %d", p.Focus+1, len(p.Options)))
+	if len(p.Options) == 0 {
+		hint = "← → Switch tabs · Back returns"
+	} else {
+		count := len(p.Options)
+		label := fmt.Sprintf("%d tracks", count)
+		if count == 1 {
+			label = "1 track"
+		}
+		if count > theme.PlaybackSettingsRows {
+			label = fmt.Sprintf("%d–%d of %d tracks", start+1, end, count)
+		}
+		text(&out, 4, x0, footer+pad/2+theme.MinText/2, theme.MinText, theme.Secondary, false, label)
 	}
+	text(&out, 6, x1, footer+pad/2+theme.MinText/2, theme.MinText, theme.Secondary, false, hint)
 	return out.String()
 }
 
-func text(out *strings.Builder, align, x, y, size int, ink color.RGBA, value string) {
-	fmt.Fprintf(out, "{\\an%d\\pos(%d,%d)\\fs%d\\shad0\\bord0\\1c&H%02X%02X%02X&}%s\n", align, x, y, size, ink.B, ink.G, ink.R, value)
+func box(out *strings.Builder, x0, y0, x1, y1 int, border, fill color.RGBA, edge int) {
+	r := theme.PlaybackSettingsRadius
+	ass.RoundRect(out, x0, y0, x1, y1, r, border)
+	ass.RoundRect(out, x0+edge, y0+edge, x1-edge, y1-edge, r-edge, fill)
+}
+
+func text(out *strings.Builder, align, x, y, size int, ink color.RGBA, strong bool, value string) {
+	bold := 0
+	if strong {
+		bold = 1
+	}
+	fmt.Fprintf(out, "{\\an%d\\pos(%d,%d)\\fs%d\\b%d\\shad0\\bord0\\1c&H%02X%02X%02X&}%s\n", align, x, y, size, bold, ink.B, ink.G, ink.R, value)
 }
