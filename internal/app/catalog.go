@@ -254,6 +254,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if err := paint(); err != nil {
 					return false, err
 				}
+			} else if gallery := current().page.gallery; gallery != nil {
+				if !gallery.HasResultCount() {
+					if err := c.display.Present(c.frame, galleryScreen.DrawTime(c.frame, time.Now())); err != nil {
+						return false, err
+					}
+				}
 			} else if current().page.player == nil {
 				if err := c.display.Present(c.frame, renderer.DrawTime(c.frame, time.Now())); err != nil {
 					return false, err
@@ -555,6 +561,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if len(route.page.entries) > 0 {
 					entry := route.page.entries[route.focus]
 					if entry.back && len(routes) > 1 {
+						for i := len(routes) - 2; i >= 0; i-- {
+							if routes[i].page.search != nil {
+								routes = routes[:i+2]
+								break
+							}
+						}
 						if err := pop(); err != nil {
 							return false, err
 						}

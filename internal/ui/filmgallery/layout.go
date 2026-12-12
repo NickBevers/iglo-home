@@ -3,12 +3,14 @@ package filmgallery
 import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/filmempty"
 )
 
 type Landing struct {
 	ResumeEnd, NextEnd                                    int
 	ResumeUnavailable, NextUnavailable, LatestUnavailable bool
 	LatestLibrary                                         string
+	ResumeEmpty                                           filmempty.State
 }
 
 type Cards uint8
@@ -28,6 +30,8 @@ type Layout struct {
 	Offset, Total      int
 	Shelf              string
 	Landing            *Landing
+	Empty              *filmempty.State
+	Results            *ResultGroups
 }
 
 func (l Layout) Columns() int {
@@ -61,6 +65,9 @@ func (l *Layout) FollowNav(focus int) {
 func (l Layout) Visible(count, focus int) (start, end int) {
 	if l.Landing != nil {
 		return l.Navigation, count
+	}
+	if l.Results != nil {
+		return l.Results.visible(focus)
 	}
 	index := max(0, focus-l.Navigation)
 	columns, rows := l.Columns(), 2
@@ -105,6 +112,9 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 	}
 	if l.Landing != nil {
 		return l.moveLanding(count, focus, key)
+	}
+	if l.Results != nil {
+		return l.Results.move(focus, l.Navigation, key)
 	}
 	index := focus - l.Navigation
 	switch key {

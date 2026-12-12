@@ -23,6 +23,9 @@ func (l Layout) ScrollDelta(count, before, focus int) int {
 	}
 	oldFirst, _ := l.Visible(count, before)
 	newFirst, _ := l.Visible(count, focus)
+	if g := l.Results; g != nil {
+		return g.rows[g.rowAt(newFirst)].top - g.rows[g.rowAt(oldFirst)].top
+	}
 	return (newFirst - oldFirst) / l.Columns() * (l.cardHeight() + theme.FilmGap)
 }
 

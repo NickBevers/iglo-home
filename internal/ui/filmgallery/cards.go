@@ -31,6 +31,9 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 		s.line(dst, inner, box.Min.Y+theme.FilmCompactHeight/2+theme.MinText+4, theme.MinText, row.Detail, true)
 		return box
 	}
+	if layout.Results != nil {
+		return s.drawListCard(dst, resultBox(layout.Results, index, first), row, cover, focused, true)
+	}
 	columns, height, artHeight := layout.Columns(), layout.cardHeight(), theme.FilmPosterHeight
 	if layout.Cards == Landscape {
 		artHeight = theme.FilmResumeArtHeight
@@ -43,7 +46,7 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 	box := image.Rect(x, y, x+width, y+height)
 	viewport := dst.SubImage(image.Rect(theme.Left, theme.FilmGridTop, theme.Right, theme.FilmGridBottom)).(*image.RGBA)
 	if layout.Cards == Rows {
-		return s.drawListCard(viewport, box, row, cover, focused)
+		return s.drawListCard(viewport, box, row, cover, focused, false)
 	}
 	return s.drawArtCard(viewport, box, row, cover, artHeight, focused, layout.Cards == Landscape).Intersect(viewport.Bounds())
 }
