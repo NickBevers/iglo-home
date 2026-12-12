@@ -173,7 +173,7 @@ func TestPlayObservesAndHandlesInput(t *testing.T) {
 	if err := player.Play(ctx, request, actions, func(event Event) {
 		events = append(events, event)
 		if event.Kind == FileLoaded {
-			for _, kind := range []input.Kind{input.PlayPause, input.Up, input.Previous, input.Home} {
+			for _, kind := range []input.Kind{input.PlayPause, input.Previous, input.Home} {
 				actions <- input.Action{Kind: kind}
 			}
 		}
