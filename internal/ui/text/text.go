@@ -51,6 +51,12 @@ func (f *Fonts) Width(size int, label string) int {
 	return font.MeasureString(f.face(size), label).Ceil()
 }
 
+// CenteredBaseline places the visible glyph bounds around the given center.
+func (f *Fonts) CenteredBaseline(size, center int, label string) int {
+	bounds, _ := font.BoundString(f.face(size), label)
+	return center - (bounds.Min.Y+bounds.Max.Y).Round()/2
+}
+
 // Wrap breaks label into lines no wider than width, at spaces. A word wider
 // than width keeps its own line.
 func (f *Fonts) Wrap(size, width int, label string) []string {

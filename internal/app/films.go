@@ -35,11 +35,12 @@ type FilmsOptions struct {
 
 type films struct {
 	FilmsOptions
-	mu       sync.Mutex
-	pending  *video.SignIn
-	polling  bool
-	nextPoll time.Time
-	now      func() time.Time
+	mu             sync.Mutex
+	pending        *video.SignIn
+	polling        bool
+	nextPoll       time.Time
+	now            func() time.Time
+	recentPlayback map[string]time.Time
 }
 
 func newFilms(opts FilmsOptions) *films { return &films{FilmsOptions: opts} }
@@ -221,19 +222,20 @@ func (f *films) episodes(client video.Catalog, series, season, title string) cat
 
 func (f *films) items(client video.Catalog, title, series string, items video.Page) catalogPage {
 	page := catalogPage{title: title, gallery: &filmgallery.Layout{Shelf: title}}
-	for _, item := range items.Items {
+	for index, item := range items.Items {
 		var open catalogLoader
 		detail := ""
 		switch item.Kind {
 		case video.Series:
 			detail = "Series"
-			open = f.collection(client, item.Title, item.ID, func(ctx context.Context) (video.Page, error) {
-				return client.Seasons(ctx, item.ID)
-			})
+			open = f.series(client, item)
 		case video.Season:
 			open = f.episodes(client, series, item.ID, item.Title)
 		case video.Film, video.Episode:
-			open = f.detail(client, item)
+			open = f.detail(client, item, nil)
+			if item.Kind == video.Episode && series != "" {
+				open = f.episodeDetail(client, items.Items, index)
+			}
 			if item.SeriesTitle != "" {
 				detail = fmt.Sprintf("%s · S%d E%d", item.SeriesTitle, item.Season, item.Episode)
 			} else if item.Year > 0 {
@@ -246,6 +248,20 @@ func (f *films) items(client video.Catalog, title, series string, items video.Pa
 			continue
 		}
 		entry := link(item.Title, detail, open)
+		switch item.Kind {
+		case video.Film:
+			entry.row.Kind = "Film"
+		case video.Series:
+			entry.row.Kind = "Series"
+			entry.row.Detail = ""
+			if item.Year > 0 {
+				entry.row.Detail = fmt.Sprint(item.Year)
+			}
+		case video.Season:
+			entry.row.Kind = "Season"
+		case video.Episode:
+			entry.row.Kind, entry.row.Wide = "Episode", true
+		}
 		entry.row.Summary = item.Overview
 		if item.Resume >= time.Second && !item.Watched {
 			entry.row.Summary = "Resume at " + item.Resume.Truncate(time.Second).String()
@@ -288,67 +304,6 @@ func filmArt(client video.Catalog, item video.Item, entry catalogEntry) catalogE
 		}
 	}
 	return entry
-}
-
-func (f *films) detail(client video.Catalog, previous video.Item) catalogLoader {
-	return func(ctx context.Context) (catalogPage, error) {
-		item, err := client.Item(ctx, previous.ID)
-		if err != nil {
-			return catalogPage{}, err
-		}
-		page := catalogPage{title: item.Title}
-		start := item.Resume
-		var fallback *fallbackTitle
-		source, canFallback := client.(fallbackSource)
-		if f.Fallback != nil && canFallback {
-			// Probe only on the detail screen. Play asks for a fresh verdict
-			// because the file or the unstarted session may have changed.
-			if err := source.CheckPlayable(ctx, item.ID, item.Revision); errors.Is(err, video.ErrUnplayable) {
-				fallback = f.findFallback(ctx, source, item)
-				if fallback == nil {
-					page.notice = err.Error()
-				}
-			} else if errors.Is(err, video.ErrSignedOut) {
-				return catalogPage{}, err
-			}
-		}
-		var hint string
-		if fallback != nil {
-			start = fallback.item.Resume
-			hint = "Plays through Jellyfin"
-		}
-		add := func(label string, resume bool) {
-			entry := catalogEntry{
-				row: browser.Row{Title: label, Summary: item.Overview, Detail: hint},
-				play: func(ctx context.Context, actions <-chan input.Action, art image.Image) error {
-					var offset time.Duration
-					if resume && item.Resume >= time.Second {
-						offset = item.Resume
-					}
-					err := f.play(ctx, client, item, offset, art, actions)
-					if f.Fallback == nil || !canFallback || !errors.Is(err, video.ErrUnplayable) {
-						return err
-					}
-					target := fallback
-					if target == nil {
-						target = f.findFallback(ctx, source, item)
-					}
-					if target == nil {
-						return err
-					}
-					return f.playFallback(ctx, source, item, target, resume, art, actions)
-				},
-			}
-			page.entries = append(page.entries, filmArt(client, item, entry))
-		}
-		if start >= time.Second {
-			add("Resume at "+start.Truncate(time.Second).String(), true)
-			add("Play from the beginning", false)
-		} else {
-			add("Play", false)
-		}
-		return page, nil
-	}
 }
 
 // maxReopen bounds how often one play reopens after the service closed
@@ -396,7 +351,7 @@ func (f *films) playTitle(ctx context.Context, item video.Item, offset time.Dura
 		}
 		details := loading.Details{Title: item.Title, Series: item.SeriesTitle, Season: item.Season,
 			Episode: item.Episode, Resume: offset, Artwork: art}
-		next, err := f.playOnce(ctx, playback, offset, details, actions, stopUnstarted)
+		next, err := f.playOnce(ctx, playback, offset, details, actions, item.ID, stopUnstarted)
 		if !errors.Is(err, video.ErrSessionClosed) {
 			return err
 		}
@@ -411,7 +366,7 @@ func (f *films) playTitle(ctx context.Context, item video.Item, offset time.Dura
 
 // playOnce plays one session. It returns the offset into the item where
 // playback stopped, so a closed session can reopen there.
-func (f *films) playOnce(ctx context.Context, playback video.Playback, offset time.Duration, details loading.Details, actions <-chan input.Action, stopUnstarted bool) (time.Duration, error) {
+func (f *films) playOnce(ctx context.Context, playback video.Playback, offset time.Duration, details loading.Details, actions <-chan input.Action, id string, stopUnstarted bool) (time.Duration, error) {
 	playing, stop := context.WithCancel(ctx)
 	defer stop()
 	reports := newPlayReport(playback, playback.Request(offset).Start, func(error) { stop() })
@@ -421,7 +376,16 @@ func (f *films) playOnce(ctx context.Context, playback video.Playback, offset ti
 	go func() { started <- reports.run(session, 10*time.Second) }()
 	request := playback.Request(offset)
 	request.Loading = details
-	err := f.Player.Play(playing, request, actions, reports.observe)
+	played := false
+	defer func() {
+		if played {
+			f.recordPlayback(id)
+		}
+	}()
+	err := f.Player.Play(playing, request, actions, func(event mpv.Event) {
+		reports.observe(event)
+		played = played || event.Kind == mpv.PlaybackStarted
+	})
 	cancel()
 	reported := <-started
 	at := playback.Logical(reports.position())

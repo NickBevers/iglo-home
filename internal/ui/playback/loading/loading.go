@@ -171,7 +171,7 @@ func (i *Indicator) draw() {
 	draw.Draw(i.spinner, i.spinner.Bounds(), i.background, i.spinner.Bounds().Min, draw.Src)
 	for _, p := range i.ring {
 		ink := theme.LoadingSpinnerTrack
-		if (p.angle-i.step*theme.LoadingSpinnerStep)%360 < theme.LoadingSpinnerArc {
+		if (p.angle-i.step*theme.LoadingSpinnerStep+360)%360 < theme.LoadingSpinnerArc {
 			ink = theme.Focus
 		}
 		i.spinner.SetRGBA(p.x, p.y, ink)

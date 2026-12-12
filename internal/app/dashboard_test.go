@@ -19,6 +19,10 @@ func TestDashboardFilms(t *testing.T) {
 	var state atomic.Int32
 	const itemPage = `{"Items":[{"Id":"episode","Type":"Episode","Name":"An episode","IndexNumber":2,"ParentIndexNumber":1,"RunTimeTicks":12000000000,"UserData":{"PlaybackPositionTicks":3000000000}}]}`
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/Items/episode" {
+			fmt.Fprint(w, `{"Id":"episode","Type":"Episode","UserData":{"PlaybackPositionTicks":700000000}}`)
+			return
+		}
 		if r.URL.Path != "/UserItems/Resume" || r.URL.Query().Get("limit") != "4" {
 			t.Errorf("unexpected resume request %s", r.URL)
 		}
@@ -51,6 +55,11 @@ func TestDashboardFilms(t *testing.T) {
 	}
 	if row := got.items[0]; row.Title != "An episode" || row.Detail != "S1 E2 · Resume at 5:00" || row.Progress != 0.25 {
 		t.Fatalf("dashboard resume card %+v", row)
+	}
+	films.recordPlayback("episode")
+	got = films.dashboard(ctx, got)
+	if len(got.items) != 1 || got.items[0].Detail != "S1 E2 · Resume at 1:10" || got.items[0].Progress >= 0.1 {
+		t.Fatalf("dashboard should use the current title position while its shelf is stale: %+v", got.items)
 	}
 	state.Store(1)
 	if got := films.dashboard(ctx, got); got.library != homecards.Connected || len(got.items) != 0 {

@@ -22,6 +22,7 @@ type catalogArt struct {
 	cache   *artwork.Cache
 	keys    []string
 	gallery bool
+	detail  bool
 	thumbs  map[string]image.Image
 	poster  image.Image
 	cancel  context.CancelFunc
@@ -48,6 +49,10 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 	}
 	focused := route.page.entries[route.focus]
 	gallery := route.page.gallery != nil
+	detail := route.page.detail != nil
+	if detail {
+		focused = route.page.detailArt[0]
+	}
 	if focused.art != nil && !gallery {
 		a.poster = a.load(focused.artID, mediaArtSize(focused), nil)
 	}
@@ -57,18 +62,21 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 		first, end = route.page.gallery.Visible(len(route.page.entries), route.focus)
 	}
 	entries := route.page.entries[first:end]
+	if detail {
+		entries = route.page.detailArt[:]
+	}
 	keys := make([]string, len(entries))
 	for i, entry := range entries {
 		keys[i] = entry.artID
 	}
-	if a.gallery == gallery && slices.Equal(a.keys, keys) {
+	if a.gallery == gallery && a.detail == detail && slices.Equal(a.keys, keys) {
 		return
 	}
 	poster := a.poster
 	a.reset()
 	a.poster = poster
 	a.keys = keys
-	a.gallery = gallery
+	a.gallery, a.detail = gallery, detail
 	a.thumbs = make(map[string]image.Image, len(entries))
 	var jobs []catalogEntry
 	seen := make(map[string]bool, len(entries))
@@ -81,7 +89,7 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 			continue
 		}
 		seen[entry.artID] = true
-		thumb := a.load(entry.artID, thumbnailSize(entry, gallery), nil)
+		thumb := a.load(entry.artID, a.previewSize(entry), nil)
 		if thumb != nil {
 			a.thumbs[entry.artID] = thumb
 		} else {
@@ -112,7 +120,7 @@ func (a *catalogArt) receive(result artResult, route *catalogRoute) bool {
 	if len(result.data) == 0 {
 		return false
 	}
-	thumbnail := a.load(entry.artID, thumbnailSize(entry, a.gallery), result.data)
+	thumbnail := a.load(entry.artID, a.previewSize(entry), result.data)
 	if thumbnail == nil {
 		return false
 	}
@@ -144,6 +152,13 @@ func readArt(ctx context.Context, entry catalogEntry) []byte {
 		return nil
 	}
 	return data
+}
+
+func (a *catalogArt) previewSize(entry catalogEntry) image.Point {
+	if a.detail {
+		return mediaArtSize(entry)
+	}
+	return thumbnailSize(entry, a.gallery)
 }
 
 func thumbnailSize(entry catalogEntry, gallery bool) image.Point {

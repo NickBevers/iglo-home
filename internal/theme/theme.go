@@ -143,10 +143,12 @@ const (
 
 // Search keyboard dimensions.
 const (
-	SearchKeyWidth    = 110
-	SearchKeyHeight   = 84
-	SearchKeyGap      = 8
-	SearchKeyBaseline = 53
+	SearchWidth      = 1160
+	SearchFieldTop   = 330
+	SearchKeyTop     = 428
+	SearchKeyHeight  = 72
+	SearchKeyGap     = 10
+	SearchSectionGap = 20
 )
 
 // Dashboard positions follow the TV's safe area.
@@ -257,6 +259,10 @@ var (
 // Film galleries place artwork above two lines of readable metadata.
 const (
 	FilmColumns          = 5
+	FilmListRows         = 4
+	FilmListCardHeight   = 164
+	FilmListThumbWidth   = 220
+	FilmLandscapeHeight  = 345
 	FilmResumeColumns    = 4
 	FilmNavColumns       = 6
 	FilmGap              = 24
@@ -314,3 +320,24 @@ const (
 )
 
 var LoadingSpinnerTrack = color.RGBA{R: 52, G: 65, B: 80, A: 255}
+
+// Film and episode details reserve separate space for artwork and actions.
+const (
+	FilmDetailTop            = 174
+	FilmDetailPosterWidth    = 480
+	FilmDetailPosterHeight   = 720
+	FilmDetailEpisodeWidth   = 660
+	FilmDetailEpisodeHeight  = 372
+	FilmDetailEpisodeTop     = 330
+	FilmDetailGap            = 48
+	FilmDetailTitleSize      = 56
+	FilmDetailTitleLine      = 64
+	FilmDetailTextSize       = 34
+	FilmDetailTextLine       = 48
+	FilmDetailActionWidth    = 370
+	FilmDetailActionHeight   = 76
+	FilmDetailActionGap      = 20
+	FilmDetailActionInset    = 22
+	FilmDetailBackdropHeight = 486
+	FilmDetailBackdropShade  = 223
+)

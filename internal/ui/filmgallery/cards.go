@@ -17,7 +17,7 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 		if index < layout.Landing.ResumeEnd {
 			x := theme.Left + (index-first)*(theme.FilmResumeWidth+theme.FilmGap)
 			box := image.Rect(x, theme.FilmResumeTop, x+theme.FilmResumeWidth, theme.FilmResumeTop+theme.FilmResumeHeight)
-			return s.drawArtCard(dst, box, row, cover, theme.FilmResumeArtHeight, focused)
+			return s.drawArtCard(dst, box, row, cover, theme.FilmResumeArtHeight, focused, true)
 		}
 		x := theme.Left + layout.Landing.compactColumn(index)*(theme.FilmResumeWidth+theme.FilmGap)
 		box := image.Rect(x, theme.FilmCompactTop, x+theme.FilmResumeWidth, theme.FilmCompactTop+theme.FilmCompactHeight)
@@ -25,22 +25,32 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 		inner := box.Inset(theme.FilmTileInset)
 		y := (box.Min.Y + box.Max.Y - theme.FilmCompactArtHeight) / 2
 		art := image.Rect(inner.Min.X, y, inner.Min.X+theme.FilmCompactArtWidth, y+theme.FilmCompactArtHeight)
-		s.drawArt(dst, art, cover, "")
+		s.drawContainedArt(dst, art, cover)
 		inner.Min.X = art.Max.X + theme.FilmTileInset
 		s.line(dst, inner, box.Min.Y+theme.FilmCompactHeight/2-2, theme.MinText, row.Title, false)
 		s.line(dst, inner, box.Min.Y+theme.FilmCompactHeight/2+theme.MinText+4, theme.MinText, row.Detail, true)
 		return box
 	}
+	columns, height, artHeight := layout.Columns(), theme.FilmGridHeight, theme.FilmPosterHeight
+	if layout.Cards == Landscape {
+		height, artHeight = theme.FilmLandscapeHeight, theme.FilmResumeArtHeight
+	} else if layout.Cards == Rows {
+		height = theme.FilmListCardHeight
+	}
+	width := (theme.Right - theme.Left - (columns-1)*theme.FilmGap) / columns
 	visible := index - first
-	col, gridRow := visible%theme.FilmColumns, visible/theme.FilmColumns
-	x := theme.Left + col*(theme.FilmTileWidth+theme.FilmGap)
-	y := theme.FilmGridTop + theme.MinText + gridRow*(theme.FilmGridHeight+theme.FilmGap)
-	box := image.Rect(x, y, x+theme.FilmTileWidth, y+theme.FilmGridHeight)
+	col, gridRow := visible%columns, visible/columns
+	x := theme.Left + col*(width+theme.FilmGap)
+	y := theme.FilmGridTop + theme.MinText + gridRow*(height+theme.FilmGap)
+	box := image.Rect(x, y, x+width, y+height)
 	viewport := dst.SubImage(image.Rect(theme.Left, theme.FilmGridTop, theme.Right, theme.FilmGridBottom)).(*image.RGBA)
-	return s.drawArtCard(viewport, box, row, cover, theme.FilmPosterHeight, focused)
+	if layout.Cards == Rows {
+		return s.drawListCard(viewport, box, row, cover, focused)
+	}
+	return s.drawArtCard(viewport, box, row, cover, artHeight, focused, layout.Cards == Landscape).Intersect(viewport.Bounds())
 }
 
-func (s *Screen) drawArtCard(dst *image.RGBA, box image.Rectangle, row browser.Row, cover image.Image, artHeight int, focused bool) image.Rectangle {
+func (s *Screen) drawArtCard(dst *image.RGBA, box image.Rectangle, row browser.Row, cover image.Image, artHeight int, focused, contain bool) image.Rectangle {
 	surface(dst, box, focused)
 	inner := box.Inset(theme.FilmTileInset)
 	art := image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, inner.Min.Y+artHeight)
@@ -48,13 +58,12 @@ func (s *Screen) drawArtCard(dst *image.RGBA, box image.Rectangle, row browser.R
 	if row.Title == "More" && row.ArtKey == "" {
 		placeholder = ""
 	}
-	s.drawArt(dst, art, cover, placeholder)
-	if row.Progress > 0 {
-		bar := image.Rect(art.Min.X, art.Max.Y-theme.FilmProgressHeight, art.Max.X, art.Max.Y)
-		paint.Fill(dst, bar, theme.DashboardTrack)
-		bar.Max.X = bar.Min.X + int(float64(bar.Dx())*row.Progress)
-		paint.Fill(dst, bar, theme.Focus)
+	if contain && cover != nil {
+		s.drawContainedArt(dst, art, cover)
+	} else {
+		s.drawArt(dst, art, cover, placeholder)
 	}
+	s.drawProgress(dst, art, row.Progress)
 	if row.Watched {
 		label := "Watched"
 		width := s.fonts.Width(theme.MinText, label)

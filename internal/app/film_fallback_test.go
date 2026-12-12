@@ -188,7 +188,7 @@ func TestFilmFallback(t *testing.T) {
 				},
 			}}
 			screen.Player = player
-			page, err := screen.detail(client, video.Item{ID: "it_film"})(t.Context())
+			page, err := screen.detail(client, video.Item{ID: "it_film"}, nil)(t.Context())
 			if err != nil || len(page.entries) == 0 {
 				t.Fatalf("load detail: %v", err)
 			}
@@ -217,9 +217,9 @@ func TestFilmFallback(t *testing.T) {
 					t.Fatal("a playable title queried Jellyfin")
 				}
 			case "fallback":
-				label, hint, offset := "Resume at 40s", "Plays through Jellyfin", 40*time.Second
+				label, hint, offset := "Resume at 0:40", "Plays through Jellyfin", 40*time.Second
 				if tt.probeFails {
-					label, hint = "Resume at 11s", ""
+					label, hint = "Resume at 0:11", ""
 				}
 				if tt.noResume {
 					label, offset = "Play", 0

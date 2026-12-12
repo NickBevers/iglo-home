@@ -44,3 +44,29 @@ func TestLibraryFocusReturnsToPreviousRowBeforeTabs(t *testing.T) {
 		t.Fatalf("visible range %d–%d", first, last)
 	}
 }
+
+func TestSearchKeepsTheVisibleTabPage(t *testing.T) {
+	layout := Layout{Navigation: 10}
+	layout.FollowNav(8)
+	if got := layout.Move(18, 8, input.Right); got != layout.SearchIndex() {
+		t.Fatalf("Right = %d, want Search", got)
+	}
+	layout.FollowNav(layout.SearchIndex())
+	if layout.NavFirst != 6 || layout.Move(18, layout.SearchIndex(), input.Left) != 8 {
+		t.Fatalf("Search switched away from the second tab page: %+v", layout)
+	}
+	layout.FollowNav(2)
+	if got := layout.Move(18, layout.SearchIndex(), input.Left); got != 5 {
+		t.Fatalf("Left from Search on the first tab page = %d", got)
+	}
+}
+
+func TestTwoColumnCardsDoNotWrapOnRight(t *testing.T) {
+	layout := Layout{Navigation: 3, Active: 2, TabsOnly: true, Cards: Rows}
+	if got := layout.Move(8, 4, input.Right); got != 4 {
+		t.Fatalf("Right from the last column = %d, want 4", got)
+	}
+	if got := layout.Move(8, 4, input.Up); got != 2 {
+		t.Fatalf("Up from the first row = %d, want the selected season", got)
+	}
+}
