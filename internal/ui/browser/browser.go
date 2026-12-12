@@ -27,13 +27,14 @@ type Row struct {
 }
 
 type Page struct {
-	Section    string
-	Title      string
-	Notice     string
-	Query      string
-	Typing     bool
-	Rows       []Row
-	Thumbnails map[string]image.Image
+	Section       string
+	Title         string
+	Notice        string
+	Query         string
+	Typing        bool
+	HeaderFocused bool
+	Rows          []Row
+	Thumbnails    map[string]image.Image
 }
 
 type Screen struct {

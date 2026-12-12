@@ -5,12 +5,10 @@ const (
 	FilmRailWidth         = 350
 	FilmRailGap           = 48
 	FilmRailTop           = 137
-	FilmRailSearchHeight  = 62
 	FilmRailRowHeight     = 54
 	FilmRailRowGap        = 8
-	FilmRailCategoryTop   = FilmRailTop + FilmRailSearchHeight + 20
 	FilmRailPitch         = FilmRailRowHeight + FilmRailRowGap
-	FilmRailRows          = (FilmGridBottom - FilmRailCategoryTop + FilmRailRowGap) / FilmRailPitch
+	FilmRailRows          = (FilmGridBottom - FilmRailTop + FilmRailRowGap) / FilmRailPitch
 	FilmRailContentLeft   = Left + FilmRailWidth + FilmRailGap
 	FilmRailPosterColumns = 4
 )
@@ -22,5 +20,13 @@ const (
 	SettingsGearSize     = 58
 	SettingsGearInset    = 13
 	SettingsGearGap      = 24
-	SectionHeaderRight   = Right - SettingsGearSize - SettingsGearGap
+	SectionHeaderRight   = Right
+	SectionClockSlot     = 108
+	SectionGearRight     = SectionHeaderRight - SectionClockSlot - SettingsGearGap
+	SectionGearLeft      = SectionGearRight - SettingsGearSize
+	SectionMetadataRight = SectionGearLeft - SettingsGearGap
+	FilmSearchRight      = SectionMetadataRight
+	FilmSearchWidth      = 192
+	FilmSearchLeft       = FilmSearchRight - FilmSearchWidth
+	FilmRailHeadingRight = Right - ClockWidth - SettingsGearGap*3
 )

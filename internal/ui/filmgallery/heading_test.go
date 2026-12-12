@@ -46,7 +46,7 @@ func TestActiveRailItemRetainsItsBackgroundWhenFocused(t *testing.T) {
 	page := browser.Page{Rows: []browser.Row{{Title: "Anime"}, {Title: "Movies"}, {Title: "Search"}}}
 	for _, focus := range []int{0, 1} {
 		screen.drawNav(frame, page, layout, focus)
-		y := theme.FilmRailCategoryTop + theme.FilmRailRowHeight/2
+		y := theme.FilmRailTop + theme.FilmRailRowHeight/2
 		if got := frame.RGBAAt(theme.Left+theme.FilmRailWidth/2, y); got != theme.Text {
 			t.Fatalf("focus %d changed the active fill to %v", focus, got)
 		}

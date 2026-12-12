@@ -156,7 +156,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		if pending != nil && !refreshing {
 			notice = "Loading"
 		}
-		return browser.Page{Section: section, Title: page.title, Notice: notice, Rows: route.rows, Thumbnails: art.thumbs, Query: route.query, Typing: page.search != nil}
+		return browser.Page{Section: section, Title: page.title, Notice: notice, Rows: route.rows, Thumbnails: art.thumbs, Query: route.query, Typing: page.search != nil, HeaderFocused: gearFocused}
 	}
 	playerView := func() musicplayer.State {
 		state := *current().page.player
@@ -481,6 +481,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			route := current()
 			if gear != nil {
+				layout := route.page.gallery
+				searchFocused := layout != nil && layout.SideRail && route.focus == layout.SearchIndex()
+				drawGearFocus := func() error {
+					if searchFocused {
+						return present(settingsgear.Bounds(), galleryScreen.DrawSearch(c.frame, view(), *layout, route.focus))
+					}
+					return present(settingsgear.Bounds())
+				}
 				if !action.Repeat && (action.Kind == input.Menu || (gearFocused && action.Kind == input.OK)) {
 					toHome, err := c.settings(ctx)
 					if err != nil || toHome {
@@ -493,14 +501,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				if gearFocused && (action.Kind == input.Down || action.Kind == input.Left || action.Kind == input.Back) {
 					gearFocused = false
-					if err := present(settingsgear.Bounds()); err != nil {
+					if err := drawGearFocus(); err != nil {
 						return false, err
 					}
 					continue
 				}
-				if !gearFocused && !action.Repeat && action.Kind == input.Up && pending == nil && route.atHeader() {
+				fromSearch := searchFocused && action.Kind == input.Right
+				if !gearFocused && !action.Repeat && pending == nil && (fromSearch || action.Kind == input.Up && route.atHeader()) {
 					gearFocused = true
-					if err := present(settingsgear.Bounds()); err != nil {
+					if err := drawGearFocus(); err != nil {
 						return false, err
 					}
 					continue

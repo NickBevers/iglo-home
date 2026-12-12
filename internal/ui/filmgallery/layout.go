@@ -111,6 +111,13 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 		if focus < l.Navigation {
 			return l.moveRail(count, focus, key)
 		}
+		firstRow := focus < l.Navigation+columns
+		if l.Landing != nil {
+			firstRow = focus < l.Landing.ResumeEnd || l.Landing.ResumeEnd == l.Navigation
+		}
+		if key == input.Up && firstRow {
+			return l.SearchIndex()
+		}
 		if (key == input.Left && l.leftEdge(focus)) || key == input.Menu {
 			return l.Active
 		}
@@ -221,6 +228,10 @@ func (l Layout) moveRail(count, focus int, key input.Kind) int {
 			return 0
 		}
 		return min(search-1, focus+1)
+	case input.Left:
+		if focus == search {
+			return l.Active
+		}
 	case input.Right, input.Menu:
 		if count > l.Navigation {
 			return min(count-1, max(l.Navigation, l.GridFocus))

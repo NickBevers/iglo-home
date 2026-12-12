@@ -131,7 +131,7 @@ func TestPlaybackDefaultsFromSettings(t *testing.T) {
 	for _, kind := range []input.Kind{
 		input.Up, input.OK,
 		input.Down, input.Down, input.Down, input.Down, input.Down,
-		input.OK, input.Right, input.OK, input.Down, input.Left, input.Back,
+		input.OK, input.Right, input.OK, input.Down, input.Left, input.OK,
 	} {
 		actions <- input.Action{Kind: kind}
 	}
@@ -149,5 +149,47 @@ func TestPlaybackDefaultsFromSettings(t *testing.T) {
 	languages, err := f.resolvePlaybackLanguages(t.Context(), languageCatalog{keys: []string{"Anime"}}, video.Item{ID: "episode", Kind: video.Episode}, video.Languages{}, nil)
 	if err != nil || languages.Audio != video.Japanese || languages.Subtitles != "off" {
 		t.Fatalf("reopened settings resolved to %+v, %v", languages, err)
+	}
+}
+
+func TestPlaybackDefaultsConfirmAndCancel(t *testing.T) {
+	for _, finish := range []input.Kind{input.OK, input.Back} {
+		t.Run(string(finish), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "playback-defaults.json")
+			defaults, err := readPlaybackDefaults(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var keys = []input.Kind{input.Down, input.Down, input.Down, input.Down, input.Down, input.OK, input.Right,
+				input.OK, input.Right, input.Down, input.Left, finish}
+			actions := make(chan input.Action, len(keys)+1)
+			for _, key := range keys {
+				actions <- input.Action{Kind: key}
+			}
+			if finish == input.OK {
+				actions <- input.Action{Kind: input.OK, Repeat: true}
+			}
+			close(actions)
+			now := func() time.Time { return time.Unix(0, 0) }
+			screen := imagedisplay.New()
+			pane := settingsPane{look: &appearance{}, now: now, playback: defaults}
+			if _, err := pane.run(t.Context(), screen, image.NewRGBA(display.Bounds()), actions); err != nil {
+				t.Fatal(err)
+			}
+			want := video.TrackDefaults{}
+			if finish == input.OK {
+				want = video.TrackDefaults{Audio: video.English, Subtitles: "off"}
+			}
+			saved, err := readPlaybackDefaults(path)
+			if err != nil || saved.value(video.AnimePlayback) != want {
+				t.Fatalf("saved %+v, want %+v (%v)", saved.value(video.AnimePlayback), want, err)
+			}
+			frame := image.NewRGBA(display.Bounds())
+			pane.screen.Draw(frame, pane.pages, settings.View{Selected: settings.PlaybackDefaults, Focus: settings.PlaybackDefaults, InContent: true},
+				settings.AppearanceOptions{}, saved.screen(), now())
+			if !bytes.Equal(frame.Pix, screen.Snapshot(display.Bounds()).Pix) {
+				t.Fatal("expected to return to the categories after leaving the editor")
+			}
+		})
 	}
 }

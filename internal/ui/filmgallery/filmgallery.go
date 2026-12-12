@@ -40,7 +40,7 @@ func (s *Screen) Draw(dst *image.RGBA, page browser.Page, layout Layout, focus i
 		if layout.Total == 1 {
 			count = "1 matching title"
 		}
-		s.fonts.Draw(dst, image.Pt(theme.SectionHeaderRight-s.fonts.Width(theme.MinText, count), s.fonts.CenteredBaseline(theme.MinText, theme.SectionHeaderCenterY, count)),
+		s.fonts.Draw(dst, image.Pt(theme.SectionMetadataRight-s.fonts.Width(theme.MinText, count), s.fonts.CenteredBaseline(theme.MinText, theme.SectionHeaderCenterY, count)),
 			theme.MinText, theme.Secondary, count)
 	} else {
 		s.DrawTime(dst, now)
@@ -60,7 +60,11 @@ func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 
 // DrawContents updates a category without touching the top right clock.
 func (s *Screen) DrawContents(dst *image.RGBA, page browser.Page, layout Layout, focus int) []image.Rectangle {
-	header := image.Rect(theme.Left, theme.SafeY, theme.Right-theme.ClockWidth, theme.FilmNavTop)
+	headingRight := theme.Right - theme.ClockWidth
+	if layout.SideRail {
+		headingRight = theme.FilmRailHeadingRight
+	}
+	header := image.Rect(theme.Left, theme.SafeY, headingRight, theme.FilmNavTop)
 	paint.Fill(dst, header, theme.Background)
 	var countArea image.Rectangle
 	if layout.SideRail {
@@ -71,7 +75,7 @@ func (s *Screen) DrawContents(dst *image.RGBA, page browser.Page, layout Layout,
 			page.Section = parent
 			s.drawHeading(dst.SubImage(header).(*image.RGBA), page)
 		}
-		countArea = image.Rect(header.Max.X, theme.SafeY, theme.SectionHeaderRight-theme.FilmClockWidth, theme.FilmNavTop)
+		countArea = image.Rect(header.Max.X, theme.SafeY, theme.FilmSearchLeft-theme.SettingsGearGap, theme.FilmNavTop)
 		paint.Fill(dst, countArea, theme.Background)
 		first, end := layout.Visible(len(page.Rows), focus)
 		s.drawCount(dst, countArea, theme.HeaderBaseline, layout, first, end)
@@ -85,7 +89,7 @@ func (s *Screen) DrawContents(dst *image.RGBA, page browser.Page, layout Layout,
 	}
 	damage := []image.Rectangle{header, s.drawNav(dst, page, layout, focus), s.drawShelf(dst, page, layout, focus)}
 	if !countArea.Empty() {
-		damage = append(damage, countArea)
+		damage = append(damage, countArea, s.DrawSearch(dst, page, layout, focus))
 	}
 	return damage
 }
@@ -94,12 +98,15 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, pr
 	var damage []image.Rectangle
 	if previous < layout.Navigation || focus < layout.Navigation {
 		damage = append(damage, s.drawNav(dst, page, layout, focus))
+		if layout.SideRail && (previous == layout.SearchIndex() || focus == layout.SearchIndex()) {
+			damage = append(damage, s.DrawSearch(dst, page, layout, focus))
+		}
 	}
 	before, _ := layout.Visible(len(page.Rows), previous)
 	first, end := layout.Visible(len(page.Rows), focus)
 	if before != first {
 		if layout.SideRail {
-			area := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.SectionHeaderRight-theme.FilmClockWidth, theme.FilmNavTop)
+			area := image.Rect(theme.FilmRailHeadingRight, theme.SafeY, theme.FilmSearchLeft-theme.SettingsGearGap, theme.FilmNavTop)
 			paint.Fill(dst, area, theme.Background)
 			s.drawCount(dst, area, theme.HeaderBaseline, layout, first, end)
 			damage = append(damage, area)
@@ -139,7 +146,7 @@ func (s *Screen) drawHeading(dst *image.RGBA, page browser.Page) {
 
 func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, layout Layout, focus int) image.Rectangle {
 	if layout.SideRail {
-		return categoryrail.Draw(dst, s.fonts, s.bold, page.Rows[:layout.Navigation], layout.NavFirst, layout.Active, focus)
+		return categoryrail.Draw(dst, s.fonts, s.bold, page.Rows[:layout.SearchIndex()], layout.NavFirst, layout.Active, focus)
 	}
 	area := image.Rect(theme.Left, theme.FilmNavTop, theme.Right, theme.FilmNavTop+theme.FilmNavHeight)
 	if layout.Navigation == 0 {
@@ -173,6 +180,14 @@ func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, layout Layout, focu
 		s.navButton(dst, box, page.Rows[search].Title, search == focus, false)
 	}
 	return area
+}
+
+func (s *Screen) DrawSearch(dst *image.RGBA, page browser.Page, layout Layout, focus int) image.Rectangle {
+	search := layout.SearchIndex()
+	top := theme.SectionHeaderCenterY - theme.SettingsGearSize/2
+	box := image.Rect(theme.FilmSearchLeft, top, theme.FilmSearchRight, top+theme.SettingsGearSize)
+	categoryrail.DrawItem(dst, s.bold, box, page.Rows[search].Title, false, focus == search && !page.HeaderFocused, true)
+	return box
 }
 
 func (s *Screen) navButton(dst *image.RGBA, box image.Rectangle, label string, focused, selected bool) {
@@ -232,7 +247,7 @@ func (s *Screen) drawCount(dst *image.RGBA, area image.Rectangle, baseline int, 
 		baseline = s.fonts.CenteredBaseline(theme.MinText, theme.SectionHeaderCenterY, count)
 	}
 	x := area.Max.X - s.fonts.Width(theme.MinText, count)
-	s.fonts.Draw(dst, image.Pt(x, baseline), theme.MinText, theme.Secondary, count)
+	s.fonts.Draw(dst.SubImage(area).(*image.RGBA), image.Pt(x, baseline), theme.MinText, theme.Secondary, count)
 }
 
 func (s *Screen) line(dst *image.RGBA, area image.Rectangle, baseline, size int, label string, secondary bool) {

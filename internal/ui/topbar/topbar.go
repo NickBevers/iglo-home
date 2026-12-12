@@ -40,7 +40,11 @@ func DrawSectionTime(dst *image.RGBA, fonts *text.Fonts, now time.Time) image.Re
 }
 
 func drawTime(dst *image.RGBA, fonts *text.Fonts, now time.Time, right int, section bool) image.Rectangle {
-	damage := image.Rect(right-theme.ClockWidth, theme.SafeY, right, theme.HeaderBaseline+theme.HeaderSpacing)
+	left := right - theme.ClockWidth
+	if section {
+		left = theme.SectionMetadataRight - (theme.ClockWidth - theme.FilmClockWidth)
+	}
+	damage := image.Rect(left, theme.SafeY, right, theme.HeaderBaseline+theme.HeaderSpacing)
 	paint.Fill(dst, damage, theme.Background)
 	clock := now.Format(theme.ClockFormat)
 	x := right - fonts.Width(theme.ClockSize, clock)
@@ -52,6 +56,9 @@ func drawTime(dst *image.RGBA, fonts *text.Fonts, now time.Time, right int, sect
 	}
 	fonts.Draw(dst, image.Pt(x, clockY), theme.ClockSize, theme.Text, clock)
 	x -= theme.DateGap + fonts.Width(theme.DateSize, date)
+	if section {
+		x = theme.SectionMetadataRight - fonts.Width(theme.DateSize, date)
+	}
 	fonts.Draw(dst, image.Pt(x, dateY), theme.DateSize, theme.Secondary, date)
 	return damage
 }

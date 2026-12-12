@@ -9,6 +9,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display/oledcare"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/ui/settings"
+	"github.com/NickBevers/iglo-home/internal/ui/settings/playbackdefaults"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
 
@@ -32,11 +33,20 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 		p.screen = renderer
 	}
 	var view settings.View
+	var draft video.TrackDefaults
+	categories := video.PlaybackCategories()
+	defaults := func() playbackdefaults.Categories {
+		page := p.playback.screen()
+		if view.PlaybackEditing {
+			page[view.ContentRow] = playbackCategory(categories[view.ContentRow], draft)
+		}
+		return page
+	}
 	appearance := func() settings.AppearanceOptions {
 		return settings.AppearanceOptions{Animated: p.look.animated, Idle: p.look.idle}
 	}
 	draw := func() image.Rectangle {
-		return p.screen.Draw(frame, p.pages, view, appearance(), p.playback.screen(), p.now())
+		return p.screen.Draw(frame, p.pages, view, appearance(), defaults(), p.now())
 	}
 	if err := screen.Present(frame, draw()); err != nil {
 		return false, err
@@ -60,13 +70,43 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 			if action.Kind == input.Home {
 				return true, nil
 			}
+			editKey := action.Kind == input.Left || action.Kind == input.Right
+			confirmKey := action.Kind == input.OK || action.Kind == input.Back
+			if action.Repeat && view.Selected == settings.PlaybackDefaults && (confirmKey || view.PlaybackEditing && editKey) {
+				continue
+			}
 			if action.Kind == input.Back && !view.PlaybackEditing {
 				return false, nil
 			}
-			changed, message := p.apply(ctx, view, action)
 			prior := view
+			changed, message := p.apply(ctx, view, action)
+			if view.PlaybackEditing {
+				switch action.Kind {
+				case input.Left, input.Right:
+					step := 1
+					if action.Kind == input.Left {
+						step = -1
+					}
+					if view.PlaybackField == 1 {
+						draft.Subtitles = cycleDefault(subtitleDefaults, draft.Subtitles, step)
+					} else {
+						draft.Audio = cycleDefault(audioDefaults, draft.Audio, step)
+					}
+					changed = true
+				case input.OK:
+					if err := p.playback.save(categories[view.ContentRow], draft); err != nil {
+						message = "Could not save playback defaults."
+					} else {
+						view.PlaybackEditing = false
+					}
+					changed = true
+				}
+			}
 			if !changed {
 				view = view.Move(action.Kind, p.look.idle != nil)
+				if !prior.PlaybackEditing && view.PlaybackEditing {
+					draft = p.playback.value(categories[view.ContentRow])
+				}
 			}
 			if message != "" {
 				p.notice(message)
@@ -80,7 +120,7 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 					return false, err
 				}
 			} else if changed || prior != view {
-				damage := p.screen.DrawContent(frame, p.pages, view, appearance(), p.playback.screen())
+				damage := p.screen.DrawContent(frame, p.pages, view, appearance(), defaults())
 				if prior != view {
 					damage = damage.Union(p.screen.DrawSidebar(frame, view))
 				}
@@ -98,20 +138,6 @@ func (p *settingsPane) apply(ctx context.Context, view settings.View, action inp
 			return true, err.Error()
 		}
 		return false, ""
-	}
-	if view.PlaybackEditing && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.OK) {
-		if action.Repeat {
-			return false, ""
-		}
-		step := 1
-		if action.Kind == input.Left {
-			step = -1
-		}
-		category := video.PlaybackCategories()[view.ContentRow]
-		if err := p.playback.change(category, view.PlaybackField == 1, step); err != nil {
-			return true, "Could not save playback defaults."
-		}
-		return true, ""
 	}
 	if view.InContent && view.Selected == settings.Appearance && action.Kind == input.OK {
 		var err error

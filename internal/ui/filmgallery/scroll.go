@@ -73,7 +73,7 @@ func (l Layout) cardWidth(columns int) int {
 func (l Layout) ScrollRegion(count, before, focus, previousNavFirst int) (image.Rectangle, image.Point) {
 	if previousNavFirst != l.NavFirst {
 		if l.SideRail {
-			area := image.Rect(theme.Left, theme.FilmRailCategoryTop, theme.Left+theme.FilmRailWidth, theme.FilmGridBottom)
+			area := image.Rect(theme.Left, theme.FilmRailTop, theme.Left+theme.FilmRailWidth, theme.FilmGridBottom)
 			return area, image.Pt(0, (l.NavFirst-previousNavFirst)*theme.FilmRailPitch)
 		}
 		right := theme.Right
