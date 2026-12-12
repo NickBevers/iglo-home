@@ -251,10 +251,16 @@ func page(items []Item) video.Page {
 func convert(item Item) video.Item {
 	converted := video.Item{
 		ID: item.ID, Title: item.Name, SeriesTitle: item.SeriesName, Overview: item.Overview,
-		Year: item.ProductionYear, Season: item.ParentIndexNumber, Episode: item.IndexNumber,
+		Year:     item.ProductionYear,
 		Resume:   time.Duration(min(item.UserData.PlaybackPositionTicks, (1<<63-1)/100)) * 100,
 		Duration: time.Duration(min(item.RunTimeTicks, (1<<63-1)/100)) * 100,
 		Watched:  item.UserData.Played,
+	}
+	if item.ParentIndexNumber != nil {
+		converted.Season = *item.ParentIndexNumber
+	}
+	if item.IndexNumber != nil {
+		converted.Episode = *item.IndexNumber
 	}
 	if len(item.BackdropImageTags) > 0 {
 		converted.Backdrop, converted.HasBackdrop = item.BackdropImageTags[0], true

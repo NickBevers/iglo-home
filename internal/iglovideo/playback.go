@@ -46,13 +46,15 @@ type Media struct {
 	SubtitleTracks []SubtitleTrack `json:"subtitle_tracks"`
 }
 
-// VideoStream is media.video. Every field can be null. The frame rate and
-// colour fields are additive v1 fields, read from docs/video/api-v1.md on
-// Iglo-OS branch feat-video-install on 2026-12-11.
+// VideoStream is media.video. Every field can be null. Width and height
+// are coded pixels. Checked against Iglo Video v1 at Iglo-OS 852b8d4
+// on 2026-12-12.
 type VideoStream struct {
 	Codec          *string    `json:"codec"`
 	Profile        *string    `json:"profile"`
 	BitDepth       *int       `json:"bit_depth"`
+	Width          int        `json:"width"`
+	Height         int        `json:"height"`
 	HDRFormat      *string    `json:"hdr_format"`
 	FrameRate      *FrameRate `json:"frame_rate"`
 	ColorRange     *string    `json:"color_range"`
@@ -86,9 +88,12 @@ type PlaybackInfo struct {
 // UnplayableError carries the typed reason of a negative verdict.
 type UnplayableError struct{ Reason string }
 
+func (e *UnplayableError) Unwrap() error { return video.ErrUnplayable }
+
 var unplayableText = map[string]string{
 	"unsupported_container":    "Iglo Video can't stream this file's container.",
 	"unsupported_video_codec":  "Iglo Video can't stream this file's video codec.",
+	"unsupported_on_device":    "This TV can't play this file directly.",
 	"missing_video_track":      "This file has no video track.",
 	"probe_failed":             "Iglo Video could not read this file.",
 	"episode_boundary_unknown": "This episode shares a file with another one. Play the first episode of the file instead.",
@@ -211,6 +216,18 @@ func eventID() string {
 	var data [12]byte
 	_, _ = rand.Read(data[:])
 	return "ev_" + hex.EncodeToString(data[:])
+}
+
+// The manual watched route and idempotent event ID were checked against
+// Iglo Video v1 in docs/video/api-v1.md on 2026-12-11.
+func (c *Client) watchMarker(item string) func(context.Context) error {
+	body := struct {
+		EventID string `json:"event_id"`
+	}{EventID: eventID()}
+	route := "/items/" + url.PathEscape(item) + "/watched"
+	return func(ctx context.Context) error {
+		return c.post(ctx, route, body, nil)
+	}
 }
 
 var errClosed = &Error{Status: 409, Code: "session_closed", Message: "This play session is closed."}

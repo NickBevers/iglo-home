@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,8 @@ type Config struct {
 	Music    Music    `json:"music"`
 	StateDir string   `json:"state_dir"`
 	Jellyfin Jellyfin `json:"jellyfin"`
+	// InvalidJellyfin records a malformed fallback block in Iglo Video mode.
+	InvalidJellyfin bool `json:"-"`
 	// VideoProvider picks the service behind Films and series: "jellyfin"
 	// (the default) or "iglo-video".
 	VideoProvider string    `json:"video_provider"`
@@ -77,6 +80,10 @@ type Jellyfin struct {
 	SubtitleLanguage string                        `json:"subtitle_language"`
 }
 
+func (j Jellyfin) Configured() bool {
+	return j.URL != "" || j.Discover
+}
+
 // IgloVideo configures the Iglo Video service of Iglo-OS.
 type IgloVideo struct {
 	Address          string                        `json:"address"`
@@ -102,7 +109,11 @@ func Load(path string) (Config, error) {
 	defer file.Close()
 	decoder := json.NewDecoder(file)
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&cfg); err != nil {
+	input := struct {
+		*Config
+		Jellyfin json.RawMessage `json:"jellyfin"`
+	}{Config: &cfg}
+	if err := decoder.Decode(&input); err != nil {
 		return Config{}, fmt.Errorf("read config: %w", err)
 	}
 	if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
@@ -112,6 +123,17 @@ func Load(path string) (Config, error) {
 	case "", "jellyfin", "iglo-video":
 	default:
 		return Config{}, errors.New(`video_provider must be "jellyfin" or "iglo-video"`)
+	}
+	if len(input.Jellyfin) != 0 {
+		settings := json.NewDecoder(bytes.NewReader(input.Jellyfin))
+		settings.DisallowUnknownFields()
+		if err := settings.Decode(&cfg.Jellyfin); err != nil {
+			if cfg.VideoProvider != "iglo-video" {
+				return Config{}, fmt.Errorf("read jellyfin config: %w", err)
+			}
+			cfg.Jellyfin = Jellyfin{}
+			cfg.InvalidJellyfin = true
+		}
 	}
 	return cfg, nil
 }

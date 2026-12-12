@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -46,20 +47,57 @@ func (f *films) detail(client video.Catalog, previous video.Item, next catalogLo
 		if item.HasBackdrop || item.Backdrop != "" {
 			page.detailArt[1] = detailArtwork(client, item, video.Backdrop, item.Backdrop, image.Pt(960, 540))
 		}
-		add := func(label string, kind filmdetail.ActionKind, offset time.Duration) {
+		start := item.Resume
+		var fallback *fallbackTitle
+		source, canFallback := client.(fallbackSource)
+		if f.Fallback != nil && canFallback {
+			// A fresh playback verdict still runs when the user presses Play.
+			err := source.CheckPlayable(ctx, item.ID, item.Revision)
+			switch {
+			case errors.Is(err, video.ErrUnplayable):
+				fallback = f.findFallback(ctx, source, item)
+				if fallback == nil {
+					page.notice = err.Error()
+				}
+			case errors.Is(err, video.ErrSignedOut):
+				return catalogPage{}, err
+			}
+		}
+		var hint string
+		if fallback != nil {
+			start = fallback.item.Resume
+			hint = "Plays through Jellyfin"
+			page.notice = hint
+		}
+		add := func(label string, kind filmdetail.ActionKind, resume bool) {
 			state.Actions = append(state.Actions, filmdetail.Action{Label: label, Kind: kind})
 			page.entries = append(page.entries, catalogEntry{
-				row: browser.Row{Title: label},
+				row: browser.Row{Title: label, Detail: hint},
 				play: func(ctx context.Context, actions <-chan input.Action, art image.Image) error {
-					return f.play(ctx, client, item, offset, art, actions)
+					var offset time.Duration
+					if resume && item.Resume >= time.Second {
+						offset = item.Resume
+					}
+					err := f.play(ctx, client, item, offset, art, actions)
+					if f.Fallback == nil || !canFallback || !errors.Is(err, video.ErrUnplayable) {
+						return err
+					}
+					target := fallback
+					if target == nil {
+						target = f.findFallback(ctx, source, item)
+					}
+					if target == nil {
+						return err
+					}
+					return f.playFallback(ctx, source, item, target, resume, art, actions)
 				},
 			})
 		}
-		if item.Resume >= time.Second {
-			add("Resume at "+dashboardTime(item.Resume), filmdetail.Play, item.Resume)
-			add("Play from the beginning", filmdetail.Restart, 0)
+		if start >= time.Second {
+			add("Resume at "+dashboardTime(start), filmdetail.Play, true)
+			add("Play from the beginning", filmdetail.Restart, false)
 		} else {
-			add("Play", filmdetail.Play, 0)
+			add("Play", filmdetail.Play, false)
 		}
 		if next != nil {
 			state.Actions = append(state.Actions, filmdetail.Action{Label: "Next episode", Kind: filmdetail.NextEpisode})

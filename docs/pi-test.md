@@ -58,6 +58,31 @@ card for your existing installation.
     file during playback.
   - An external subtitle loads and shows, and an anime episode plays with
     Japanese audio and English subtitles.
+- To test Jellyfin fallback, keep the same media in both libraries. Save
+  a Jellyfin sign in with Quick Connect, select `iglo-video` again, and keep
+  `jellyfin.url` or `jellyfin.discover` in the config. Open a title that
+  Iglo Video reports as unsupported, then try a Hi10P H.264 title that
+  Iglo Video can stream. Check for **Plays through Jellyfin**. Stop
+  playback and confirm Jellyfin ends the transcode.
+- Use a title with a matching provider ID, then one with only matching
+  title and year. For an episode, also match the series name, season
+  number and episode number. Try 10 bit HEVC to confirm the TV still
+  plays it through Iglo Video.
+- Try 4K H.264 and confirm it plays through Jellyfin. Iglo Video v1
+  reports coded width and height as of Iglo-OS `852b8d4`, checked on
+  2026-12-12. Older catalogue entries may need a rescan to get the size.
+- Reopen the title and confirm that **Resume** uses Jellyfin's position.
+  Iglo Video cannot save fallback resume because the TV uses the
+  Jellyfin session for playback progress.
+  After playback passes the watched threshold or ends, confirm that Iglo
+  Video marks the title watched. If Jellyfin treats a file containing
+  multiple episodes as one episode, only that episode is marked watched.
+- Try a title with no Jellyfin match and one with duplicate matches.
+  Both should show the original unplayable message. Remove the Jellyfin
+  settings and confirm that Hi10P and 4K H.264 show **This TV can't play
+  this file directly.** Try a supported Iglo Video stream outside the
+  Jellyfin profile, such as VP9 in WebM. With fallback disabled the TV
+  still hands it to mpv.
 - Configure the Iglo Home phone remote. Use it to move focus and enter
   search text on the TV.
 - Pair Moonlight with Wolf if needed. Start a game, quit and confirm that
