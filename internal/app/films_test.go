@@ -305,13 +305,13 @@ func TestCursorMoreAndScanning(t *testing.T) {
 }
 
 // runCatalog runs the catalogue on the image display until it returns.
-func runCatalog(t *testing.T, root catalogLoader, actions chan input.Action) <-chan error {
+func runCatalog(t *testing.T, screen display.Display, root catalogLoader, actions chan input.Action) <-chan error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
 	go func() {
-		_, err := (catalogContext{imagedisplay.New(), image.NewRGBA(display.Bounds()), actions, nil}).run(ctx, "Films and series", root)
+		_, err := (catalogContext{screen, image.NewRGBA(display.Bounds()), actions, nil}).run(ctx, "Films and series", root)
 		done <- err
 	}()
 	return done
@@ -325,6 +325,35 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 			t.Fatalf("timed out waiting for %s", what)
 		}
 		time.Sleep(2 * time.Millisecond)
+	}
+}
+
+type catalogPaintDisplay struct {
+	*imagedisplay.Display
+	fullFrames chan struct{}
+}
+
+func (d *catalogPaintDisplay) Present(frame *image.RGBA, regions ...image.Rectangle) error {
+	if err := d.Display.Present(frame, regions...); err != nil {
+		return err
+	}
+	if len(regions) == 1 && regions[0] == display.Bounds() {
+		d.fullFrames <- struct{}{}
+	}
+	return nil
+}
+
+func (d *catalogPaintDisplay) waitForPage(t *testing.T) {
+	t.Helper()
+	timeout := time.NewTimer(3 * time.Second)
+	defer timeout.Stop()
+	// A route paints its loading state and then the page with its rows.
+	for range 2 {
+		select {
+		case <-d.fullFrames:
+		case <-timeout.C:
+			t.Fatal("timed out waiting for the catalogue page")
+		}
 	}
 }
 
@@ -344,29 +373,33 @@ func TestSignedOutDropsTheRouteStack(t *testing.T) {
 				entry := link("Movies", "", func(context.Context) (catalogPage, error) {
 					return catalogPage{title: "Movies", entries: []catalogEntry{
 						link("Deeper", "", child),
-						command("Play", func(context.Context, <-chan input.Action) error {
-							signedOut.Store(true)
-							return video.ErrSignedOut
-						}),
+						{
+							row: browser.Row{Title: "Play"},
+							play: func(context.Context, <-chan input.Action, image.Image) error {
+								signedOut.Store(true)
+								return video.ErrSignedOut
+							},
+						},
 					}}, nil
 				})
 				return catalogPage{title: "Films and series", entries: []catalogEntry{entry}}, nil
 			}
 			actions := make(chan input.Action, 4)
-			done := runCatalog(t, root, actions)
-			waitFor(t, "the root", func() bool { return roots.Load() == 1 })
-			time.Sleep(50 * time.Millisecond)
+			screen := &catalogPaintDisplay{
+				Display:    imagedisplay.New(),
+				fullFrames: make(chan struct{}, 8),
+			}
+			done := runCatalog(t, screen, root, actions)
+			screen.waitForPage(t)
 			actions <- input.Action{Kind: input.OK}
-			time.Sleep(50 * time.Millisecond)
+			screen.waitForPage(t)
 			if from == "open" {
 				signedOut.Store(true)
 			} else {
 				actions <- input.Action{Kind: input.Down}
-				time.Sleep(20 * time.Millisecond)
 			}
 			actions <- input.Action{Kind: input.OK}
 			waitFor(t, "the root again", func() bool { return roots.Load() == 2 })
-			time.Sleep(50 * time.Millisecond)
 			// One Back leaves the section: no route of the old sign in is left.
 			actions <- input.Action{Kind: input.Back}
 			select {
@@ -395,7 +428,7 @@ func TestRefreshKeepsRowsWhileUnavailable(t *testing.T) {
 		}}, nil
 	}
 	actions := make(chan input.Action, 2)
-	done := runCatalog(t, root, actions)
+	done := runCatalog(t, imagedisplay.New(), root, actions)
 	waitFor(t, "failed refreshes", func() bool { return loads.Load() >= 4 })
 	actions <- input.Action{Kind: input.OK}
 	waitFor(t, "the kept row to open", func() bool { return opened.Load() == 1 })
