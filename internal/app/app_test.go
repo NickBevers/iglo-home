@@ -10,6 +10,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	imagedisplay "github.com/NickBevers/iglo-home/internal/display/image"
+	"github.com/NickBevers/iglo-home/internal/display/oledcare"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 	"github.com/NickBevers/iglo-home/internal/ui/homecards"
@@ -77,11 +78,11 @@ func TestRunPresentsEachMove(t *testing.T) {
 			}
 			close(actions)
 			path := filepath.Join(t.TempDir(), "appearance")
-			if err := run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{path: path}, dashboardSources{}, preferences); err != nil {
+			if err := run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{path: path}, dashboardSources{}, preferences, nil); err != nil {
 				t.Fatal(err)
 			}
 			want := image.NewRGBA(display.Bounds())
-			drawer.Draw(want, preferences, test.view, test.on, now())
+			drawer.Draw(want, preferences, test.view, settings.AppearanceOptions{Animated: test.on}, now())
 			if got := screen.Snapshot(display.Bounds()); !bytes.Equal(got.Pix, want.Pix) {
 				t.Fatal("the Settings frame differs from a full draw of the expected view")
 			}
@@ -92,5 +93,27 @@ func TestRunPresentsEachMove(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestIdleDimmingSettingSavesAcrossRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "idle-dimming")
+	for _, want := range []oledcare.Level{oledcare.Off, oledcare.Light, oledcare.Medium, oledcare.Strong} {
+		idle := oledcare.New(imagedisplay.New())
+		actions := make(chan input.Action, 4)
+		for _, kind := range []input.Kind{input.Up, input.OK, input.Down, input.OK} {
+			actions <- input.Action{Kind: kind}
+		}
+		close(actions)
+		if err := Run(t.Context(), idle.Output(), actions, Options{IdleDisplay: idle, IdlePath: path}); err != nil {
+			t.Fatal(err)
+		}
+		look := appearance{}
+		if err := look.loadIdle(path); err != nil || *look.idle != want {
+			t.Fatalf("wanted saved idle level %v, got %+v and %v", want, look, err)
+		}
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+			t.Fatalf("idle preference mode: %v, %v", info, err)
+		}
 	}
 }

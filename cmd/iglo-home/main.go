@@ -22,6 +22,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/config"
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/display/drm"
+	"github.com/NickBevers/iglo-home/internal/display/oledcare"
 	"github.com/NickBevers/iglo-home/internal/display/web"
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/iglovideo"
@@ -81,10 +82,13 @@ func runWeb(ctx context.Context, address string, cfg config.Config, source strin
 	}()
 	log.Printf("Web display at http://%s", listener.Addr())
 	mode := fmt.Sprintf("Web %d × %d", display.Width, display.Height)
-	options, setupErr := appOptions(screen, cfg, source, mode, false)
+	idle := oledcare.New(screen)
+	output := idle.Output()
+	options, setupErr := appOptions(output, cfg, source, mode, false)
+	options.IdleDisplay = idle
 	var appErr error
 	if setupErr == nil {
-		appErr = runApp(ctx, screen, actions, options, cfg)
+		appErr = runApp(ctx, output, actions, options, cfg)
 	} else {
 		appErr = setupErr
 	}
@@ -129,9 +133,12 @@ func runTV(ctx context.Context, cfg config.Config, source string) (result error)
 			stop()
 		}
 	}()
-	options, err := appOptions(screen, cfg, source, screen.Mode(), true)
+	idle := oledcare.New(screen)
+	output := idle.Output()
+	options, err := appOptions(output, cfg, source, screen.Mode(), true)
 	if err == nil {
-		err = runApp(ctx, screen, actions, options, cfg)
+		options.IdleDisplay = idle
+		err = runApp(ctx, output, actions, options, cfg)
 	}
 	stop()
 	return errors.Join(err, <-inputErrors)
@@ -148,6 +155,7 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		stateDir = filepath.Join(base, "iglo-home")
 	}
 	options.AppearancePath = filepath.Join(stateDir, "animated-background")
+	options.IdlePath = filepath.Join(stateDir, "idle-dimming")
 	player := &mpv.Player{
 		Display: screen, DRM: tv, Binary: cfg.MPV.Binary,
 		DRMDevice: cfg.DRM.Device, DRMConnector: cfg.DRM.Connector, DRMMode: cfg.MPV.DRMMode,

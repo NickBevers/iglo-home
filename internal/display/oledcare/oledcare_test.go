@@ -1,0 +1,133 @@
+package oledcare
+
+import (
+	"context"
+	"image"
+	"image/color"
+	"testing"
+	"time"
+
+	"github.com/NickBevers/iglo-home/internal/display"
+	imagedisplay "github.com/NickBevers/iglo-home/internal/display/image"
+	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
+)
+
+func TestDimPreservesChangesAndRestoresOriginal(t *testing.T) {
+	backend := imagedisplay.New()
+	screen := New(backend)
+	if err := screen.SetLevel(Strong); err != nil {
+		t.Fatal(err)
+	}
+	frame := image.NewRGBA(display.Bounds())
+	pixel := color.RGBA{R: 240, G: 160, B: 80, A: 255}
+	frame.SetRGBA(0, 0, pixel)
+	if err := screen.Present(frame); err != nil {
+		t.Fatal(err)
+	}
+	last := screen.lastInput
+	region := image.Rect(0, 0, 1, 1)
+	at := func() color.RGBA { return backend.Snapshot(region).RGBAAt(0, 0) }
+	if _, err := screen.advance(last.Add(theme.OLEDIdleDelay - time.Second)); err != nil || at() != pixel {
+		t.Fatalf("changed before idle timeout: color %v, error %v", at(), err)
+	}
+	if _, err := screen.advance(last.Add(theme.OLEDIdleDelay + time.Second)); err != nil || at() != (color.RGBA{60, 40, 20, 255}) {
+		t.Fatalf("strong dim: color %v, error %v", at(), err)
+	}
+	pixel = color.RGBA{R: 200, G: 100, B: 40, A: 255}
+	frame.SetRGBA(0, 0, pixel)
+	if err := screen.Present(frame, region); err != nil || at() != (color.RGBA{50, 25, 10, 255}) || screen.lastInput != last {
+		t.Fatalf("partial update while dimmed: color %v, error %v", at(), err)
+	}
+	if woke, err := screen.activity(last.Add(2 * time.Minute)); !woke || err != nil || at() != pixel {
+		t.Fatalf("wake: %v, color %v, error %v", woke, at(), err)
+	}
+}
+
+func TestWakeConsumesNavigationAndRepeats(t *testing.T) {
+	backend := imagedisplay.New()
+	screen := New(backend)
+	if err := screen.SetLevel(Medium); err != nil {
+		t.Fatal(err)
+	}
+	if err := screen.Present(image.NewRGBA(display.Bounds())); err != nil {
+		t.Fatal(err)
+	}
+	screen.lastInput = time.Now().Add(-2 * time.Minute)
+	if _, err := screen.advance(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	incoming := make(chan input.Action, 3)
+	outgoing := make(chan input.Action, 3)
+	incoming <- input.Action{Kind: input.OK}
+	incoming <- input.Action{Kind: input.OK, Repeat: true}
+	incoming <- input.Action{Kind: input.OK}
+	close(incoming)
+	if err := screen.Filter(context.Background(), incoming, outgoing); err != nil {
+		t.Fatal(err)
+	}
+	action, ok := <-outgoing
+	if !ok || action.Kind != input.OK || action.Repeat || len(outgoing) != 0 {
+		t.Fatalf("expected only the second distinct OK, got %+v and %d more", action, len(outgoing))
+	}
+}
+
+func TestDimSuspendsWhileDisplayIsReleased(t *testing.T) {
+	screen := New(imagedisplay.New())
+	if err := screen.SetLevel(Strong); err != nil {
+		t.Fatal(err)
+	}
+	frame := image.NewRGBA(display.Bounds())
+	if err := screen.Present(frame); err != nil {
+		t.Fatal(err)
+	}
+	if err := screen.Release(); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Hour)
+	if next, err := screen.advance(later); next != 0 || err != nil || screen.step != 0 {
+		t.Fatalf("idle timer ran during playback: delay %v, error %v, step %d", next, err, screen.step)
+	}
+	if err := screen.Acquire(); err != nil {
+		t.Fatal(err)
+	}
+	if err := screen.Present(frame); err != nil {
+		t.Fatal(err)
+	}
+	if next, err := screen.advance(screen.lastInput); next != theme.OLEDIdleDelay || err != nil {
+		t.Fatalf("first menu frame did not reset the idle period: delay %v, error %v", next, err)
+	}
+}
+
+type playbackBackend struct {
+	*imagedisplay.Display
+	hdrReleased bool
+}
+
+func (b *playbackBackend) PlaybackMode(float64) (string, string, string) {
+	return "3840x2160@24", "/dev/dri/card0", "HDMI-A-1"
+}
+func (b *playbackBackend) ReleaseWithFrame(*image.RGBA) error { return b.Release() }
+func (b *playbackBackend) ReleaseHDR10Frame(*image.RGBA) error {
+	b.hdrReleased = true
+	return b.Release()
+}
+func (b *playbackBackend) UpdateReleasedFrame(*image.RGBA) {}
+
+func TestDecoratorMaintainsHDRPlaybackInterfaces(t *testing.T) {
+	backend := &playbackBackend{Display: imagedisplay.New()}
+	screen := New(backend)
+	output, ok := screen.Output().(playbackDisplay)
+	if !ok {
+		t.Fatal("DRM hardware capabilities were lost")
+	}
+	if mode, device, connector := output.PlaybackMode(24); mode != "3840x2160@24" || device != "/dev/dri/card0" || connector != "HDMI-A-1" {
+		t.Fatalf("unexpected playback mode %q, %q, %q", mode, device, connector)
+	}
+	if err := output.ReleaseHDR10Frame(image.NewRGBA(display.Bounds())); err != nil || !backend.hdrReleased || !screen.released {
+		t.Fatalf("HDR playback did not release the display: %v", err)
+	}
+	if err := output.Acquire(); err != nil || screen.released {
+		t.Fatalf("could not restore the menu display: %v", err)
+	}
+}

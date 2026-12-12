@@ -452,3 +452,11 @@ var (
 	SettingsReadyFill    = color.RGBA{R: 33, G: 46, B: 43, A: 255}
 	SettingsReadyText    = color.RGBA{R: 210, G: 240, B: 229, A: 255}
 )
+
+const (
+	SettingsOLEDGap        = 12
+	SettingsOLEDLevelWidth = 180
+	OLEDIdleDelay          = time.Minute
+	OLEDFadeSteps          = 8
+	OLEDFadeInterval       = 110 * time.Millisecond
+)
