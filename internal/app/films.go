@@ -36,12 +36,13 @@ type FilmsOptions struct {
 
 type films struct {
 	FilmsOptions
-	mu             sync.Mutex
-	pending        *video.SignIn
-	polling        bool
-	nextPoll       time.Time
-	now            func() time.Time
-	recentPlayback map[string]time.Time
+	mu               sync.Mutex
+	pending          *video.SignIn
+	polling          bool
+	nextPoll         time.Time
+	now              func() time.Time
+	recentPlayback   map[string]time.Time
+	playbackDefaults *playbackDefaults
 }
 
 func newFilms(opts FilmsOptions) *films { return &films{FilmsOptions: opts} }
@@ -321,7 +322,7 @@ func (f *films) play(ctx context.Context, client video.Catalog, item video.Item,
 		return errors.New("Video playback is unavailable.")
 	}
 	languages := video.Languages{Audio: f.AudioLanguage, Subtitles: f.SubtitleLanguage}
-	languages, err := playbackLanguages(ctx, client, item.ID, languages, f.LibraryLanguages)
+	languages, err := f.resolvePlaybackLanguages(ctx, client, item, languages, f.LibraryLanguages)
 	if err != nil {
 		return err
 	}
@@ -330,35 +331,44 @@ func (f *films) play(ctx context.Context, client video.Catalog, item video.Item,
 	})
 }
 
-func playbackLanguages(ctx context.Context, client video.Catalog, id string, defaults video.Languages, libraries map[string]video.Languages) (video.Languages, error) {
-	keys, err := client.LibraryKeys(ctx, id)
+func (f *films) resolvePlaybackLanguages(ctx context.Context, client video.Catalog, item video.Item, defaults video.Languages, libraries map[string]video.Languages) (video.Languages, error) {
+	keys, err := client.LibraryKeys(ctx, item.ID)
 	if err != nil && (len(libraries) != 0 || ctx.Err() != nil || video.SignedOut(err)) {
 		return video.Languages{}, err
 	}
+	category := video.CategoryForPlayback(item.Kind, keys)
+	languages := categoryLanguages(category, keys, defaults, libraries)
+	saved := f.playbackDefaults.value(category)
+	languages = saved.Apply(languages)
+	if category == video.MoviesPlayback || category == video.SeriesPlayback {
+		dutch := f.playbackDefaults.value(video.DutchPlayback)
+		languages.PreferOriginalDutch = languages.PreferOriginalDutch || dutch != (video.TrackDefaults{})
+		languages.DutchTrackDefaults = dutch
+	}
+	return languages, nil
+}
+
+func categoryLanguages(category video.PlaybackCategory, keys []string, defaults video.Languages, libraries map[string]video.Languages) video.Languages {
 	for _, key := range keys {
 		if preference, ok := libraries[strings.ToLower(key)]; ok {
 			preference.StrictSubtitles = preference.Subtitles != ""
-			return preference, nil
+			return preference
 		}
 	}
-	for _, key := range keys {
-		switch strings.ToLower(strings.TrimSpace(key)) {
-		case "anime", "anime movies", "anime films", "anime series":
-			return video.Languages{Audio: video.Japanese, Subtitles: video.English, StrictSubtitles: true}, nil
-		case "dutch", "nederlands", "dutch movies", "dutch series":
-			return video.Languages{Audio: video.Dutch, Subtitles: video.Dutch, StrictSubtitles: true}, nil
-		}
+	builtin := category.Defaults()
+	if category == video.AnimePlayback || category == video.DutchPlayback {
+		return video.Languages{Audio: builtin.Audio, Subtitles: builtin.Subtitles, StrictSubtitles: true}
 	}
 	custom := defaults.Audio != "" || defaults.Subtitles != ""
 	if defaults.Audio == "" {
-		defaults.Audio = video.English
+		defaults.Audio = builtin.Audio
 	}
 	if defaults.Subtitles == "" {
-		defaults.Subtitles = video.English
+		defaults.Subtitles = builtin.Subtitles
 	}
 	defaults.StrictSubtitles = true
 	defaults.PreferOriginalDutch = !custom
-	return defaults, nil
+	return defaults
 }
 
 func (f *films) playTitle(ctx context.Context, item video.Item, offset time.Duration, art image.Image, actions <-chan input.Action, stopUnstarted bool, prepare func(context.Context) (video.Playback, error)) error {

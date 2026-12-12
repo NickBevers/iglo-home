@@ -10,6 +10,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
+	"github.com/NickBevers/iglo-home/internal/ui/settings/playbackdefaults"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
@@ -19,10 +20,11 @@ const (
 	Remote
 	Services
 	About
+	PlaybackDefaults
 	tabCount
 )
 
-var labels = [tabCount]string{"Appearance", "Display", "Remote", "Services", "About"}
+var labels = [tabCount]string{"Appearance", "Display", "Remote", "Services", "About", "Playback defaults"}
 
 type Row struct {
 	Label, Detail, Value string
@@ -50,9 +52,14 @@ type View struct {
 	Selected, Focus int
 	InContent       bool
 	ContentRow      int
+	PlaybackEditing bool
+	PlaybackField   int
 }
 
 func (v View) Move(kind input.Kind, hasIdle bool) View {
+	if v.InContent && v.Selected == PlaybackDefaults {
+		return v.movePlayback(kind)
+	}
 	if v.InContent {
 		switch {
 		case kind == input.Up && v.ContentRow == IdleDimming:
@@ -72,7 +79,37 @@ func (v View) Move(kind input.Kind, hasIdle bool) View {
 	case input.OK:
 		v.Selected = v.Focus
 	case input.Down:
-		v.InContent = v.Selected == Appearance && v.Focus == Appearance
+		v.InContent = v.Selected == v.Focus && (v.Selected == Appearance || v.Selected == PlaybackDefaults)
+		if v.InContent {
+			v.ContentRow = 0
+		}
+	}
+	return v
+}
+
+func (v View) movePlayback(kind input.Kind) View {
+	if v.PlaybackEditing {
+		switch kind {
+		case input.Up:
+			v.PlaybackField = 0
+		case input.Down:
+			v.PlaybackField = 1
+		case input.Back:
+			v.PlaybackEditing = false
+		}
+		return v
+	}
+	switch kind {
+	case input.Up:
+		if v.ContentRow == 0 {
+			v.InContent = false
+		} else {
+			v.ContentRow--
+		}
+	case input.Down:
+		v.ContentRow = min(len(playbackdefaults.Categories{})-1, v.ContentRow+1)
+	case input.OK:
+		v.PlaybackEditing, v.PlaybackField = true, 0
 	}
 	return v
 }
@@ -80,6 +117,7 @@ func (v View) Move(kind input.Kind, hasIdle bool) View {
 type Screen struct {
 	regular, bold *text.Fonts
 	tabWidths     [tabCount]int
+	playback      playbackdefaults.Screen
 }
 
 func New() (*Screen, error) {
@@ -91,19 +129,19 @@ func New() (*Screen, error) {
 	if err != nil {
 		return nil, err
 	}
-	screen := &Screen{regular: regular, bold: bold}
+	screen := &Screen{regular: regular, bold: bold, playback: playbackdefaults.New(regular, bold)}
 	for index, label := range labels {
 		screen.tabWidths[index] = bold.Width(theme.SettingsTabText, label) + 2*theme.SettingsTabPad
 	}
 	return screen, nil
 }
 
-func (s *Screen) Draw(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions, now time.Time) image.Rectangle {
+func (s *Screen) Draw(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions, defaults playbackdefaults.Categories, now time.Time) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.Background)
 	s.drawTitle(dst)
 	s.DrawTime(dst, now)
 	s.DrawTabs(dst, view)
-	s.DrawContent(dst, pages, view, appearance)
+	s.DrawContent(dst, pages, view, appearance, defaults)
 	return dst.Bounds()
 }
 
@@ -155,9 +193,13 @@ func (s *Screen) DrawTabs(dst *image.RGBA, view View) image.Rectangle {
 	return area
 }
 
-func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions) image.Rectangle {
+func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions, defaults playbackdefaults.Categories) image.Rectangle {
 	area := image.Rect(theme.Left-theme.FocusRing, theme.SettingsContentY-theme.FocusRing, theme.Right+theme.FocusRing, theme.Bottom)
 	paint.Fill(dst, area, theme.Background)
+	if view.Selected == PlaybackDefaults {
+		s.playback.Draw(dst, defaults, playbackdefaults.View{Focused: view.InContent, Editing: view.PlaybackEditing, Category: view.ContentRow, Field: view.PlaybackField})
+		return area
+	}
 	if view.Selected == Appearance {
 		s.drawAppearance(dst, view, appearance)
 		return area

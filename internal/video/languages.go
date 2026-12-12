@@ -17,6 +17,7 @@ type Languages struct {
 	Subtitles string
 	// PreferOriginalDutch uses the source's default audio language when it is Dutch.
 	PreferOriginalDutch bool
+	DutchTrackDefaults  TrackDefaults
 	// StrictSubtitles leaves subtitles off when no preferred language is available.
 	StrictSubtitles bool
 }
@@ -24,6 +25,7 @@ type Languages struct {
 func (l Languages) ForOriginal(tag string) Languages {
 	if l.PreferOriginalDutch && MatchesLanguage(tag, Dutch) {
 		l.Audio, l.Subtitles, l.StrictSubtitles = Dutch, Dutch, true
+		l = l.DutchTrackDefaults.Apply(l)
 	}
 	return l
 }

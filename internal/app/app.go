@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"log"
 	"runtime"
 	"slices"
 	"time"
@@ -19,20 +20,22 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 	"github.com/NickBevers/iglo-home/internal/ui/homecards"
 	"github.com/NickBevers/iglo-home/internal/ui/settings"
+	"github.com/NickBevers/iglo-home/internal/video"
 )
 
 type Options struct {
-	Version        string
-	Mode           string
-	TV             bool
-	Play           func(context.Context, <-chan input.Action) error
-	Films          FilmsOptions
-	Music          *music.Client
-	Games          *games.Client
-	Phone          string
-	AppearancePath string
-	IdlePath       string
-	IdleDisplay    *oledcare.Screen
+	Version              string
+	Mode                 string
+	TV                   bool
+	Play                 func(context.Context, <-chan input.Action) error
+	Films                FilmsOptions
+	Music                *music.Client
+	Games                *games.Client
+	Phone                string
+	AppearancePath       string
+	PlaybackDefaultsPath string
+	IdlePath             string
+	IdleDisplay          *oledcare.Screen
 }
 
 func Run(ctx context.Context, screen display.Display, actions <-chan input.Action, options Options) error {
@@ -48,8 +51,13 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	setSetup(sections, home.Games, "Install Moonlight and set games.host in the settings file to connect to Wolf.")
 	var media [home.SectionCount]catalogLoader
 	sources := dashboardSources{music: options.Music}
+	playback, err := readPlaybackDefaults(options.PlaybackDefaultsPath)
+	if err != nil {
+		log.Print("Could not read playback defaults. Using category defaults.")
+	}
 	if options.Films.Provider != nil {
 		sources.films = newFilms(options.Films)
+		sources.films.playbackDefaults = playback
 		media[home.Films] = sources.films.root
 		enableSection(sections, home.Films, options.Films.Provider.Name(), "Continue watching, browse your libraries or find a film or series.")
 	}
@@ -69,7 +77,7 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	pages := settingsPages(sections, options)
 	if options.IdleDisplay == nil {
-		return run(ctx, screen, actions, sections, time.Now, options.Play, media, control, look, sources, pages, nil)
+		return run(ctx, screen, actions, sections, time.Now, options.Play, media, control, look, sources, pages, playback, nil)
 	}
 	if err := look.loadIdle(options.IdlePath); err != nil {
 		return err
@@ -87,12 +95,12 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		}
 		filterErrors <- filterErr
 	}()
-	err = run(ctx, screen, filtered, sections, time.Now, options.Play, media, control, look, sources, pages, options.IdleDisplay)
+	err = run(ctx, screen, filtered, sections, time.Now, options.Play, media, control, look, sources, pages, playback, options.IdleDisplay)
 	stop()
 	return errors.Join(err, <-filterErrors)
 }
 
-func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error, look appearance, sources dashboardSources, preferences settings.Pages, idle *oledcare.Screen) error {
+func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error, look appearance, sources dashboardSources, preferences settings.Pages, playback *playbackDefaults, idle *oledcare.Screen) error {
 	shell, err := home.New(sections)
 	if err != nil {
 		return err
@@ -122,7 +130,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	draw := func() image.Rectangle {
 		if view.InPane {
-			return settingsScreen.Draw(frame, preferences, settingsView, settingsAppearance(), now())
+			return settingsScreen.Draw(frame, preferences, settingsView, settingsAppearance(), playback.screen(), now())
 		}
 		return launcher.Draw(frame, content, view.Section, now(), elapsed())
 	}
@@ -355,8 +363,34 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				clock.Reset(untilNextMinute(now()))
 				continue
 			}
-			if view.InPane && action.Kind != input.Back && action.Kind != input.Home {
-				if settingsView.InContent && action.Kind == input.OK {
+			if view.InPane && action.Kind != input.Home && (action.Kind != input.Back || settingsView.PlaybackEditing) {
+				if settingsView.PlaybackEditing && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.OK) {
+					if action.Repeat {
+						continue
+					}
+					step := 1
+					if action.Kind == input.Left {
+						step = -1
+					}
+					category := video.PlaybackCategories()[settingsView.ContentRow]
+					err := playback.change(category, settingsView.PlaybackField == 1, step)
+					if err != nil {
+						shell.DrawNotice(frame, "Could not save playback defaults.")
+						notice = true
+						if err := screen.Present(frame); err != nil {
+							return err
+						}
+					} else if notice {
+						notice = false
+						if err := screen.Present(frame, draw()); err != nil {
+							return err
+						}
+					} else if err := screen.Present(frame, settingsScreen.DrawContent(frame, preferences, settingsView, settingsAppearance(), playback.screen())); err != nil {
+						return err
+					}
+					continue
+				}
+				if settingsView.InContent && settingsView.Selected == settings.Appearance && action.Kind == input.OK {
 					var err error
 					if settingsView.ContentRow == settings.IdleDimming {
 						err = look.adjustIdle()
@@ -380,7 +414,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 						if err := screen.Present(frame, draw()); err != nil {
 							return err
 						}
-					} else if err := screen.Present(frame, settingsScreen.DrawContent(frame, preferences, settingsView, settingsAppearance())); err != nil {
+					} else if err := screen.Present(frame, settingsScreen.DrawContent(frame, preferences, settingsView, settingsAppearance(), playback.screen())); err != nil {
 						return err
 					}
 					continue
@@ -398,8 +432,8 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					continue
 				}
 				damage := settingsScreen.DrawTabs(frame, settingsView)
-				if previous.Selected != settingsView.Selected || previous.InContent != settingsView.InContent || previous.ContentRow != settingsView.ContentRow {
-					damage = damage.Union(settingsScreen.DrawContent(frame, preferences, settingsView, settingsAppearance()))
+				if previous.Selected != settingsView.Selected || previous.InContent != settingsView.InContent || previous.ContentRow != settingsView.ContentRow || previous.PlaybackEditing != settingsView.PlaybackEditing || previous.PlaybackField != settingsView.PlaybackField {
+					damage = damage.Union(settingsScreen.DrawContent(frame, preferences, settingsView, settingsAppearance(), playback.screen()))
 				}
 				if err := screen.Present(frame, damage); err != nil {
 					return err
