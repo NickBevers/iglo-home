@@ -375,3 +375,34 @@ const (
 	FilmDetailBackdropHeight = 486
 	FilmDetailBackdropShade  = 223
 )
+
+// Pairing uses a centered card with the code beside the approval controls.
+const (
+	PairingWidth          = 900
+	PairingHeight         = 548
+	PairingInset          = 52
+	PairingCodeWidth      = 300
+	PairingCodeHeight     = 376
+	PairingCodeInset      = 44
+	PairingCodeSize       = 60
+	PairingCodeBaseline   = 27
+	PairingStatusBaseline = 89
+	PairingGap            = 50
+	PairingHeadingSize    = 34
+	PairingBodySize       = 29
+	PairingTextGap        = 12
+	PairingLeading        = 8
+	PairingButtonsTop     = 27
+	PairingButtonHeight   = 79
+	PairingButtonGap      = 18
+	PairingCheckWidth     = 352
+	PairingNewCodeWidth   = 320
+	PairingButtonSize     = 30
+	PairingButtonInset    = 32
+	PairingIconGap        = 29
+	PairingIconRadius     = 12
+	PairingIconStroke     = 3
+	PairingHeaderGap      = 14
+)
+
+var PairingPlate = color.RGBA{R: 35, G: 40, B: 47, A: 255}

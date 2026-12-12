@@ -41,9 +41,11 @@ func (p *Provider) BeginSignIn(ctx context.Context) (video.SignIn, error) {
 	}
 	return video.SignIn{
 		Code: pairing.Code, PollAfter: pairing.PollAfter, Expires: pairing.Expires, Secret: pairing,
-		Title:   "Pair with Iglo Video",
-		Notice:  "Approve this code in Iglo-OS under Apps, Video.",
-		Waiting: "Approve this code in Iglo-OS under Apps, Video, then try again.",
+		Title:        "Pair with Iglo Video",
+		CodeLabel:    "PAIRING CODE",
+		Address:      "https://" + p.Client.opts.Address,
+		Instructions: "Open Iglo-OS and go to Apps, then Video. Select Household and approve the code shown here.",
+		Waiting:      "Approve this code in Iglo-OS under Apps, Video, then try again.",
 	}, nil
 }
 

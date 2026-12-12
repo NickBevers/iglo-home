@@ -131,7 +131,8 @@ type Provider interface {
 
 // SignIn is a code the viewer approves elsewhere.
 type SignIn struct {
-	Code string
+	Code, CodeLabel, Instructions string
+	Address                       string
 	// PollAfter is zero when the viewer checks by hand.
 	PollAfter time.Duration
 	// Expires is the service's deadline, for display only.

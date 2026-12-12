@@ -15,6 +15,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
+	"github.com/NickBevers/iglo-home/internal/ui/filmpairing"
 	"github.com/NickBevers/iglo-home/internal/ui/playback/loading"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
@@ -118,7 +119,13 @@ func (f *films) signIn(ctx context.Context) (catalogPage, error) {
 	if notice == "" {
 		notice = connection.Notice
 	}
-	page := catalogPage{title: connection.Title, notice: notice}
+	page := catalogPage{
+		title: connection.Title, notice: notice,
+		pairing: &filmpairing.State{
+			Title: connection.Title, Address: connection.Address,
+			Code: connection.Code, CodeLabel: connection.CodeLabel, Instructions: connection.Instructions,
+		},
+	}
 	if connection.PollAfter > 0 {
 		page.refresh = max(refresh, connection.PollAfter)
 	}
@@ -133,7 +140,6 @@ func (f *films) signIn(ctx context.Context) (catalogPage, error) {
 		f.forget(pending)
 		return nil
 	})
-	check.row.Detail = "Code " + connection.Code
 	again := catalogEntry{row: browser.Row{Title: "Get a new code"}, reload: true}
 	if connection.PollAfter > 0 {
 		again = command("Get a new code", func(context.Context, <-chan input.Action) error {
