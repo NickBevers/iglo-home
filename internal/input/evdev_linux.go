@@ -19,6 +19,7 @@ const (
 	evdevEventSize = 24
 	evSyn          = 0
 	evKey          = 1
+	evRel          = 2
 	evAbs          = 3
 	synReport      = 0
 	synDropped     = 3
@@ -27,6 +28,12 @@ const (
 	hatY           = 0x11
 	maxKey         = 0x2ff
 	maxAbs         = 0x3f
+	relWheel       = 0x08
+	relWheelHiRes  = 0x0b
+	scrollUpKey    = 177
+	scrollDownKey  = 178
+	// A high resolution full detent is 120 units.
+	wheelDetent = 120
 
 	leftShift  = 42
 	rightShift = 54
@@ -54,41 +61,43 @@ type evdevBinding struct {
 // Printable keys use the physical US layout. The phone and web inputs can
 // send text from the user's configured keyboard layout.
 var evdevBindings = map[uint16]evdevBinding{
-	1:         {action: Back}, // KEY_ESC
-	14:        {action: Back}, // KEY_BACKSPACE
-	28:        {action: OK},   // KEY_ENTER
-	57:        {action: PlayPause},
-	96:        {action: OK}, // KEY_KPENTER
-	102:       {action: Home},
-	103:       {action: Up},
-	104:       {action: Previous}, // KEY_PAGEUP
-	105:       {action: Left},
-	106:       {action: Right},
-	108:       {action: Down},
-	109:       {action: Next}, // KEY_PAGEDOWN
-	119:       {action: PlayPause},
-	127:       {action: Menu}, // KEY_COMPOSE
-	128:       {action: Stop},
-	139:       {action: Menu},
-	158:       {action: Back},
-	163:       {action: Next},
-	164:       {action: PlayPause},
-	165:       {action: Previous},
-	166:       {action: Stop},
-	172:       {action: Home},
-	200:       {action: PlayPause},
-	201:       {action: PlayPause},
-	207:       {action: PlayPause},
-	0x160:     {action: OK},
-	0x130:     {action: OK},   // BTN_SOUTH
-	0x131:     {action: Back}, // BTN_EAST
-	0x13a:     {action: Back}, // BTN_SELECT
-	0x13b:     {action: Menu}, // BTN_START
-	0x13c:     {action: Home}, // BTN_MODE
-	dpadUp:    {action: Up},
-	dpadDown:  {action: Down},
-	dpadLeft:  {action: Left},
-	dpadRight: {action: Right},
+	1:             {action: Back}, // KEY_ESC
+	14:            {action: Back}, // KEY_BACKSPACE
+	28:            {action: OK},   // KEY_ENTER
+	57:            {action: PlayPause},
+	96:            {action: OK}, // KEY_KPENTER
+	102:           {action: Home},
+	103:           {action: Up},
+	104:           {action: Previous}, // KEY_PAGEUP
+	105:           {action: Left},
+	106:           {action: Right},
+	108:           {action: Down},
+	109:           {action: Next}, // KEY_PAGEDOWN
+	119:           {action: PlayPause},
+	scrollUpKey:   {action: Scroll},
+	scrollDownKey: {action: Scroll},
+	127:           {action: Menu}, // KEY_COMPOSE
+	128:           {action: Stop},
+	139:           {action: Menu},
+	158:           {action: Back},
+	163:           {action: Next},
+	164:           {action: PlayPause},
+	165:           {action: Previous},
+	166:           {action: Stop},
+	172:           {action: Home},
+	200:           {action: PlayPause},
+	201:           {action: PlayPause},
+	207:           {action: PlayPause},
+	0x160:         {action: OK},
+	0x130:         {action: OK},   // BTN_SOUTH
+	0x131:         {action: Back}, // BTN_EAST
+	0x13a:         {action: Back}, // BTN_SELECT
+	0x13b:         {action: Menu}, // BTN_START
+	0x13c:         {action: Home}, // BTN_MODE
+	dpadUp:        {action: Up},
+	dpadDown:      {action: Down},
+	dpadLeft:      {action: Left},
+	dpadRight:     {action: Right},
 
 	2:  {Text, '1', '!'},
 	3:  {Text, '2', '@'},
@@ -148,12 +157,14 @@ type absInfo struct {
 }
 
 type evdevInput struct {
-	fd        int
-	keys      [maxKey/8 + 1]byte
-	caps      bool
-	dropped   bool
-	hasHat    [2]bool
-	hatValues [2]int32
+	fd             int
+	keys           [maxKey/8 + 1]byte
+	caps           bool
+	dropped        bool
+	hasHat         [2]bool
+	hatValues      [2]int32
+	highResWheel   bool
+	wheelRemainder int
 }
 
 func openEvdev(path string, ignoreCEC bool) (_ *device, err error) {
@@ -187,7 +198,14 @@ func openEvdev(path string, ignoreCEC bool) (_ *device, err error) {
 	// Some drivers report both a D-pad button and a hat for the same press.
 	e.hasHat[0] = bit(axes[:], hatX) && !bit(keys[:], dpadLeft) && !bit(keys[:], dpadRight)
 	e.hasHat[1] = bit(axes[:], hatY) && !bit(keys[:], dpadUp) && !bit(keys[:], dpadDown)
-	supported := e.hasHat[0] || e.hasHat[1]
+	// REL_WHEEL and REL_WHEEL_HI_RES checked against Pi OS Linux 6.18.65
+	// input-event-codes.h on 2026-12-12.
+	var relative [2]byte
+	if err := ioctl(fd, ioctlNumber(iocRead, 'E', 0x20+evRel, unsafe.Sizeof(relative)), unsafe.Pointer(&relative)); err != nil {
+		return nil, err
+	}
+	e.highResWheel = bit(relative[:], relWheelHiRes)
+	supported := e.hasHat[0] || e.hasHat[1] || e.highResWheel || bit(relative[:], relWheel)
 	for code := range evdevBindings {
 		if bit(keys[:], int(code)) {
 			supported = true
@@ -203,6 +221,7 @@ func openEvdev(path string, ignoreCEC bool) (_ *device, err error) {
 
 func (e *evdevInput) syncState() {
 	clear(e.keys[:])
+	e.wheelRemainder = 0
 	_ = ioctl(e.fd, ioctlNumber(iocRead, 'E', 0x18, unsafe.Sizeof(e.keys)), unsafe.Pointer(&e.keys))
 	var leds [2]byte
 	if ioctl(e.fd, ioctlNumber(iocRead, 'E', 0x19, unsafe.Sizeof(leds)), unsafe.Pointer(&leds)) == nil {
@@ -260,6 +279,8 @@ func (e *evdevInput) read(ctx context.Context, actions chan<- Action, _ int16) e
 			sendAction(ctx, actions, e.key(code, value))
 		case evAbs:
 			sendAction(ctx, actions, e.hat(code, value))
+		case evRel:
+			sendAction(ctx, actions, e.wheel(code, value))
 		}
 	}
 	return nil
@@ -282,6 +303,12 @@ func (e *evdevInput) key(code uint16, value int32) Action {
 	if binding.action == "" || (value == 2 && !repeatable(binding.action)) {
 		return Action{}
 	}
+	if binding.action == Scroll {
+		if code == scrollUpKey {
+			return Action{Kind: Scroll, ScrollY: -1, Repeat: value == 2}
+		}
+		return Action{Kind: Scroll, ScrollY: 1, Repeat: value == 2}
+	}
 	if binding.action != Text {
 		return Action{Kind: binding.action, Repeat: value == 2}
 	}
@@ -299,6 +326,21 @@ func (e *evdevInput) key(code uint16, value int32) Action {
 		character = binding.shifted
 	}
 	return Action{Kind: Text, Text: string(character)}
+}
+
+func (e *evdevInput) wheel(code uint16, value int32) Action {
+	steps := 0
+	switch {
+	case code == relWheelHiRes && e.highResWheel:
+		amount := e.wheelRemainder + int(value)
+		steps, e.wheelRemainder = amount/wheelDetent, amount%wheelDetent
+	case code == relWheel && !e.highResWheel:
+		steps = int(value)
+	}
+	if steps == 0 {
+		return Action{}
+	}
+	return Action{Kind: Scroll, ScrollY: max(-8, min(8, -steps))}
 }
 
 func (e *evdevInput) hat(code uint16, value int32) Action {

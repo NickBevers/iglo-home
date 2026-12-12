@@ -184,7 +184,7 @@ func sendAction(ctx context.Context, actions chan<- Action, action Action) {
 
 func repeatable(kind Kind) bool {
 	switch kind {
-	case Up, Down, Left, Right, Text:
+	case Up, Down, Left, Right, Text, Scroll:
 		return true
 	}
 	return false

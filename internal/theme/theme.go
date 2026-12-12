@@ -256,6 +256,11 @@ var (
 	PlaybackTextOutlineColor = color.RGBA{R: 13, G: 15, B: 18, A: 255}
 )
 
+const (
+	FilmScrollDuration = 180 * time.Millisecond
+	FilmScrollInterval = 30 * time.Millisecond
+)
+
 // Film galleries place artwork above two lines of readable metadata.
 const (
 	FilmColumns          = 5

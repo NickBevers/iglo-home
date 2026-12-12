@@ -249,6 +249,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if !ok {
 				return nil
 			}
+			action.Kind = action.Direction()
 			if control != nil && mediaKey(action.Kind) {
 				if err := control(ctx, action.Kind); err != nil {
 					draw()

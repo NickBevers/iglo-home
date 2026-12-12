@@ -31,11 +31,9 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 		s.line(dst, inner, box.Min.Y+theme.FilmCompactHeight/2+theme.MinText+4, theme.MinText, row.Detail, true)
 		return box
 	}
-	columns, height, artHeight := layout.Columns(), theme.FilmGridHeight, theme.FilmPosterHeight
+	columns, height, artHeight := layout.Columns(), layout.cardHeight(), theme.FilmPosterHeight
 	if layout.Cards == Landscape {
-		height, artHeight = theme.FilmLandscapeHeight, theme.FilmResumeArtHeight
-	} else if layout.Cards == Rows {
-		height = theme.FilmListCardHeight
+		artHeight = theme.FilmResumeArtHeight
 	}
 	width := (theme.Right - theme.Left - (columns-1)*theme.FilmGap) / columns
 	visible := index - first

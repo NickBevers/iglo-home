@@ -94,6 +94,18 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			refreshAt = refresh.C
 		}
 	}
+	var scroll filmgallery.Scroll
+	scrollTimer := time.NewTimer(time.Hour)
+	scrollTimer.Stop()
+	defer scrollTimer.Stop()
+	var scrollAt <-chan time.Time
+	var scrollDirty bool
+	stopScroll := func() {
+		scrollTimer.Stop()
+		scrollAt = nil
+		scrollDirty = false
+	}
+
 	var refreshing bool
 	defer clock.Stop()
 	routes := []catalogRoute{{loader: root}}
@@ -132,6 +144,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return state
 	}
 	paint := func() error {
+		stopScroll()
 		if current().page.player != nil {
 			if playerScreen == nil {
 				var err error
@@ -216,6 +229,23 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		select {
 		case <-ctx.Done():
 			return false, nil
+		case <-scrollAt:
+			damage, more := scroll.Frame(c.frame, time.Now())
+			if !more && scrollDirty {
+				if err := paint(); err != nil {
+					return false, err
+				}
+				continue
+			}
+			if err := c.display.Present(c.frame, damage); err != nil {
+				return false, err
+			}
+			if more {
+				scrollTimer.Reset(theme.FilmScrollInterval)
+			} else {
+				stopScroll()
+			}
+
 		case <-clock.C:
 			if current().page.player == nil {
 				drawTime := renderer.DrawTime
@@ -349,6 +379,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				continue
 			}
 			if layout := route.page.gallery; layout != nil {
+				if scrollAt != nil {
+					scrollDirty = true
+					continue
+				}
 				damage := galleryScreen.DrawArtwork(c.frame, view(), *layout, route.focus, key)
 				if len(damage) > 0 {
 					if err := c.display.Present(c.frame, damage...); err != nil {
@@ -369,6 +403,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return false, nil
 			}
 			route := current()
+			scrollSteps := 1
+			if action.Kind == input.Scroll {
+				scrollSteps = min(8, max(-8, action.ScrollY))
+				scrollSteps = max(scrollSteps, -scrollSteps)
+				action.Kind = action.Direction()
+			}
 			if route.page.player != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
 				if next := musicplayer.Move(route.focus, len(route.page.entries), action.Kind); next != route.focus {
 					previous := route.focus
@@ -393,12 +433,32 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			if layout := route.page.gallery; layout != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
 				if pending == nil {
-					if next := layout.Move(len(route.rows), route.focus, action.Kind); next != route.focus {
+					next := route.focus
+					for range scrollSteps {
+						next = layout.Move(len(route.rows), next, action.Kind)
+					}
+					if next != route.focus {
 						previous := route.focus
 						route.focus = next
 						layout.FollowNav(next)
 						art.sync(ctx, route)
-						if err := c.display.Present(c.frame, galleryScreen.DrawFocus(c.frame, view(), *layout, previous, next)...); err != nil {
+						delta := layout.ScrollDelta(len(route.rows), previous, next)
+						if scrollAt != nil && delta == 0 {
+							scrollDirty = true
+							continue
+						}
+						if delta != 0 {
+							scroll.CaptureBefore(c.frame)
+						}
+						damage := galleryScreen.DrawFocus(c.frame, view(), *layout, previous, next)
+						if delta != 0 {
+							now := time.Now()
+							scroll.Start(c.frame, delta, now)
+							scroll.Frame(c.frame, now)
+							scrollTimer.Reset(theme.FilmScrollInterval)
+							scrollAt = scrollTimer.C
+						}
+						if err := c.display.Present(c.frame, damage...); err != nil {
 							return false, err
 						}
 					}
@@ -424,6 +484,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						}
 					}
 					continue
+				}
+			}
+			if scrollAt != nil && action.Kind == input.OK {
+				if err := paint(); err != nil {
+					return false, err
 				}
 			}
 			switch action.Kind {
