@@ -2,11 +2,11 @@
 
 ## First release
 
-- After 60 seconds without input, fade the TV interface down over about a second. Start testing at roughly one third of the original UI luminance and tune it on the LG C5 so the dim screen is still readable.
+- After 60 seconds without input, fade the TV interface down over about a second. Strong is the default and scales the menu’s RGB values to 25 percent. Medium uses 48 percent and Light uses 72 percent. The luminance on the TV depends on its picture settings.
 - Apply the fade to the full TV interface, including the clock, cover art, focus ring, pairing screens, and Now Playing. Keep music playing. Playback progress, clock ticks, artwork fetches and library refreshes still happen and do not restart the idle timer.
 - Restore brightness on the first input from the remote, controller, keyboard or phone navigation. Consume that first navigation press so waking up does not open or move something by accident.
 - Keep the display signal active at the current resolution and refresh rate. Perform the fade in Iglo Home's display renderer and preserve the original frame for waking. Keep HDMI standby and TV brightness controls out of this feature.
-- Add an OLED care toggle under Appearance. Use a single 60 second default delay for the first release.
+- Under Settings › Appearance › OLED care, press OK on Dim when idle to cycle through Off, Light, Medium and Strong. The selected level is saved. The idle delay is 60 seconds.
 
 ## Paused video and longer idle periods
 

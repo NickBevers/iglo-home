@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"time"
 
+	"github.com/NickBevers/iglo-home/internal/display/oledcare"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
@@ -35,15 +36,31 @@ type Group struct {
 
 type Pages [tabCount][]Group
 
+const (
+	AnimatedBackground = iota
+	IdleDimming
+)
+
+type AppearanceOptions struct {
+	Animated bool
+	Idle     *oledcare.Level
+}
+
 type View struct {
 	Selected, Focus int
 	InContent       bool
+	ContentRow      int
 }
 
-func (v View) Move(kind input.Kind) View {
+func (v View) Move(kind input.Kind, hasIdle bool) View {
 	if v.InContent {
-		if kind == input.Up {
+		switch {
+		case kind == input.Up && v.ContentRow == IdleDimming:
+			v.ContentRow = AnimatedBackground
+		case kind == input.Up:
 			v.InContent = false
+		case kind == input.Down && hasIdle:
+			v.ContentRow = IdleDimming
 		}
 		return v
 	}
@@ -81,12 +98,12 @@ func New() (*Screen, error) {
 	return screen, nil
 }
 
-func (s *Screen) Draw(dst *image.RGBA, pages Pages, view View, animated bool, now time.Time) image.Rectangle {
+func (s *Screen) Draw(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions, now time.Time) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.Background)
 	s.drawTitle(dst)
 	s.DrawTime(dst, now)
 	s.DrawTabs(dst, view)
-	s.DrawContent(dst, pages, view, animated)
+	s.DrawContent(dst, pages, view, appearance)
 	return dst.Bounds()
 }
 
@@ -138,11 +155,11 @@ func (s *Screen) DrawTabs(dst *image.RGBA, view View) image.Rectangle {
 	return area
 }
 
-func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, animated bool) image.Rectangle {
+func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions) image.Rectangle {
 	area := image.Rect(theme.Left-theme.FocusRing, theme.SettingsContentY-theme.FocusRing, theme.Right+theme.FocusRing, theme.Bottom)
 	paint.Fill(dst, area, theme.Background)
 	if view.Selected == Appearance {
-		s.drawAppearance(dst, view.InContent, animated)
+		s.drawAppearance(dst, view, appearance)
 		return area
 	}
 	y := theme.SettingsContentY
@@ -157,13 +174,11 @@ func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, animated b
 	return area
 }
 
-func (s *Screen) drawAppearance(dst *image.RGBA, focused, enabled bool) {
+func (s *Screen) drawAppearance(dst *image.RGBA, view View, appearance AppearanceOptions) {
 	row := image.Rect(theme.Left, theme.SettingsContentY, theme.Right, theme.SettingsContentY+theme.SettingsToggleRow)
-	fill, border, stroke := theme.SettingsPanel, theme.DashboardBorder, theme.HintCapBorder
-	if focused {
-		fill, border, stroke = theme.FocusSurface, theme.Focus, theme.FocusRing
-	}
-	paint.Outlined(dst, row, theme.SettingsRadius, stroke, border, fill)
+	focused := view.InContent && view.ContentRow == AnimatedBackground
+	s.preferenceRow(dst, row, focused)
+	enabled := appearance.Animated
 	s.rowLabel(dst, row.Inset(theme.SettingsRowPad), "Animated background", "Animate the background on the Home dashboard.")
 	at := image.Pt(row.Max.X-theme.SettingsRowPad-theme.SettingsSwitchWidth, row.Min.Y+(row.Dy()-theme.SettingsSwitchHeight)/2)
 	track := image.Rectangle{Min: at, Max: at.Add(image.Pt(theme.SettingsSwitchWidth, theme.SettingsSwitchHeight))}
@@ -180,6 +195,37 @@ func (s *Screen) drawAppearance(dst *image.RGBA, focused, enabled bool) {
 	s.line(s.bold, dst, status, theme.SettingsBodyText, labelInk, label, true)
 	if focused {
 		s.regular.Draw(dst, image.Pt(row.Min.X+theme.SettingsHintInset, row.Max.Y+theme.SettingsHintY), theme.SettingsBodyText, theme.Secondary, hint)
+	}
+	if appearance.Idle != nil {
+		s.drawOLEDCare(dst, row.Max.Y+theme.SettingsHintY, *appearance.Idle, view.InContent && view.ContentRow == IdleDimming)
+	}
+}
+
+func (s *Screen) preferenceRow(dst *image.RGBA, row image.Rectangle, focused bool) {
+	fill, border, stroke := theme.SettingsPanel, theme.DashboardBorder, theme.HintCapBorder
+	if focused {
+		fill, border, stroke = theme.FocusSurface, theme.Focus, theme.FocusRing
+	}
+	paint.Outlined(dst, row, theme.SettingsRadius, stroke, border, fill)
+}
+
+func (s *Screen) drawOLEDCare(dst *image.RGBA, bottom int, level oledcare.Level, focused bool) {
+	y := bottom + theme.SettingsOLEDGap
+	s.bold.Draw(dst, image.Pt(theme.Left, y+theme.SettingsSectionText), theme.SettingsSectionText, theme.Text, "OLED care")
+	y += theme.SettingsSectionHeight
+	row := image.Rect(theme.Left, y, theme.Right, y+theme.SettingsToggleRow)
+	s.preferenceRow(dst, row, focused)
+	content := row.Inset(theme.SettingsRowPad)
+	content.Max.X -= theme.SettingsOLEDLevelWidth
+	s.rowLabel(dst, content, "Dim when idle", "Dims after 1 minute. The TV stays on. Press an arrow to restore brightness.")
+	levelArea := image.Rect(content.Max.X, row.Min.Y, row.Max.X-theme.SettingsRowPad, row.Max.Y)
+	ink := theme.Focus
+	if level == oledcare.Off {
+		ink = theme.Secondary
+	}
+	s.line(s.bold, dst, levelArea, theme.SettingsLabelText, ink, level.String(), true)
+	if focused {
+		s.regular.Draw(dst, image.Pt(row.Min.X+theme.SettingsHintInset, row.Max.Y+theme.SettingsHintY), theme.SettingsBodyText, theme.Secondary, "Press OK to change dimming strength.")
 	}
 }
 

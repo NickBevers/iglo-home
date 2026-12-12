@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/display"
+	"github.com/NickBevers/iglo-home/internal/display/oledcare"
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/music"
@@ -30,6 +31,8 @@ type Options struct {
 	Games          *games.Client
 	Phone          string
 	AppearancePath string
+	IdlePath       string
+	IdleDisplay    *oledcare.Screen
 }
 
 func Run(ctx context.Context, screen display.Display, actions <-chan input.Action, options Options) error {
@@ -64,10 +67,32 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	if err != nil {
 		return err
 	}
-	return run(ctx, screen, actions, sections, time.Now, options.Play, media, control, look, sources, settingsPages(sections, options))
+	pages := settingsPages(sections, options)
+	if options.IdleDisplay == nil {
+		return run(ctx, screen, actions, sections, time.Now, options.Play, media, control, look, sources, pages, nil)
+	}
+	if err := look.loadIdle(options.IdlePath); err != nil {
+		return err
+	}
+	if err := options.IdleDisplay.SetLevel(*look.idle); err != nil {
+		return err
+	}
+	ctx, stop := context.WithCancel(ctx)
+	filtered := make(chan input.Action, 32)
+	filterErrors := make(chan error, 1)
+	go func() {
+		filterErr := options.IdleDisplay.Filter(ctx, actions, filtered)
+		if filterErr != nil {
+			stop()
+		}
+		filterErrors <- filterErr
+	}()
+	err = run(ctx, screen, filtered, sections, time.Now, options.Play, media, control, look, sources, pages, options.IdleDisplay)
+	stop()
+	return errors.Join(err, <-filterErrors)
 }
 
-func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error, look appearance, sources dashboardSources, preferences settings.Pages) error {
+func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error, look appearance, sources dashboardSources, preferences settings.Pages, idle *oledcare.Screen) error {
 	shell, err := home.New(sections)
 	if err != nil {
 		return err
@@ -92,9 +117,12 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		}
 		return 0
 	}
+	settingsAppearance := func() settings.AppearanceOptions {
+		return settings.AppearanceOptions{Animated: look.animated, Idle: look.idle}
+	}
 	draw := func() image.Rectangle {
 		if view.InPane {
-			return settingsScreen.Draw(frame, preferences, settingsView, look.animated, now())
+			return settingsScreen.Draw(frame, preferences, settingsView, settingsAppearance(), now())
 		}
 		return launcher.Draw(frame, content, view.Section, now(), elapsed())
 	}
@@ -329,7 +357,17 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			}
 			if view.InPane && action.Kind != input.Back && action.Kind != input.Home {
 				if settingsView.InContent && action.Kind == input.OK {
-					if err := look.toggle(); err != nil {
+					var err error
+					if settingsView.ContentRow == settings.IdleDimming {
+						err = look.adjustIdle()
+						if err == nil {
+							err = idle.SetLevel(*look.idle)
+						}
+					} else {
+						err = look.toggle()
+						started = time.Now()
+					}
+					if err != nil {
 						shell.DrawNotice(frame, "Could not save appearance settings.")
 						notice = true
 						if err := screen.Present(frame); err != nil {
@@ -337,19 +375,18 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 						}
 						continue
 					}
-					started = time.Now()
 					if notice {
 						notice = false
 						if err := screen.Present(frame, draw()); err != nil {
 							return err
 						}
-					} else if err := screen.Present(frame, settingsScreen.DrawContent(frame, preferences, settingsView, look.animated)); err != nil {
+					} else if err := screen.Present(frame, settingsScreen.DrawContent(frame, preferences, settingsView, settingsAppearance())); err != nil {
 						return err
 					}
 					continue
 				}
 				previous := settingsView
-				settingsView = previous.Move(action.Kind)
+				settingsView = previous.Move(action.Kind, look.idle != nil)
 				if previous == settingsView {
 					continue
 				}
@@ -361,8 +398,8 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					continue
 				}
 				damage := settingsScreen.DrawTabs(frame, settingsView)
-				if previous.Selected != settingsView.Selected || previous.InContent != settingsView.InContent {
-					damage = damage.Union(settingsScreen.DrawContent(frame, preferences, settingsView, look.animated))
+				if previous.Selected != settingsView.Selected || previous.InContent != settingsView.InContent || previous.ContentRow != settingsView.ContentRow {
+					damage = damage.Union(settingsScreen.DrawContent(frame, preferences, settingsView, settingsAppearance()))
 				}
 				if err := screen.Present(frame, damage); err != nil {
 					return err
