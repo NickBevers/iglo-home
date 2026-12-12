@@ -9,19 +9,22 @@ import (
 	"strings"
 	"time"
 
+	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
 
 type Playback struct {
-	URL          string
-	Headers      http.Header
-	ItemID       string
-	SourceID     string
-	SessionID    string
-	Method       string
-	HDR          bool
-	HDR10Scanout bool
-	FrameRate    float64
+	URL               string
+	Headers           http.Header
+	ItemID            string
+	SourceID          string
+	SessionID         string
+	Method            string
+	HDR               bool
+	HDR10Scanout      bool
+	FrameRate         float64
+	Tracks            *mpv.Tracks
+	SubtitlesDisabled bool
 }
 
 type PlaybackState struct {
@@ -30,10 +33,7 @@ type PlaybackState struct {
 	Failed   bool
 }
 
-type Languages struct {
-	Audio     string
-	Subtitles string
-}
+type Languages = video.Languages
 
 type playbackInfo struct {
 	PlaySessionID string
@@ -41,21 +41,29 @@ type playbackInfo struct {
 		ID                 string
 		SupportsDirectPlay bool
 		TranscodingURL     string
-		MediaStreams       []struct {
-			Index            int
-			Type             string
-			Language         string
-			VideoRange       string
-			VideoRangeType   string
-			Codec            string
-			BitDepth         int
-			ColorSpace       string
-			ColorRange       string
-			PixelFormat      string
-			RealFrameRate    float64
-			AverageFrameRate float64
-		}
+		MediaStreams       []mediaStream
 	}
+}
+
+// Track fields and the subtitle route were checked against the live
+// Jellyfin 12.4.0 OpenAPI schema on 2026-12-12.
+type mediaStream struct {
+	Index            int
+	Type             string
+	Language         string
+	IsDefault        bool
+	IsOriginal       bool
+	IsForced         bool
+	IsExternal       bool
+	VideoRange       string
+	VideoRangeType   string
+	Codec            string
+	BitDepth         int
+	ColorRange       string
+	ColorSpace       string
+	PixelFormat      string
+	RealFrameRate    float64
+	AverageFrameRate float64
 }
 
 // PlaybackInfoDto checked against Jellyfin v12.4 on 2026-12-10.
@@ -158,6 +166,9 @@ func (c *Client) PreparePlaybackWithLanguages(ctx context.Context, itemID string
 			}
 			break
 		}
+		picks := selectTracks(source.MediaStreams, languages)
+		playback.Tracks = c.directTracks(itemID, source.ID, picks)
+		playback.SubtitlesDisabled = picks.disableSubtitles
 		return playback, nil
 	}
 	for _, source := range result.MediaSources {
@@ -169,20 +180,18 @@ func (c *Client) PreparePlaybackWithLanguages(ctx context.Context, itemID string
 			continue
 		}
 		selected := Playback{URL: address, Headers: c.headers(), ItemID: itemID, SourceID: source.ID, SessionID: result.PlaySessionID, Method: "Transcode"}
-		if strings.EqualFold(languages.Subtitles, "off") {
+		picks := selectTracks(source.MediaStreams, languages)
+		if picks.audio != nil {
+			body.AudioStreamIndex = &picks.audio.Index
+		}
+		if picks.subtitle != nil {
+			body.SubtitleStreamIndex = &picks.subtitle.Index
+			body.AlwaysBurnInSubtitleWhenTranscoding = true
+		} else if picks.disableSubtitles {
 			disabled := -1
 			body.SubtitleStreamIndex = &disabled
 		}
-		for _, stream := range source.MediaStreams {
-			index := stream.Index
-			switch {
-			case body.AudioStreamIndex == nil && stream.Type == "Audio" && matchesLanguage(stream.Language, languages.Audio):
-				body.AudioStreamIndex = &index
-			case body.SubtitleStreamIndex == nil && stream.Type == "Subtitle" && matchesLanguage(stream.Language, languages.Subtitles):
-				body.SubtitleStreamIndex = &index
-				body.AlwaysBurnInSubtitleWhenTranscoding = true
-			}
-		}
+		selected.SubtitlesDisabled = picks.disableSubtitles
 		if body.AudioStreamIndex == nil && body.SubtitleStreamIndex == nil {
 			return selected, nil
 		}
@@ -200,15 +209,6 @@ func (c *Client) PreparePlaybackWithLanguages(ctx context.Context, itemID string
 		return Playback{}, errors.New("Jellyfin could not use the requested audio or subtitles.")
 	}
 	return Playback{}, errors.New("Jellyfin did not provide a playable source")
-}
-
-func matchesLanguage(language, preference string) bool {
-	for _, choice := range strings.Split(preference, ",") {
-		if language != "" && strings.EqualFold(language, strings.TrimSpace(choice)) {
-			return true
-		}
-	}
-	return false
 }
 
 func (c *Client) transcodeURL(itemID, rawURL string) string {

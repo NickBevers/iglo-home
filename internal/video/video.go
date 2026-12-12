@@ -83,11 +83,6 @@ type Page struct {
 	Total    int
 }
 
-type Languages struct {
-	Audio     string
-	Subtitles string
-}
-
 var (
 	// ErrSignedOut means the TV has to sign in or pair again.
 	ErrSignedOut = errors.New("sign in first")

@@ -126,7 +126,7 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 	send(input.Up)
 	expectOverlay("ass-events", "↑ Settings")
 	send(input.Up)
-	expectOverlay("ass-events", "Playback settings")
+	expectOverlay("ass-events", "Applies to this video")
 	send(input.Down)
 	expectOverlay("ass-events", "English · Full")
 	send(input.OK)
@@ -153,7 +153,7 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 	}
 	expectOverlay("ass-events", "Active")
 	send(input.Back)
-	if ass := expectOverlay("ass-events", "↑ Settings"); strings.Contains(ass, "Playback settings") {
+	if ass := expectOverlay("ass-events", "↑ Settings"); strings.Contains(ass, "Applies to this video") {
 		t.Fatal("Back should return to the timeline")
 	}
 	send(input.Back)

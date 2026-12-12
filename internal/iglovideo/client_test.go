@@ -795,3 +795,30 @@ func TestScanoutUsesTheStreamTransfer(t *testing.T) {
 		}
 	}
 }
+
+func TestDutchPlaybackDefaults(t *testing.T) {
+	order := 0
+	dutch, english := "dut", "en-US"
+	media := &Media{
+		AudioTracks: []AudioTrack{
+			{Language: &dutch, Default: true, EmbeddedOrder: &order},
+		},
+		SubtitleTracks: []SubtitleTrack{
+			{Language: &english, Default: true, EmbeddedOrder: &order},
+		},
+	}
+	stream := "/api/v1/streams/st_example"
+	p := playback{client: newService(t).signedIn(t), info: PlaybackInfo{StreamURL: &stream, Media: media},
+		languages: video.Languages{Audio: video.English, Subtitles: video.English, PreferOriginalDutch: true, StrictSubtitles: true}}
+	request := p.Request(0)
+	if !request.SubtitlesDisabled || request.Tracks == nil || request.Tracks.SubtitleOrder != nil || request.Tracks.AudioOrder == nil {
+		t.Fatalf("Dutch audio without Dutch subtitles should start with captions off, got %+v", request.Tracks)
+	}
+	dutchRegional := "nl-BE"
+	dutchOrder := 1
+	media.SubtitleTracks = append(media.SubtitleTracks, SubtitleTrack{Language: &dutchRegional, EmbeddedOrder: &dutchOrder})
+	request = p.Request(0)
+	if request.Tracks == nil || request.Tracks.SubtitleOrder == nil || *request.Tracks.SubtitleOrder != 1 {
+		t.Fatalf("expected Dutch subtitles, got %+v", request.Tracks)
+	}
+}
