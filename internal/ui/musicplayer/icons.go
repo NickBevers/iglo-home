@@ -19,6 +19,10 @@ func icon(dst *image.RGBA, center image.Point, entry int, playing bool, ink colo
 	case entry == Stop:
 		paint.Rounded(dst, image.Rect(x, y, x+2*half, y+2*half), width/2, ink)
 	default:
+		if entry == Toggle {
+			// The wider left edge puts the center of the triangle a third of the way from its base.
+			x += half / 3
+		}
 		if entry == Previous {
 			paint.Fill(dst, image.Rect(x, y, x+width, y+2*half), ink)
 		} else if entry == Next {

@@ -6,26 +6,132 @@ import (
 	"image"
 	"io"
 	"math"
+	"sync"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/music"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/musicbrowse"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-music/api"
 )
 
 type musicScreen struct{ client *music.Client }
 
-func (m musicScreen) library(context.Context) (catalogPage, error) {
-	return catalogPage{title: "Library", entries: []catalogEntry{
-		link("Albums", "", m.albums),
+func (m musicScreen) entry(ctx context.Context) (catalogPage, error) {
+	state, err := m.client.State(ctx)
+	if err == nil && (state.State == api.Playing || state.State == api.Loading) {
+		return m.nowPlaying(ctx)
+	}
+	return m.library(ctx)
+}
+
+func (m musicScreen) library(ctx context.Context) (catalogPage, error) {
+	var tracks []api.Track
+	var albums []api.Album
+	var playlists []api.Playlist
+	var tracksErr, albumsErr, playlistsErr error
+	var group sync.WaitGroup
+	group.Go(func() { tracks, tracksErr = m.client.Tracks(ctx) })
+	group.Go(func() { albums, albumsErr = m.client.Albums(ctx) })
+	group.Go(func() { playlists, playlistsErr = m.client.Playlists(ctx) })
+	group.Wait()
+
+	layout := &musicbrowse.Layout{}
+	page := catalogPage{title: "Iglo Music", musicBrowse: layout, entries: []catalogEntry{
+		link("Now playing", "", m.nowPlaying),
+		link("Queue", "", m.queue),
+		link("Search", "", searchPage(m.search)),
 		link("Artists", "", m.artists),
 		link("Genres", "", m.genres),
-		link("Playlists", "", m.playlists),
-		link("Search", "Artists, albums and tracks", searchPage(m.search)),
-	}}, nil
+		link("Playback settings", "", m.playbackSettings),
+	}}
+	layout.Nav = len(page.entries)
+	addShelf := func(title string, entries []catalogEntry, cards bool) {
+		if len(entries) == 0 {
+			return
+		}
+		start := len(page.entries)
+		page.entries = append(page.entries, entries...)
+		columns := 2
+		if cards {
+			columns = 4
+		}
+		layout.Shelves = append(layout.Shelves, musicbrowse.Shelf{Title: title, Start: start, End: len(page.entries), Columns: columns, Cards: cards})
+	}
+	if len(tracks) > 0 {
+		preview := tracks[:min(5, len(tracks))]
+		ids := trackIDs(preview)
+		var songs []catalogEntry
+		for i, track := range preview {
+			songs = append(songs, m.trackLink(track, ids, i))
+		}
+		if len(tracks) > len(preview) {
+			songs = append(songs, link("All songs", "Browse the full library", m.trackPage("Songs", m.client.Tracks)))
+		}
+		addShelf("Songs", songs, false)
+	}
+	if len(albums) > 0 {
+		var entries []catalogEntry
+		limit := musicPreviewLimit(len(albums))
+		for _, album := range albums[:limit] {
+			entries = append(entries, m.albumLink(album))
+		}
+		if limit < len(albums) {
+			entries = append(entries, link("All albums", "", m.albums))
+		}
+		addShelf("Albums", entries, true)
+	}
+	if len(playlists) > 0 {
+		var entries []catalogEntry
+		limit := musicPreviewLimit(len(playlists))
+		for _, playlist := range playlists[:limit] {
+			entries = append(entries, m.playlistLink(playlist))
+		}
+		if limit < len(playlists) {
+			entries = append(entries, link("All playlists", "", m.playlists))
+		}
+		addShelf("Playlists", entries, true)
+	}
+	switch {
+	case len(page.entries) > layout.Nav:
+		page.initialFocus = layout.Nav
+	case tracksErr != nil || albumsErr != nil || playlistsErr != nil:
+		page.notice = "Could not load the music library."
+	default:
+		page.notice = "Your library is empty."
+	}
+	return page, nil
+}
+
+func musicPreviewLimit(count int) int {
+	if count <= 4 {
+		return count
+	}
+	return 3
+}
+
+func trackIDs(tracks []api.Track) []string {
+	ids := make([]string, len(tracks))
+	for i, track := range tracks {
+		ids[i] = track.ID
+	}
+	return ids
+}
+
+func musicPage(page catalogPage, cards bool) catalogPage {
+	columns := 1
+	if cards {
+		columns = 4
+	}
+	page = musicEmpty(page)
+	page.musicBrowse = &musicbrowse.Layout{}
+	if len(page.entries) > 0 {
+		page.musicBrowse.Shelves = []musicbrowse.Shelf{{Start: 0, End: len(page.entries), Columns: columns, Cards: cards}}
+	}
+	return page
 }
 
 func (m musicScreen) nowPlaying(ctx context.Context) (catalogPage, error) {
@@ -86,21 +192,7 @@ func (m musicScreen) queue(ctx context.Context) (catalogPage, error) {
 		return catalogPage{}, err
 	}
 	page := catalogPage{title: "Queue", notice: fmt.Sprintf("%d tracks", len(state.Queue)), refresh: 3 * time.Second}
-	shuffle := "Off"
-	if state.Shuffle {
-		shuffle = "On"
-	}
-	repeat := api.RepeatAll
-	switch state.Repeat {
-	case api.RepeatAll:
-		repeat = api.RepeatOne
-	case api.RepeatOne:
-		repeat = api.RepeatOff
-	}
-	page.entries = []catalogEntry{
-		m.act("Shuffle · "+shuffle, func(ctx context.Context) error { return m.client.Shuffle(ctx, !state.Shuffle) }),
-		m.act("Repeat · "+string(state.Repeat), func(ctx context.Context) error { return m.client.Repeat(ctx, repeat) }),
-	}
+	page.entries = m.queueOptions(state)
 	for i, track := range state.Queue {
 		detail := track.Artist
 		if i == state.Index {
@@ -113,7 +205,34 @@ func (m musicScreen) queue(ctx context.Context) (catalogPage, error) {
 			return catalogPage{title: "Clear queue", entries: []catalogEntry{m.act("Confirm clear queue", m.client.Clear)}}, nil
 		}))
 	}
-	return page, nil
+	return musicPage(page, false), nil
+}
+
+func (m musicScreen) playbackSettings(ctx context.Context) (catalogPage, error) {
+	state, err := m.client.State(ctx)
+	if err != nil {
+		return catalogPage{}, err
+	}
+	page := catalogPage{title: "Music playback settings", entries: m.queueOptions(state)}
+	return musicPage(page, false), nil
+}
+
+func (m musicScreen) queueOptions(state api.PlayerState) []catalogEntry {
+	shuffle := "Off"
+	if state.Shuffle {
+		shuffle = "On"
+	}
+	repeat := api.RepeatAll
+	switch state.Repeat {
+	case api.RepeatAll:
+		repeat = api.RepeatOne
+	case api.RepeatOne:
+		repeat = api.RepeatOff
+	}
+	return []catalogEntry{
+		m.act("Shuffle · "+shuffle, func(ctx context.Context) error { return m.client.Shuffle(ctx, !state.Shuffle) }),
+		m.act("Repeat · "+string(state.Repeat), func(ctx context.Context) error { return m.client.Repeat(ctx, repeat) }),
+	}
 }
 
 func (m musicScreen) queueTrack(track api.Track, index int) catalogLoader {
@@ -140,7 +259,7 @@ func (m musicScreen) queueTrack(track api.Track, index int) catalogLoader {
 				return action(ctx)
 			}
 		}
-		page.entries = append(page.entries, m.cover(track.AlbumID, m.act("Play this track", guard(func(ctx context.Context) error { return m.client.Jump(ctx, index) }))))
+		page.entries = append(page.entries, m.cover(track.AlbumID, m.playAction("Play this track", guard(func(ctx context.Context) error { return m.client.Jump(ctx, index) }))))
 		if index > 0 {
 			page.entries = append(page.entries, m.act("Move up", guard(func(ctx context.Context) error { return m.client.Move(ctx, index, index-1) })))
 		}
@@ -158,7 +277,7 @@ func (m musicScreen) artists(ctx context.Context) (catalogPage, error) {
 	for _, artist := range values {
 		page.entries = append(page.entries, m.artistLink(artist))
 	}
-	return musicEmpty(page), err
+	return musicPage(page, false), err
 }
 
 func (m musicScreen) artistLink(artist api.Artist) catalogEntry {
@@ -171,7 +290,7 @@ func (m musicScreen) artistLink(artist api.Artist) catalogEntry {
 		for _, album := range view.AlbumList {
 			page.entries = append(page.entries, m.albumLink(album))
 		}
-		return page, nil
+		return musicPage(page, false), nil
 	})
 }
 
@@ -181,7 +300,7 @@ func (m musicScreen) albums(ctx context.Context) (catalogPage, error) {
 	for _, album := range values {
 		page.entries = append(page.entries, m.albumLink(album))
 	}
-	return musicEmpty(page), err
+	return musicPage(page, true), err
 }
 
 func (m musicScreen) albumLink(album api.Album) catalogEntry {
@@ -208,45 +327,63 @@ func (m musicScreen) genres(ctx context.Context) (catalogPage, error) {
 			for _, album := range view.AlbumList {
 				group.entries = append(group.entries, m.albumLink(album))
 			}
-			return group, nil
+			return musicPage(group, false), nil
 		}))
 	}
-	return musicEmpty(page), err
+	return musicPage(page, false), err
 }
 
 func (m musicScreen) playlists(ctx context.Context) (catalogPage, error) {
 	values, err := m.client.Playlists(ctx)
 	page := catalogPage{title: "Playlists"}
 	for _, playlist := range values {
-		page.entries = append(page.entries, link(playlist.Name, fmt.Sprintf("%d tracks", playlist.Count), m.trackPage(playlist.Name, func(ctx context.Context) ([]api.Track, error) {
-			value, err := m.client.Playlist(ctx, playlist.Name)
-			return value.Tracks, err
-		})))
+		page.entries = append(page.entries, m.playlistLink(playlist))
 	}
-	return musicEmpty(page), err
+	return musicPage(page, true), err
 }
 
+func (m musicScreen) playlistLink(playlist api.Playlist) catalogEntry {
+	return link(playlist.Name, fmt.Sprintf("%d tracks", playlist.Count), m.trackPage(playlist.Name, func(ctx context.Context) ([]api.Track, error) {
+		value, err := m.client.Playlist(ctx, playlist.Name)
+		return value.Tracks, err
+	}))
+}
 func (m musicScreen) search(query string) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
 		values, err := m.client.Search(ctx, query)
 		if err != nil {
 			return catalogPage{}, err
 		}
-		page := catalogPage{title: "Search results"}
-		for _, artist := range values.Artists {
-			value := m.artistLink(artist)
-			value.row.Detail = "Artist"
-			page.entries = append(page.entries, value)
+		layout := &musicbrowse.Layout{}
+		page := catalogPage{title: "Search results", musicBrowse: layout}
+		appendShelf := func(title string, entries []catalogEntry, columns int, cards bool) {
+			if len(entries) == 0 {
+				return
+			}
+			start := len(page.entries)
+			page.entries = append(page.entries, entries...)
+			layout.Shelves = append(layout.Shelves, musicbrowse.Shelf{Title: title, Start: start, End: len(page.entries), Columns: columns, Cards: cards})
 		}
+		songs := make([]catalogEntry, 0, len(values.Tracks))
+		ids := trackIDs(values.Tracks)
+		for i, track := range values.Tracks {
+			songs = append(songs, m.trackLink(track, ids, i))
+		}
+		appendShelf("Songs", songs, 1, false)
+		albums := make([]catalogEntry, 0, len(values.Albums))
 		for _, album := range values.Albums {
-			value := m.albumLink(album)
-			value.row.Detail = "Album · " + album.Artist
-			page.entries = append(page.entries, value)
+			albums = append(albums, m.albumLink(album))
 		}
-		for _, track := range values.Tracks {
-			page.entries = append(page.entries, m.trackLink(track, []string{track.ID}, 0))
+		appendShelf("Albums", albums, 4, true)
+		artists := make([]catalogEntry, 0, len(values.Artists))
+		for _, artist := range values.Artists {
+			artists = append(artists, m.artistLink(artist))
 		}
-		return musicEmpty(page), nil
+		appendShelf("Artists", artists, 2, false)
+		if len(page.entries) == 0 {
+			page.notice = "No matching songs, albums, or artists."
+		}
+		return page, nil
 	}
 }
 
@@ -255,15 +392,12 @@ func (m musicScreen) trackPage(title string, fetch func(context.Context) ([]api.
 		tracks, err := fetch(ctx)
 		page := catalogPage{title: title}
 		if err != nil || len(tracks) == 0 {
-			return musicEmpty(page), err
+			return musicPage(page, false), err
 		}
-		ids := make([]string, len(tracks))
-		for i, track := range tracks {
-			ids[i] = track.ID
-		}
+		ids := trackIDs(tracks)
 		page.entries = []catalogEntry{
-			m.act("Play all", func(ctx context.Context) error { return m.client.Play(ctx, api.PlayRequest{Tracks: ids}) }),
-			m.act("Shuffle all", func(ctx context.Context) error {
+			m.playAction("Play all", func(ctx context.Context) error { return m.client.Play(ctx, api.PlayRequest{Tracks: ids}) }),
+			m.playAction("Shuffle all", func(ctx context.Context) error {
 				return m.client.Play(ctx, api.PlayRequest{Tracks: ids, Shuffle: true})
 			}),
 			m.act("Add all to queue", func(ctx context.Context) error { return m.client.Add(ctx, api.AddRequest{Tracks: ids}) }),
@@ -271,15 +405,22 @@ func (m musicScreen) trackPage(title string, fetch func(context.Context) ([]api.
 		for i, track := range tracks {
 			page.entries = append(page.entries, m.trackLink(track, ids, i))
 		}
-		return page, nil
+		return musicPage(page, false), nil
 	}
 }
 
 func (m musicScreen) trackLink(track api.Track, ids []string, index int) catalogEntry {
-	return m.cover(track.AlbumID, link(track.Title, track.Artist, func(context.Context) (catalogPage, error) {
+	entry := m.playAction(track.Title, func(ctx context.Context) error {
+		return m.client.Play(ctx, api.PlayRequest{Tracks: ids, Index: index})
+	})
+	entry.row.Kind, entry.row.Detail, entry.row.Summary = "Track", track.Artist, trackTime(track.Duration)
+	if track.Album != "" {
+		entry.row.Detail += " · " + track.Album
+	}
+	entry.options = func(context.Context) (catalogPage, error) {
 		page := catalogPage{title: track.Title, notice: track.Artist}
 		for _, entry := range []catalogEntry{
-			m.act("Play from here", func(ctx context.Context) error { return m.client.Play(ctx, api.PlayRequest{Tracks: ids, Index: index}) }),
+			m.playAction("Play from here", func(ctx context.Context) error { return m.client.Play(ctx, api.PlayRequest{Tracks: ids, Index: index}) }),
 			m.act("Play next", func(ctx context.Context) error {
 				return m.client.Add(ctx, api.AddRequest{Tracks: []string{track.ID}, Next: true})
 			}),
@@ -288,8 +429,9 @@ func (m musicScreen) trackLink(track api.Track, ids []string, index int) catalog
 			entry.row.Summary = track.Album
 			page.entries = append(page.entries, m.cover(track.AlbumID, entry))
 		}
-		return page, nil
-	}))
+		return musicPage(page, false), nil
+	}
+	return m.cover(track.AlbumID, entry)
 }
 
 func (m musicScreen) cover(album string, entry catalogEntry) catalogEntry {
@@ -298,6 +440,12 @@ func (m musicScreen) cover(album string, entry catalogEntry) catalogEntry {
 		entry.artSize = image.Pt(theme.BrowserPosterWidth, theme.BrowserPosterWidth)
 		entry.art = func(ctx context.Context) (io.ReadCloser, error) { return m.client.Cover(ctx, album) }
 	}
+	return entry
+}
+
+func (m musicScreen) playAction(label string, action func(context.Context) error) catalogEntry {
+	entry := m.act(label, action)
+	entry.after = m.nowPlaying
 	return entry
 }
 

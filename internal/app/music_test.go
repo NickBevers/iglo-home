@@ -91,3 +91,69 @@ ready:
 		t.Fatal("Back did not leave the music screen")
 	}
 }
+
+func TestMusicOpensLibraryWhenIdleAndGoesToPlayerAfterSong(t *testing.T) {
+	var playing atomic.Bool
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, _ *http.Request) {
+		state := api.Paused
+		if playing.Load() {
+			state = api.Playing
+		}
+		_ = json.NewEncoder(w).Encode(api.PlayerState{State: state, Track: &api.Track{ID: "song", Title: "Aria", Duration: 120}})
+	})
+	mux.HandleFunc("GET /library/api/tracks", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]api.Track{{ID: "song", Title: "Aria", Duration: 120}})
+	})
+	mux.HandleFunc("GET /library/api/albums", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]api.Album{{ID: "album", Name: "Goldberg Variations"}})
+	})
+	mux.HandleFunc("GET /library/api/playlists", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode([]api.Playlist{{Name: "Piano"}})
+	})
+	mux.HandleFunc("POST /api/play", func(w http.ResponseWriter, r *http.Request) {
+		var req api.PlayRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Tracks) != 1 || req.Tracks[0] != "song" {
+			t.Errorf("unexpected play request %+v, %v", req, err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		playing.Store(true)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client, err := music.New(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 8)}
+	actions := make(chan input.Action, 4)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	m := musicScreen{client}
+	page, err := m.entry(ctx)
+	if err != nil || page.musicBrowse == nil || len(page.musicBrowse.Shelves) != 3 || page.entries[page.initialFocus].row.Title != "Aria" {
+		t.Fatalf("idle Music did not open on a song shelf: %+v, %v", page, err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: actions}).run(ctx, "Music", m.entry)
+		done <- err
+	}()
+	screen.waitForPage(t)
+	actions <- input.Action{Kind: input.OK}
+	x := theme.MusicPanelLeft + theme.MusicControlSize + theme.MusicControlGap + theme.MusicControlSize/2
+	y := theme.MusicControlsY
+	waitFor(t, "Now playing controls after selecting a track", func() bool {
+		return playing.Load() && screen.Snapshot(image.Rect(x, y, x+1, y+1)).RGBAAt(x, y) == theme.MusicText
+	})
+	close(actions)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	page, err = m.entry(ctx)
+	if err != nil || page.player == nil || !page.player.Playing {
+		t.Fatalf("active Music did not open on Now playing: %+v, %v", page, err)
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/ui/filmpairing"
+	"github.com/NickBevers/iglo-home/internal/ui/musicbrowse"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 	"github.com/NickBevers/iglo-home/internal/ui/settingsgear"
@@ -31,6 +32,7 @@ type catalogAction func(context.Context, <-chan input.Action) error
 type catalogPage struct {
 	initialFocus  int
 	player        *musicplayer.State
+	musicBrowse   *musicbrowse.Layout
 	gallery       *filmgallery.Layout
 	detail        *filmdetail.State
 	pairing       *filmpairing.State
@@ -48,6 +50,8 @@ type catalogEntry struct {
 	back    bool
 	row     browser.Row
 	open    catalogLoader
+	options catalogLoader
+	after   catalogLoader
 	run     catalogAction
 	play    func(context.Context, <-chan input.Action, image.Image) error
 	artID   string
@@ -105,6 +109,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return c.display.Present(c.frame, damage...)
 	}
 	var playerScreen *musicplayer.Screen
+	var musicScreen *musicbrowse.Screen
 	var detailScreen *filmdetail.Screen
 	var pairingScreen *filmpairing.Screen
 	var galleryScreen *filmgallery.Screen
@@ -222,6 +227,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			return present(galleryScreen.Draw(c.frame, view(), *layout, current().focus, time.Now()))
 		}
+		if layout := current().page.musicBrowse; layout != nil {
+			if musicScreen == nil {
+				var err error
+				musicScreen, err = musicbrowse.New()
+				if err != nil {
+					return err
+				}
+			}
+			return present(musicScreen.Draw(c.frame, view(), *layout, current().focus, time.Now()))
+		}
 		return present(renderer.Draw(c.frame, view(), current().focus, art.poster, time.Now()))
 	}
 	load := func() {
@@ -305,6 +320,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						return false, err
 					}
 				}
+			} else if current().page.musicBrowse != nil {
+				if err := present(musicScreen.DrawTime(c.frame, time.Now())); err != nil {
+					return false, err
+				}
 			} else if current().page.player == nil && current().page.pairing == nil {
 				if err := present(renderer.DrawTime(c.frame, time.Now())); err != nil {
 					return false, err
@@ -368,6 +387,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				route.page = result.page
 				route.focus = clamp(route.focus, len(route.page.entries))
+				if layout := route.page.musicBrowse; layout != nil && route.focus >= layout.Nav {
+					layout.BodyFocus = route.focus
+				}
 				if layout := route.page.gallery; layout != nil && layout.SideRail {
 					switch {
 					case wasSwitchingTab:
@@ -404,7 +426,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				continue
 			}
 			if wasRefreshing && !wasPlayer && route.page.player == nil && route.page.pairing == nil && beforeFocus == route.focus &&
-				!wasGallery && route.page.gallery == nil && route.page.detail == nil && before.Title == view().Title {
+				!wasGallery && route.page.gallery == nil && route.page.musicBrowse == nil && route.page.detail == nil && before.Title == view().Title {
 				changes := renderer.DrawChanges(c.frame, before, view(), route.focus, art.poster)
 				if oldArt != selectedArt(route) {
 					changes = append(changes, renderer.DrawDetails(c.frame, view(), route.focus, art.poster))
@@ -461,6 +483,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					continue
 				}
 				damage := galleryScreen.DrawArtwork(c.frame, view(), *layout, route.focus, key)
+				if len(damage) > 0 {
+					if err := present(damage...); err != nil {
+						return false, err
+					}
+				}
+				continue
+			}
+			if layout := route.page.musicBrowse; layout != nil {
+				damage := musicScreen.DrawArtwork(c.frame, view(), *layout, route.focus, key)
 				if len(damage) > 0 {
 					if err := present(damage...); err != nil {
 						return false, err
@@ -565,6 +596,34 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							scrollTimer.Reset(theme.FilmScrollInterval)
 							scrollAt = scrollTimer.C
 						}
+						if err := present(damage...); err != nil {
+							return false, err
+						}
+					}
+				}
+				continue
+			}
+			if layout := route.page.musicBrowse; layout != nil && (action.Kind == input.Up || action.Kind == input.Down || action.Kind == input.Left || action.Kind == input.Right) {
+				if pending == nil {
+					next := layout.Move(len(route.rows), route.focus, action.Kind)
+					if next == route.focus && (action.Kind == input.Left || action.Kind == input.Right) && !action.Repeat && route.focus < len(route.page.entries) {
+						entry := route.page.entries[route.focus]
+						if entry.options != nil {
+							push(entry.options, entry.row.Title)
+							if err := paint(); err != nil {
+								return false, err
+							}
+							continue
+						}
+					}
+					if next != route.focus {
+						previous := route.focus
+						route.focus = next
+						if next >= layout.Nav {
+							layout.BodyFocus = next
+						}
+						art.sync(ctx, route)
+						damage := musicScreen.DrawFocus(c.frame, view(), *layout, previous, next)
 						if err := present(damage...); err != nil {
 							return false, err
 						}
@@ -735,11 +794,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						if err != nil && ctx.Err() == nil {
 							route.page.notice = err.Error()
 						} else if ctx.Err() == nil {
-							if route.page.player != nil {
+							if entry.after != nil {
+								push(entry.after, "Now playing")
+							} else if route.page.player != nil {
 								schedule(time.Millisecond)
 								continue
+							} else {
+								load()
 							}
-							load()
 						}
 					}
 				}

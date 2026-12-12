@@ -62,7 +62,7 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	var control func(context.Context, input.Kind) error
 	if options.Music != nil {
-		media[home.Music] = (musicScreen{options.Music}).nowPlaying
+		media[home.Music] = (musicScreen{options.Music}).entry
 		enableSection(sections, home.Music, "iglo-music-player", "Browse your library, manage the queue and see what is playing.")
 		control = func(ctx context.Context, action input.Kind) error { return ControlMusic(ctx, options.Music, action) }
 	}
@@ -338,7 +338,11 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				}
 			}
 			if section < home.Settings && media[section] != nil && action.Kind == input.OK {
-				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, settings: openSettings}).run(ctx, sections[section].Label, media[section])
+				loader := media[section]
+				if section == home.Music && view.Section == homecards.NowPlaying && sources.music != nil {
+					loader = (musicScreen{sources.music}).nowPlaying
+				}
+				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, settings: openSettings}).run(ctx, sections[section].Label, loader)
 				if err != nil {
 					return err
 				}
