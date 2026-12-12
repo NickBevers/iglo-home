@@ -24,6 +24,7 @@ import (
 type Request struct {
 	HDR               bool
 	HDR10Scanout      bool
+	HLGScanout        bool
 	FrameRate         float64
 	Source            string
 	Start             time.Duration
@@ -129,28 +130,38 @@ func (p *Player) Play(ctx context.Context, request Request, actions <-chan input
 	}
 	defer os.RemoveAll(dir)
 	socket := filepath.Join(dir, "ipc")
-	if p.canUseHDR10Scanout(request) {
-		started, err := p.playAttempt(ctx, request, actions, notify, headers, socket+"-hdr", true)
+	if signal := p.scanoutSignal(request); signal != display.SDR {
+		started, err := p.playAttempt(ctx, request, actions, notify, headers, socket+"-hdr", signal)
 		if err == nil || started || ctx.Err() != nil || errors.Is(err, display.ErrRestore) {
 			return err
 		}
-		log.Print("HDR10 scanout unavailable. Retrying with the GPU renderer.")
+		log.Print("HDR scanout unavailable. Retrying with the GPU renderer.")
 	}
-	_, err = p.playAttempt(ctx, request, actions, notify, headers, socket, false)
+	_, err = p.playAttempt(ctx, request, actions, notify, headers, socket, display.SDR)
 	return err
 }
 
-func (p *Player) canUseHDR10Scanout(request Request) bool {
-	_, canSignalHDR := p.Display.(display.HDR10Display)
-	return request.HDR && request.HDR10Scanout && p.DRM && canSignalHDR && !p.DisableHDR10Scanout &&
-		(p.HWDec == "" || p.HWDec == "drm") && (p.DRMFormat == "" || p.DRMFormat == "xrgb8888")
+func (p *Player) scanoutSignal(request Request) display.HDRSignal {
+	_, canSignalHDR := p.Display.(display.HDRDisplay)
+	if !request.HDR || !p.DRM || !canSignalHDR || p.DisableHDR10Scanout ||
+		(p.HWDec != "" && p.HWDec != "drm") || (p.DRMFormat != "" && p.DRMFormat != "xrgb8888") {
+		return display.SDR
+	}
+	if request.HLGScanout {
+		return display.HLG
+	}
+	if request.HDR10Scanout {
+		return display.PQ
+	}
+	return display.SDR
 }
 
 func (p *Player) playAttempt(ctx context.Context, request Request, actions <-chan input.Action, notify func(Event),
-	headers []string, socket string, scanout bool) (bool, error) {
+	headers []string, socket string, signal display.HDRSignal) (bool, error) {
+	scanout := signal != display.SDR
 	args := p.argumentsFor(socket, request, scanout)
 	started := false
-	err := p.withLoadingDisplay(request.Loading, scanout, func(ready func()) error {
+	err := p.withLoadingDisplay(request.Loading, signal, func(ready func()) error {
 		proc, err := startProcess(p.Binary, args)
 		if err != nil {
 			return err
@@ -175,7 +186,7 @@ func (p *Player) playAttempt(ctx context.Context, request Request, actions <-cha
 		session.cancelOnOK = ready != nil
 		if scanout {
 			session.validateStart = func(ctx context.Context) error {
-				if err := session.validateHDR10Decoder(ctx); err != nil {
+				if err := session.validateHDRDecoder(ctx, signal); err != nil {
 					return err
 				}
 				if ready != nil {

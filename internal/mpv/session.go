@@ -9,6 +9,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 )
@@ -198,14 +199,24 @@ func (s *session) reply(ctx context.Context, name string, args any) (json.RawMes
 }
 
 // Checked against mpv 0.40.0 input.rst on 2026-12-11.
-func (s *session) validateHDR10Decoder(ctx context.Context) error {
+func (s *session) validateHDRDecoder(ctx context.Context, signal display.HDRSignal) error {
 	data, err := s.reply(ctx, "get_property", []any{"get_property", "hwdec-current"})
 	if err != nil {
 		return err
 	}
 	var decoder string
 	if err := json.Unmarshal(data, &decoder); err != nil || decoder != "drm" {
-		return errors.New("HDR10 scanout needs the DRM hardware decoder")
+		return errors.New("HDR scanout needs the DRM hardware decoder")
+	}
+	if signal == display.HLG {
+		data, err := s.reply(ctx, "get_property", []any{"get_property", "video-params/gamma"})
+		if err != nil {
+			return err
+		}
+		var gamma string
+		if err := json.Unmarshal(data, &gamma); err != nil || gamma != "hlg" {
+			return errors.New("HLG scanout needs HLG video")
+		}
 	}
 	return nil
 }

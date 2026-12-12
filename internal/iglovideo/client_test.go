@@ -762,7 +762,7 @@ func TestFrameRateAndHDR10Scanout(t *testing.T) {
 	}
 }
 
-func TestScanoutFollowsTheJellyfinRule(t *testing.T) {
+func TestScanoutUsesTheStreamTransfer(t *testing.T) {
 	text := func(value string) *string { return &value }
 	ten, eight := 10, 8
 	pq := func() *VideoStream {
@@ -775,23 +775,23 @@ func TestScanoutFollowsTheJellyfinRule(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
 		change       func(*VideoStream)
-		hdr, scanout bool
+		hdr, pq, hlg bool
 	}{
-		{"hdr10", func(*VideoStream) {}, true, true},
-		{"hdr10 without a hint", func(v *VideoStream) { v.HDRFormat = nil }, true, true},
-		{"bit depth from pix_fmt", func(v *VideoStream) { v.BitDepth = nil }, true, true},
-		{"hlg", func(v *VideoStream) { v.HDRFormat, v.ColorTransfer = text("hlg"), text("arib-std-b67") }, true, false},
-		{"dolby vision", func(v *VideoStream) { v.HDRFormat = text("dolby_vision") }, true, false},
-		{"full range", func(v *VideoStream) { v.ColorRange = text("pc") }, true, false},
-		{"4:4:4", func(v *VideoStream) { v.PixFmt = text("yuv444p10le") }, true, false},
-		{"8 bit", func(v *VideoStream) { v.BitDepth = &eight }, true, false},
-		{"h264", func(v *VideoStream) { v.Codec = text("h264") }, true, false},
-		{"bt709 transfer", func(v *VideoStream) { v.ColorTransfer = text("bt709") }, true, false},
+		{"hdr10", func(*VideoStream) {}, true, true, false},
+		{"hdr10 without a hint", func(v *VideoStream) { v.HDRFormat = nil }, true, true, false},
+		{"bit depth from pix_fmt", func(v *VideoStream) { v.BitDepth = nil }, true, true, false},
+		{"hlg", func(v *VideoStream) { v.HDRFormat, v.ColorTransfer = text("hlg"), text("arib-std-b67") }, true, false, true},
+		{"dolby vision", func(v *VideoStream) { v.HDRFormat = text("dolby_vision") }, true, false, false},
+		{"full range", func(v *VideoStream) { v.ColorRange = text("pc") }, true, false, false},
+		{"4:4:4", func(v *VideoStream) { v.PixFmt = text("yuv444p10le") }, true, false, false},
+		{"8 bit", func(v *VideoStream) { v.BitDepth = &eight }, true, false, false},
+		{"h264", func(v *VideoStream) { v.Codec = text("h264") }, true, false, false},
+		{"bt709 transfer", func(v *VideoStream) { v.ColorTransfer = text("bt709") }, true, false, false},
 	} {
 		stream := pq()
 		tc.change(stream)
-		if hdr, scanout := hdr(stream); hdr != tc.hdr || scanout != tc.scanout {
-			t.Errorf("%s: HDR %v, scanout %v", tc.name, hdr, scanout)
+		if hdr, pq, hlg := hdr(stream); hdr != tc.hdr || pq != tc.pq || hlg != tc.hlg {
+			t.Errorf("%s: HDR %v, PQ scanout %v, HLG scanout %v", tc.name, hdr, pq, hlg)
 		}
 	}
 }

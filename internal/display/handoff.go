@@ -17,10 +17,19 @@ type LoadingDisplay interface {
 	UpdateReleasedFrame(*image.RGBA)
 }
 
-// HDR10Display can signal PQ and BT.2020 during a playback handoff.
-type HDR10Display interface {
+// HDRSignal is the HDMI transfer function for a parked loading frame.
+type HDRSignal uint8
+
+const (
+	SDR HDRSignal = 0
+	PQ  HDRSignal = 2
+	HLG HDRSignal = 3
+)
+
+// HDRDisplay can signal HDR and BT.2020 during a playback handoff.
+type HDRDisplay interface {
 	LoadingDisplay
-	ReleaseHDR10Frame(*image.RGBA) error
+	ReleaseHDRFrame(*image.RGBA, HDRSignal) error
 }
 
 // WithRelease gives run exclusive use of the screen and takes it back when
@@ -29,14 +38,14 @@ func WithRelease(screen Display, run func() error) error {
 	return withRelease(screen, screen.Release, run)
 }
 
-func WithLoadingFrame(screen LoadingDisplay, frame *image.RGBA, hdr10 bool, run func() error) error {
+func WithLoadingFrame(screen LoadingDisplay, frame *image.RGBA, signal HDRSignal, run func() error) error {
 	release := screen.ReleaseWithFrame
-	if hdr10 {
-		output, ok := screen.(HDR10Display)
+	if signal != SDR {
+		output, ok := screen.(HDRDisplay)
 		if !ok {
-			return errors.New("display does not support HDR10 scanout")
+			return errors.New("display does not support HDR scanout")
 		}
-		release = output.ReleaseHDR10Frame
+		release = func(frame *image.RGBA) error { return output.ReleaseHDRFrame(frame, signal) }
 	}
 	return withRelease(screen, func() error {
 		err := release(frame)

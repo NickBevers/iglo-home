@@ -31,7 +31,7 @@ type Display struct {
 	closed bool
 }
 
-var _ display.HDR10Display = (*Display)(nil)
+var _ display.HDRDisplay = (*Display)(nil)
 
 type buffer struct {
 	id, handle uint32
@@ -288,14 +288,14 @@ func (d *Display) Release() error {
 }
 
 func (d *Display) ReleaseWithFrame(frame *image.RGBA) error {
-	return d.releaseFrame(frame, false)
+	return d.releaseFrame(frame, display.SDR)
 }
 
-func (d *Display) ReleaseHDR10Frame(frame *image.RGBA) error {
-	return d.releaseFrame(frame, true)
+func (d *Display) ReleaseHDRFrame(frame *image.RGBA, signal display.HDRSignal) error {
+	return d.releaseFrame(frame, signal)
 }
 
-func (d *Display) releaseFrame(frame *image.RGBA, hdr bool) error {
+func (d *Display) releaseFrame(frame *image.RGBA, signal display.HDRSignal) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
@@ -312,9 +312,9 @@ func (d *Display) releaseFrame(frame *image.RGBA, hdr bool) error {
 	// and keep the original menu buffer ready for the return.
 	front, spare := d.buf[d.front], d.buf[1-d.front]
 	var updates []change
-	if hdr {
+	if signal != display.SDR {
 		var err error
-		d.hdr, updates, err = d.prepareHDR10()
+		d.hdr, updates, err = d.prepareHDR(signal)
 		if err != nil {
 			return err
 		}
@@ -378,7 +378,7 @@ func (d *Display) clearHDR() error {
 func (d *Display) copyReleasedPixels(dst, src *image.RGBA) {
 	swap := d.pipe.format == formatXRGB
 	if d.hdr.output != 0 {
-		copyPQ(dst, src, swap)
+		copyHDR(dst, src, swap, d.hdr.signal)
 		return
 	}
 	copyPixels(dst, src, src.Bounds(), swap)

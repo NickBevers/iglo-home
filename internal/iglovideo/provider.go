@@ -213,7 +213,7 @@ func (p *playback) Request(offset time.Duration) mpv.Request {
 	}
 	if media := p.info.Media; media != nil {
 		if v := media.Video; v != nil {
-			request.HDR, request.HDR10Scanout = hdr(v)
+			request.HDR, request.HDR10Scanout, request.HLGScanout = hdr(v)
 			if rate := v.FrameRate; rate != nil && rate.Num > 0 && rate.Den > 0 {
 				request.FrameRate = float64(rate.Num) / float64(rate.Den)
 			}
@@ -330,13 +330,9 @@ func (p *playback) retryStop(ctx context.Context, position time.Duration, report
 	return err
 }
 
-// hdr decides HDR and HDR10 scanout like the Jellyfin provider does from
-// VideoRange, VideoRangeType, Codec, BitDepth, ColorRange, ColorSpace and
-// PixelFormat (internal/jellyfin/playback.go). The Pi scanout takes the
-// limited 4:2:0 PQ base layer of 10 bit HEVC. PQ is ffprobe's smpte2084
-// transfer with bt2020 primaries. When those two are null, the hdr_format
-// hint decides, as before the colour fields existed.
-func hdr(v *VideoStream) (bool, bool) {
+// hdr chooses direct scanout for a compatible 10 bit HEVC base layer.
+// Explicit color metadata takes precedence over the service's HDR hint.
+func hdr(v *VideoStream) (isHDR, pqScanout, hlgScanout bool) {
 	is := func(value *string, want ...string) bool {
 		return value != nil && slices.Contains(want, *value)
 	}
@@ -345,18 +341,18 @@ func hdr(v *VideoStream) (bool, bool) {
 	if v.HDRFormat != nil {
 		format = *v.HDRFormat
 	}
-	hdr := format == "hdr10" || format == "hdr10_plus" || format == "hlg" || format == "dolby_vision" ||
+	isHDR = format == "hdr10" || format == "hdr10_plus" || format == "hlg" || format == "dolby_vision" ||
 		is(v.ColorTransfer, "smpte2084", "arib-std-b67")
 	pq := format == "hdr10" || format == "hdr10_plus"
 	if v.ColorTransfer != nil || v.ColorPrimaries != nil {
-		// Dolby Vision and HLG never scan out, whatever their transfer.
 		pq = is(v.ColorTransfer, "smpte2084") && is(v.ColorPrimaries, "bt2020") &&
 			(format == "" || format == "hdr10" || format == "hdr10_plus")
 	}
-	tenBit := is(v.bitDepth(), "10")
-	scanout := hdr && pq && is(v.Codec, "hevc") && tenBit &&
+	hlg := (format == "hlg" || (format == "" && is(v.ColorTransfer, "arib-std-b67"))) &&
+		unknownOr(v.ColorTransfer, "arib-std-b67") && unknownOr(v.ColorPrimaries, "bt2020")
+	compatible := isHDR && is(v.Codec, "hevc") && is(v.bitDepth(), "10") &&
 		unknownOr(v.ColorRange, "tv") && unknownOr(v.ColorSpace, "bt2020nc") && unknownOr(v.PixFmt, "yuv420p10le")
-	return hdr, scanout
+	return isHDR, compatible && pq, compatible && hlg
 }
 
 // bitDepth gives the bit depth as text, from bit_depth or from a 10 bit
