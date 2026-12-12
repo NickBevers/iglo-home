@@ -5,13 +5,16 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/filmempty"
 )
 
 func (s *Screen) drawLanding(dst *image.RGBA, page browser.Page, layout Layout, focus int) {
 	rows := layout.Landing
 	first, end := layout.Visible(len(page.Rows), focus)
 	x := theme.Left + (theme.FilmResumeWidth+theme.FilmGap)*theme.FilmResumeColumns/2
-	s.fonts.Draw(dst, image.Pt(theme.Left, theme.FilmResumeTitle), theme.RailLabelSize, theme.Text, "Continue watching")
+	if rows.ResumeEnd != first {
+		s.fonts.Draw(dst, image.Pt(theme.Left, theme.FilmResumeTitle), theme.RailLabelSize, theme.Text, "Continue watching")
+	}
 	s.fonts.Draw(dst, image.Pt(theme.Left, theme.FilmCompactTitle), theme.FilmLabelSize, theme.Text, "Next up")
 	s.fonts.Draw(dst, image.Pt(x, theme.FilmCompactTitle), theme.FilmLabelSize, theme.Text, "Recently added")
 	if rows.LatestLibrary != "" {
@@ -21,25 +24,28 @@ func (s *Screen) drawLanding(dst *image.RGBA, page browser.Page, layout Layout, 
 			theme.FilmCompactTitle, theme.MinText, rows.LatestLibrary, true)
 	}
 	if rows.ResumeEnd == first {
-		label := "Nothing to continue yet"
-		if rows.ResumeUnavailable {
-			label = "Could not load Continue watching"
+		state := rows.ResumeEmpty
+		if state.Title == "" {
+			state.Heading, state.Title = "Continue watching", "Nothing in Continue watching"
 		}
-		s.empty(dst, image.Rect(theme.Left, theme.FilmResumeTop, theme.Right, theme.FilmResumeTop+theme.FilmEmptyHeight), label)
+		if rows.ResumeUnavailable {
+			state.Title, state.Body, state.Status = "Could not load Continue watching", "Try opening the category again.", ""
+		}
+		s.empty.Draw(dst, image.Rect(theme.Left, theme.FilmEmptyTop, theme.Right, theme.FilmEmptyTop+theme.FilmEmptyHeight), state, false)
 	}
 	if rows.ResumeEnd == rows.NextEnd {
 		label := "No next episodes"
 		if rows.NextUnavailable {
 			label = "Could not load Next up"
 		}
-		s.empty(dst, image.Rect(theme.Left, theme.FilmCompactTop, x-theme.FilmGap, theme.FilmCompactTop+theme.FilmCompactHeight), label)
+		s.empty.Draw(dst, image.Rect(theme.Left, theme.FilmCompactTop, x-theme.FilmGap, theme.FilmCompactTop+theme.FilmCompactHeight), filmempty.State{Title: label}, false)
 	}
 	if rows.NextEnd == end {
 		label := "No recently added titles"
 		if rows.LatestUnavailable {
 			label = "Could not load Recently added"
 		}
-		s.empty(dst, image.Rect(x, theme.FilmCompactTop, theme.Right, theme.FilmCompactTop+theme.FilmCompactHeight), label)
+		s.empty.Draw(dst, image.Rect(x, theme.FilmCompactTop, theme.Right, theme.FilmCompactTop+theme.FilmCompactHeight), filmempty.State{Title: label}, false)
 	}
 	for i := first; i < end; i++ {
 		s.drawCard(dst, page, layout, i, first, i == focus)

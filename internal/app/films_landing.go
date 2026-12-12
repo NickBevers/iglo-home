@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/filmempty"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
@@ -65,22 +66,69 @@ func (r filmRoutes) searchResults(query, cursor string) catalogLoader {
 		if err != nil {
 			return catalogPage{}, err
 		}
-		page := r.films.items(r.client, "Results for “"+query+"”", "", result)
-		if result.Next != "" && len(result.Items) > 0 {
-			page.entries = append(page.entries, link("More", "", r.searchResults(query, result.Next)))
-		}
-		edit := catalogEntry{back: true}
-		edit.row.Title = "Edit query"
-		if len(page.entries) > 0 {
-			page.initialFocus = 1
-		} else {
-			page.notice = "No matching titles."
-		}
-		page.entries = append([]catalogEntry{edit}, page.entries...)
+		quoted := "“" + query + "”"
+		page := r.films.items(r.client, "Results for "+quoted, "", result)
 		page.gallery = &filmgallery.Layout{Navigation: 1, Active: -1, TabsOnly: true, Cards: filmgallery.Rows,
 			Offset: result.Offset, Total: result.Total}
+		edit := catalogEntry{back: true}
+		edit.row.Title = "Edit query"
+		if len(page.entries) == 0 {
+			page.title = "Films and series"
+			page.gallery.Empty = &filmempty.State{Heading: "Search · " + quoted, Title: "No matching titles",
+				Body:   "No films, series, or episodes matched " + quoted + ". Edit your query or browse a library.",
+				Action: "Edit search query", Search: true}
+			if result.Scanning {
+				page.gallery.Empty.Title, page.gallery.Empty.Body = "Scanning the library", page.notice
+			}
+			edit.row.Title = page.gallery.Empty.Action
+			page.entries = []catalogEntry{edit}
+			return page, nil
+		}
+		page.initialFocus = 1
+		var groups []filmgallery.ResultGroup
+		page.entries, groups = groupSearchEntries(edit, page.entries)
+		if result.Next != "" {
+			first := len(page.entries)
+			page.entries = append(page.entries, link("More", "", r.searchResults(query, result.Next)))
+			groups = append(groups, filmgallery.ResultGroup{Start: first, End: first + 1})
+		} else if cursor == "" && page.gallery.Total == 0 {
+			page.gallery.Total = len(page.entries) - 1
+		}
+		page.gallery.Results = filmgallery.NewResultGroups(groups)
 		return page, nil
 	}
+}
+
+func groupSearchEntries(edit catalogEntry, matches []catalogEntry) ([]catalogEntry, []filmgallery.ResultGroup) {
+	entries := make([]catalogEntry, 1, len(matches)+1)
+	entries[0] = edit
+	var groups []filmgallery.ResultGroup
+	for _, kind := range []struct{ match, title string }{
+		{"Series", "Series"}, {"Film", "Movies"}, {"Season", "Seasons"}, {"Episode", "Episodes"},
+	} {
+		start := len(entries)
+		for _, match := range matches {
+			if match.row.Kind == kind.match {
+				entries = append(entries, match)
+			}
+		}
+		if len(entries) > start {
+			groups = append(groups, filmgallery.ResultGroup{Title: kind.title, Start: start, End: len(entries)})
+		}
+	}
+	return entries, groups
+}
+
+func (r filmRoutes) providerStatus() string {
+	if r.films.Provider == nil {
+		return ""
+	}
+	return r.films.Provider.Name() + " connected"
+}
+
+func (r filmRoutes) emptyResume() filmempty.State {
+	return filmempty.State{Heading: "Continue watching", Title: "Nothing in Continue watching",
+		Body: "Choose a library or Recently added above to start watching.", Status: r.providerStatus()}
 }
 
 func (r filmRoutes) grid(page catalogPage, active int, library video.Library, cursor string) catalogPage {
@@ -106,6 +154,18 @@ func (r filmRoutes) list(title string, active int, library video.Library, cursor
 		}
 		page := r.films.items(r.client, title, "", result)
 		page.gallery.Cards = filmgallery.Landscape
+		if len(page.entries) == 0 && !result.Scanning {
+			state := filmempty.State{Heading: title, Title: "No titles yet", Status: r.providerStatus()}
+			switch active {
+			case 0:
+				state = r.emptyResume()
+			case 1:
+				state.Title, state.Body = "No next episodes", "Start a series to see its next episode here."
+			case 2:
+				state.Title = "No recently added titles"
+			}
+			page.gallery.Empty = &state
+		}
 		applyWideArtwork(r.client, page.entries, result.Items)
 		if result.Next != "" && len(result.Items) > 0 {
 			page.entries = append(page.entries, link("More", "", r.list(title, active, library, result.Next, fetch)))
@@ -121,6 +181,17 @@ func (r filmRoutes) library(library video.Library, active int, cursor string) ca
 			return catalogPage{}, err
 		}
 		page := r.films.items(r.client, library.Name, "", result)
+		if len(page.entries) == 0 && !result.Scanning {
+			title := "No titles yet"
+			switch library.Kind {
+			case video.FilmLibrary:
+				title = "No movies yet"
+			case video.SeriesLibrary:
+				title = "No series yet"
+			}
+			page.gallery.Empty = &filmempty.State{Heading: library.Name, Title: title,
+				Body: "Titles will appear here after they’re added to this library.", Status: r.providerStatus()}
+		}
 		if library.Kind == video.SeriesLibrary {
 			page.gallery.Cards = filmgallery.Landscape
 			applyWideArtwork(r.client, page.entries, result.Items)
@@ -163,7 +234,7 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 	group.Wait()
 
 	page := catalogPage{title: "Films and series", entries: r.tabs(video.Library{})}
-	layout := &filmgallery.Landing{}
+	layout := &filmgallery.Landing{ResumeEmpty: r.emptyResume()}
 	page.gallery = &filmgallery.Layout{Navigation: len(page.entries), Active: 0, Landing: layout}
 	appendShelf := func(items []video.Item, limit int) int {
 		for _, item := range items[:min(len(items), limit)] {

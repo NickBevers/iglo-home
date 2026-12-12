@@ -1,0 +1,96 @@
+package filmgallery
+
+import (
+	"image"
+	"image/draw"
+	"math"
+	"time"
+
+	"github.com/NickBevers/iglo-home/internal/theme"
+)
+
+// Scroll moves between rendered viewports. Animation frames copy pixels,
+// so poster images are only scaled when the destination is drawn.
+type Scroll struct {
+	from, to *image.RGBA
+	start    time.Time
+	shift    image.Point
+}
+
+func (l Layout) ScrollDelta(count, before, focus int) int {
+	if l.Landing != nil {
+		return 0
+	}
+	oldFirst, _ := l.Visible(count, before)
+	newFirst, _ := l.Visible(count, focus)
+	if g := l.Results; g != nil {
+		return g.rows[g.rowAt(newFirst)].top - g.rows[g.rowAt(oldFirst)].top
+	}
+	return (newFirst - oldFirst) / l.Columns() * (l.cardHeight() + theme.FilmGap)
+}
+
+func (l Layout) cardHeight() int {
+	switch l.Cards {
+	case Landscape:
+		return theme.FilmLandscapeHeight
+	case Rows:
+		return theme.FilmListCardHeight
+	default:
+		return theme.FilmGridHeight
+	}
+}
+
+func scrollBounds() image.Rectangle {
+	return image.Rect(theme.Left, theme.FilmGridTop+theme.MinText, theme.Right, theme.FilmGridBottom)
+}
+
+// ScrollRegion keeps the Search button outside the horizontal transition.
+func (l Layout) ScrollRegion(count, before, focus, previousNavFirst int) (image.Rectangle, image.Point) {
+	if previousNavFirst != l.NavFirst {
+		right := theme.Right
+		if l.SearchIndex() >= 0 {
+			right -= theme.FilmNavSearchWidth + theme.FilmNavGap
+		}
+		area := image.Rect(theme.Left, theme.FilmNavTop, right, theme.FilmNavTop+theme.FilmNavHeight)
+		return area, image.Pt(area.Dx()*(l.NavFirst-previousNavFirst)/theme.FilmNavColumns, 0)
+	}
+	if delta := l.ScrollDelta(count, before, focus); delta != 0 {
+		return scrollBounds(), image.Pt(0, delta)
+	}
+	return image.Rectangle{}, image.Point{}
+}
+
+func (s *Scroll) CaptureBefore(frame *image.RGBA, area image.Rectangle) {
+	if s.from == nil || s.from.Bounds() != area {
+		s.from = image.NewRGBA(area)
+		s.to = image.NewRGBA(area)
+	}
+	draw.Draw(s.from, area, frame, area.Min, draw.Src)
+}
+
+func (s *Scroll) Start(frame *image.RGBA, shift image.Point, now time.Time) {
+	area := s.to.Bounds()
+	s.shift = image.Pt(max(-area.Dx(), min(area.Dx(), shift.X)), max(-area.Dy(), min(area.Dy(), shift.Y)))
+	s.start = now
+	draw.Draw(s.to, area, frame, area.Min, draw.Src)
+}
+
+func (s *Scroll) Frame(dst *image.RGBA, now time.Time) (image.Rectangle, bool) {
+	area := s.to.Bounds()
+	t := min(1, max(0, float64(now.Sub(s.start))/float64(theme.FilmScrollDuration)))
+	if t == 1 {
+		draw.Draw(dst, area, s.to, area.Min, draw.Src)
+		return area, false
+	}
+	ease := 1 - (1-t)*(1-t)*(1-t)
+	move := image.Pt(int(math.Round(float64(s.shift.X)*ease)), int(math.Round(float64(s.shift.Y)*ease)))
+	oldArea := area.Sub(move)
+	newArea := area.Add(s.shift.Sub(move))
+	copyShifted := func(source *image.RGBA, shifted image.Rectangle) {
+		visible := shifted.Intersect(area)
+		draw.Draw(dst, visible, source, area.Min.Add(visible.Min.Sub(shifted.Min)), draw.Src)
+	}
+	copyShifted(s.from, oldArea)
+	copyShifted(s.to, newArea)
+	return area, true
+}

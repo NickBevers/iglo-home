@@ -634,3 +634,49 @@ func TestNaturalEndAfterPlayback(t *testing.T) {
 	reports.finish(context.Background(), false)
 	equalLines(t, log.lines(), []string{"ps_1 seek 1m40s", "ps_1 stop 2m10s ended"})
 }
+
+func TestSearchHidesGroupsWithoutMatches(t *testing.T) {
+	edit := catalogEntry{row: browser.Row{Title: "Edit query"}}
+	first := catalogEntry{row: browser.Row{Title: "First episode", Kind: "Episode"}}
+	film := catalogEntry{row: browser.Row{Title: "A film", Kind: "Film"}}
+	second := catalogEntry{row: browser.Row{Title: "Second episode", Kind: "Episode"}}
+	entries, groups := groupSearchEntries(edit, []catalogEntry{first, film, second})
+	if len(entries) != 4 || entries[0].row != edit.row || entries[1].row != film.row ||
+		entries[2].row != first.row || entries[3].row != second.row {
+		t.Fatalf("unexpected result order %+v", entries)
+	}
+	if len(groups) != 2 || groups[0].Title != "Movies" || groups[0].Start != 1 || groups[0].End != 2 ||
+		groups[1].Title != "Episodes" || groups[1].Start != 2 || groups[1].End != 4 {
+		t.Fatalf("unexpected result groups %+v", groups)
+	}
+}
+
+type emptyFilmCatalog struct {
+	fakeCatalog
+}
+
+func (c emptyFilmCatalog) Browse(context.Context, string, string, int) (video.Page, error) {
+	return video.Page{}, nil
+}
+
+func TestEmptyFilmSectionsUseTheirOwnCard(t *testing.T) {
+	provider := &fakeProvider{paired: true}
+	screen := newFilms(FilmsOptions{Provider: provider})
+	routes := filmRoutes{films: screen, client: emptyFilmCatalog{fakeCatalog{provider}}}
+	movies, err := routes.library(video.Library{Name: "Movies", Kind: video.FilmLibrary}, 0, "")(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if movies.gallery.Empty == nil || movies.gallery.Empty.Title != "No movies yet" ||
+		movies.gallery.Empty.Status != "Fake connected" || len(movies.entries) != movies.gallery.Navigation {
+		t.Fatalf("unexpected empty Movies page %+v", movies)
+	}
+	search, err := routes.searchResults("Zebra", "")(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if search.gallery.Empty == nil || search.gallery.Empty.Title != "No matching titles" ||
+		len(search.entries) != 1 || !search.entries[0].back || search.entries[0].row.Title != "Edit search query" {
+		t.Fatalf("unexpected empty search page %+v", search)
+	}
+}

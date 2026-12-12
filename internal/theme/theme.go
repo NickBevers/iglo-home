@@ -256,40 +256,58 @@ var (
 	PlaybackTextOutlineColor = color.RGBA{R: 13, G: 15, B: 18, A: 255}
 )
 
+const (
+	FilmScrollDuration = 180 * time.Millisecond
+	FilmScrollInterval = 30 * time.Millisecond
+)
+
 // Film galleries place artwork above two lines of readable metadata.
 const (
-	FilmColumns          = 5
-	FilmListRows         = 4
-	FilmListCardHeight   = 164
-	FilmListThumbWidth   = 220
-	FilmLandscapeHeight  = 345
-	FilmResumeColumns    = 4
-	FilmNavColumns       = 6
-	FilmGap              = 24
-	FilmNavLongExtra     = 50
-	FilmNavGap           = 12
-	FilmNavTop           = 135
-	FilmNavHeight        = 58
-	FilmNavSearchWidth   = 164
-	FilmTileInset        = 12
-	FilmTileWidth        = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns
-	FilmGridTop          = 226
-	FilmGridHeight       = 530
-	FilmPosterHeight     = 400
-	FilmGridBottom       = Bottom
-	FilmResumeWidth      = (Right - Left - (FilmResumeColumns-1)*FilmGap) / FilmResumeColumns
-	FilmResumeTitle      = 280
-	FilmResumeTop        = 308
-	FilmResumeArtHeight  = 214
-	FilmResumeHeight     = 324
-	FilmCompactTitle     = 712
-	FilmCompactTop       = 739
-	FilmCompactHeight    = 124
-	FilmCompactArtWidth  = 126
-	FilmCompactArtHeight = 82
-	FilmLabelSize        = 34
-	FilmProgressHeight   = 6
-	FilmEmptyHeight      = 122
+	FilmColumns             = 5
+	FilmListRows            = 4
+	FilmListCardHeight      = 164
+	FilmListThumbWidth      = 220
+	FilmLandscapeHeight     = 345
+	FilmResumeColumns       = 4
+	FilmNavColumns          = 6
+	FilmGap                 = 24
+	FilmNavLongExtra        = 50
+	FilmNavGap              = 12
+	FilmNavTop              = 135
+	FilmNavHeight           = 58
+	FilmNavSearchWidth      = 164
+	FilmTileInset           = 12
+	FilmTileWidth           = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns
+	FilmGridTop             = 226
+	FilmGridHeight          = 530
+	FilmPosterHeight        = 400
+	FilmGridBottom          = Bottom
+	FilmResumeWidth         = (Right - Left - (FilmResumeColumns-1)*FilmGap) / FilmResumeColumns
+	FilmResumeTitle         = 280
+	FilmResumeTop           = 308
+	FilmResumeArtHeight     = 214
+	FilmResumeHeight        = 324
+	FilmCompactTitle        = 712
+	FilmCompactTop          = 739
+	FilmCompactHeight       = 124
+	FilmCompactArtWidth     = 126
+	FilmCompactArtHeight    = 82
+	FilmLabelSize           = 34
+	FilmProgressHeight      = 6
+	FilmEmptyHeight         = 186
+	FilmEmptyTop            = 374
+	FilmEmptyHeadingGap     = 27
+	FilmEmptyInset          = 48
+	FilmEmptyIconPlate      = 80
+	FilmEmptyIconSize       = 34
+	FilmEmptyTextGap        = 32
+	FilmEmptyTextLine       = 44
+	FilmEmptyActionWidth    = 300
+	FilmEmptyActionHeight   = 70
+	FilmResultCardHeight    = 244
+	FilmResultThumbHeight   = 192
+	FilmResultHeadingHeight = 48
+	FilmResultRowsPerView   = 2
 )
 
 const (
@@ -326,9 +344,9 @@ const (
 	FilmDetailTop            = 174
 	FilmDetailPosterWidth    = 480
 	FilmDetailPosterHeight   = 720
-	FilmDetailEpisodeWidth   = 660
-	FilmDetailEpisodeHeight  = 372
-	FilmDetailEpisodeTop     = 330
+	FilmDetailEpisodeWidth   = 688
+	FilmDetailEpisodeHeight  = 387
+	FilmDetailEpisodeTop     = 306
 	FilmDetailGap            = 48
 	FilmDetailTitleSize      = 56
 	FilmDetailTitleLine      = 64
@@ -338,6 +356,22 @@ const (
 	FilmDetailActionHeight   = 76
 	FilmDetailActionGap      = 20
 	FilmDetailActionInset    = 22
+	FilmEpisodeTitleSize     = 46
+	FilmEpisodeTitleLine     = 54
+	FilmEpisodeTitleOffset   = 62
+	FilmEpisodeActionsOffset = 104
+	FilmEpisodeActionWidth   = 430
+	FilmEpisodeActionHeight  = 92
+	FilmEpisodeNextWidth     = 288
+	FilmEpisodeNextHeight    = 84
+	FilmEpisodeActionGap     = 24
+	FilmEpisodeBodyGap       = 60
+	FilmEpisodeSummarySize   = 28
+	FilmEpisodeSummaryLine   = 45
+	FilmEpisodeCaptionGap    = 56
+	FilmDetailIconSize       = 24
+	FilmDetailIconGap        = 20
+	FilmDetailIconStroke     = 3
 	FilmDetailBackdropHeight = 486
 	FilmDetailBackdropShade  = 223
 )

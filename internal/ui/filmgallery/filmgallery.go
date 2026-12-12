@@ -9,28 +9,65 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/filmempty"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
 )
 
-type Screen struct{ fonts *text.Fonts }
+type Screen struct {
+	fonts, bold *text.Fonts
+	empty       filmempty.Screen
+}
 
 func New() (*Screen, error) {
 	fonts, err := text.New()
 	if err != nil {
 		return nil, err
 	}
-	return &Screen{fonts}, nil
+	bold, err := text.NewBold()
+	if err != nil {
+		return nil, err
+	}
+	return &Screen{fonts: fonts, bold: bold, empty: filmempty.New(fonts, bold)}, nil
 }
 
 func (s *Screen) Draw(dst *image.RGBA, page browser.Page, layout Layout, focus int, now time.Time) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.Background)
-	s.drawHeading(dst, page)
-	topbar.DrawTime(dst, s.fonts, now)
-	s.drawNav(dst, page, layout, focus)
-	s.drawShelf(dst, page, layout, focus)
+	if layout.HasResultCount() {
+		count := fmt.Sprintf("%d matching titles", layout.Total)
+		if layout.Total == 1 {
+			count = "1 matching title"
+		}
+		s.fonts.Draw(dst, image.Pt(theme.Right-s.fonts.Width(theme.MinText, count), theme.HeaderBaseline),
+			theme.MinText, theme.Secondary, count)
+	} else {
+		s.DrawTime(dst, now)
+	}
+	s.DrawContents(dst, page, layout, focus)
 	return dst.Bounds()
+}
+
+func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
+	area := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.Right, theme.HeaderBaseline+theme.HeaderSpacing)
+	paint.Fill(dst, area, theme.Background)
+	label := now.Format(theme.ClockFormat)
+	at := image.Pt(theme.Right-s.bold.Width(theme.StatusSize, label), theme.HeaderBaseline)
+	s.bold.Draw(dst, at, theme.StatusSize, theme.Text, label)
+	return area
+}
+
+// DrawContents updates a category without touching the top right clock.
+func (s *Screen) DrawContents(dst *image.RGBA, page browser.Page, layout Layout, focus int) []image.Rectangle {
+	header := image.Rect(theme.Left, theme.SafeY, theme.Right-theme.ClockWidth, theme.FilmNavTop)
+	paint.Fill(dst, header, theme.Background)
+	if layout.Results != nil {
+		page.Section = "‹ Search"
+	} else if layout.Empty != nil {
+		page.Title = page.Section
+	}
+	s.drawHeading(dst.SubImage(header).(*image.RGBA), page)
+	return []image.Rectangle{header, s.drawNav(dst, page, layout, focus), s.drawShelf(dst, page, layout, focus)}
 }
 
 func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, previous, focus int) []image.Rectangle {
@@ -80,6 +117,9 @@ func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, layout Layout, focu
 		return image.Rectangle{}
 	}
 	paint.Fill(dst, area, theme.Background)
+	if layout.Empty != nil && layout.Empty.Action != "" {
+		return area
+	}
 	search := layout.SearchIndex()
 	tabs, width := layout.Navigation, area.Dx()
 	if search >= 0 {
@@ -133,7 +173,17 @@ func (s *Screen) drawShelf(dst *image.RGBA, page browser.Page, layout Layout, fo
 	}
 	first, end := layout.Visible(len(page.Rows), focus)
 	if first == end {
-		s.empty(dst, image.Rect(area.Min.X, theme.FilmGridTop, area.Max.X, theme.FilmGridTop+theme.FilmEmptyHeight), page.Notice)
+		state := filmempty.State{Heading: page.Title, Title: page.Notice}
+		if layout.Empty != nil {
+			state = *layout.Empty
+		}
+		if state.Title == "" {
+			state.Title = "No titles yet"
+		}
+		s.empty.Draw(dst, image.Rect(area.Min.X, theme.FilmEmptyTop, area.Max.X, theme.FilmEmptyTop+theme.FilmEmptyHeight), state,
+			state.Action != "" && focus == 0)
+	} else if layout.Results != nil {
+		s.drawResultHeadings(dst, layout.Results, first, end)
 	} else if layout.Total > 0 {
 		count := fmt.Sprintf("%d–%d of %d titles", layout.Offset+first-layout.Navigation+1,
 			min(layout.Total, layout.Offset+end-layout.Navigation), layout.Total)
@@ -144,14 +194,6 @@ func (s *Screen) drawShelf(dst *image.RGBA, page browser.Page, layout Layout, fo
 		s.drawCard(dst, page, layout, i, first, i == focus)
 	}
 	return area
-}
-
-func (s *Screen) empty(dst *image.RGBA, area image.Rectangle, label string) {
-	surface(dst, area, false)
-	if label == "" {
-		label = "Nothing to show here yet."
-	}
-	s.line(dst, area.Inset(theme.FilmGap), area.Min.Y+area.Dy()/2+theme.MinText/3, theme.MinText, label, true)
 }
 
 func (s *Screen) line(dst *image.RGBA, area image.Rectangle, baseline, size int, label string, secondary bool) {

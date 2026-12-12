@@ -188,7 +188,7 @@ func TestFilmFallback(t *testing.T) {
 				},
 			}}
 			screen.Player = player
-			page, err := screen.detail(client, video.Item{ID: "it_film"}, nil)(t.Context())
+			page, err := screen.detail(client, video.Item{ID: "it_film"}, nil, 0)(t.Context())
 			if err != nil || len(page.entries) == 0 {
 				t.Fatalf("load detail: %v", err)
 			}
