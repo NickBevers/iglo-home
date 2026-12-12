@@ -18,8 +18,9 @@ const (
 const SettingsRailContentY = FilmRailTop
 
 const (
-	SettingsGearSize   = 58
-	SettingsGearInset  = 13
-	SettingsGearGap    = 24
-	SectionHeaderRight = Right - SettingsGearSize - SettingsGearGap
+	SectionHeaderCenterY = HeaderBaseline - ClockSize/3
+	SettingsGearSize     = 58
+	SettingsGearInset    = 13
+	SettingsGearGap      = 24
+	SectionHeaderRight   = Right - SettingsGearSize - SettingsGearGap
 )

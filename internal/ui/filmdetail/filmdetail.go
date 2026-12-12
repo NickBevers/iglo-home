@@ -98,7 +98,7 @@ func (s *Screen) Draw(dst *image.RGBA, state State, focus int, poster, backdrop 
 		}
 	}
 	clock := now.Format(theme.ClockFormat)
-	timeAt := image.Pt(theme.SectionHeaderRight-s.bold.Width(theme.StatusSize, clock), theme.HeaderBaseline)
+	timeAt := image.Pt(theme.SectionHeaderRight-s.bold.Width(theme.StatusSize, clock), s.bold.CenteredBaseline(theme.StatusSize, theme.SectionHeaderCenterY, clock))
 	s.bold.Draw(dst, timeAt, theme.StatusSize, theme.Text, clock)
 	s.drawBreadcrumb(dst, state)
 

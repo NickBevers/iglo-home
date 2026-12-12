@@ -10,7 +10,8 @@ import (
 )
 
 func Bounds() image.Rectangle {
-	return image.Rect(theme.Right-theme.SettingsGearSize, theme.SafeY, theme.Right, theme.SafeY+theme.SettingsGearSize)
+	top := theme.SectionHeaderCenterY - theme.SettingsGearSize/2
+	return image.Rect(theme.SectionHeaderRight+theme.SettingsGearGap, top, theme.Right, top+theme.SettingsGearSize)
 }
 
 func Draw(dst *image.RGBA, icons *brandicon.Set, focused bool) image.Rectangle {
