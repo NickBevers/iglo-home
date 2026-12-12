@@ -419,12 +419,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return false, nil
 			}
 			route := current()
-			scrollSteps := 1
-			if action.Kind == input.Scroll {
-				scrollSteps = min(8, max(-8, action.ScrollY))
-				scrollSteps = max(scrollSteps, -scrollSteps)
-				action.Kind = action.Direction()
-			}
 			if route.page.player != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
 				if next := musicplayer.Move(route.focus, len(route.page.entries), action.Kind); next != route.focus {
 					previous := route.focus
@@ -449,10 +443,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			if layout := route.page.gallery; layout != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
 				if pending == nil {
-					next := route.focus
-					for range scrollSteps {
-						next = layout.Move(len(route.rows), next, action.Kind)
-					}
+					next := layout.Move(len(route.rows), route.focus, action.Kind)
 					if next != route.focus {
 						previous := route.focus
 						route.focus = next

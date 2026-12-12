@@ -187,34 +187,3 @@ func TestCECIOCTLABI(t *testing.T) {
 		}
 	}
 }
-
-func TestWheelPrefersHighResolutionEvents(t *testing.T) {
-	e := evdevInput{highResWheel: true}
-	for _, event := range []struct {
-		code  uint16
-		value int32
-		want  Action
-	}{
-		{relWheelHiRes, -60, Action{}},
-		{relWheelHiRes, -60, Action{Kind: Scroll, ScrollY: 1}},
-		{relWheel, -1, Action{}},
-		{relWheelHiRes, 240, Action{Kind: Scroll, ScrollY: -2}},
-	} {
-		if got := e.wheel(event.code, event.value); got != event.want {
-			t.Fatalf("wheel event %d %d = %+v, want %+v", event.code, event.value, got, event.want)
-		}
-	}
-	e.highResWheel = false
-	if got := e.wheel(relWheel, 1); got != (Action{Kind: Scroll, ScrollY: -1}) {
-		t.Fatalf("ordinary wheel = %+v", got)
-	}
-}
-
-func TestCECPageControlsScroll(t *testing.T) {
-	c := cecInput{state: CECState{LogicalMask: 1 << 4}}
-	for code, steps := range map[byte]int{cecPageUp: -1, cecPageDown: 1} {
-		if got := c.message([]byte{0x04, cecKeyPressed, code}, 0); got != (Action{Kind: Scroll, ScrollY: steps}) {
-			t.Fatalf("CEC page code %x = %+v", code, got)
-		}
-	}
-}

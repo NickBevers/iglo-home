@@ -28,10 +28,6 @@ const (
 	cecReceiveOK     = 1
 	cecStateChange   = 1
 	cecLostMessages  = 2
-	// UI page controls are defined in Pi OS Linux 6.18.65 cec.h.
-	// Checked on 2026-12-12.
-	cecPageUp        = 0x37
-	cecPageDown      = 0x38
 	cecKeyPressed    = 0x44
 	cecKeyReleased   = 0x45
 	cecRequestSource = 0x85
@@ -110,30 +106,28 @@ type cecInput struct {
 }
 
 var cecBindings = map[byte]Kind{
-	0x00:        OK,
-	0x01:        Up,
-	0x02:        Down,
-	0x03:        Left,
-	0x04:        Right,
-	0x09:        Home, // Device root menu
-	0x0a:        Menu,
-	0x0b:        Menu,
-	0x0d:        Back,
-	0x10:        Menu,
-	0x11:        Menu,
-	0x2b:        OK,
-	cecPageUp:   Scroll,
-	cecPageDown: Scroll,
-	0x44:        PlayPause,
-	0x45:        Stop,
-	0x46:        PlayPause,
-	0x48:        Previous,
-	0x49:        Next,
-	0x4b:        Next,
-	0x4c:        Previous,
-	0x60:        PlayPause,
-	0x61:        PlayPause,
-	0x64:        Stop,
+	0x00: OK,
+	0x01: Up,
+	0x02: Down,
+	0x03: Left,
+	0x04: Right,
+	0x09: Home, // Device root menu
+	0x0a: Menu,
+	0x0b: Menu,
+	0x0d: Back,
+	0x10: Menu,
+	0x11: Menu,
+	0x2b: OK,
+	0x44: PlayPause,
+	0x45: Stop,
+	0x46: PlayPause,
+	0x48: Previous,
+	0x49: Next,
+	0x4b: Next,
+	0x4c: Previous,
+	0x60: PlayPause,
+	0x61: PlayPause,
+	0x64: Stop,
 }
 
 func openCEC(path string, cfg LinuxConfig) (_ *device, err error) {
@@ -327,12 +321,6 @@ func (c *cecInput) message(payload []byte, timestamp uint64) Action {
 
 func (held *cecPress) press(code byte, timestamp uint64) Action {
 	kind := cecBindings[code]
-	action := Action{Kind: kind}
-	if code == cecPageUp {
-		action.ScrollY = -1
-	} else if code == cecPageDown {
-		action.ScrollY = 1
-	}
 	if held.pressed && held.code == code && timestamp >= held.seen && timestamp-held.seen <= uint64(cecReleaseWait) {
 		held.seen = timestamp
 		// Some remotes repeat Pressed without a Release. A button like OK
@@ -341,9 +329,8 @@ func (held *cecPress) press(code byte, timestamp uint64) Action {
 			return Action{}
 		}
 		held.emitted = timestamp
-		action.Repeat = true
-		return action
+		return Action{Kind: kind, Repeat: true}
 	}
 	*held = cecPress{code: code, pressed: true, start: timestamp, seen: timestamp, emitted: timestamp}
-	return action
+	return Action{Kind: kind}
 }
