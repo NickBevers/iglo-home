@@ -143,10 +143,12 @@ const (
 
 // Search keyboard dimensions.
 const (
-	SearchKeyWidth    = 110
-	SearchKeyHeight   = 84
-	SearchKeyGap      = 8
-	SearchKeyBaseline = 53
+	SearchWidth      = 1160
+	SearchFieldTop   = 330
+	SearchKeyTop     = 428
+	SearchKeyHeight  = 72
+	SearchKeyGap     = 10
+	SearchSectionGap = 20
 )
 
 // Dashboard positions follow the TV's safe area.
@@ -257,6 +259,10 @@ var (
 // Film galleries place artwork above two lines of readable metadata.
 const (
 	FilmColumns          = 5
+	FilmListRows         = 4
+	FilmListCardHeight   = 164
+	FilmListThumbWidth   = 220
+	FilmLandscapeHeight  = 345
 	FilmResumeColumns    = 4
 	FilmNavColumns       = 6
 	FilmGap              = 24

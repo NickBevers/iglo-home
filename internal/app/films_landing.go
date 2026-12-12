@@ -55,20 +55,43 @@ func (r filmRoutes) tabs(library video.Library) []catalogEntry {
 		tabs = append(tabs, tab(lib.Name, r.library(lib, i+3, "")))
 	}
 	return append(tabs, link("Search", "", searchPage(func(query string) catalogLoader {
-		return r.films.list(r.client, "Search results", "", "", func(ctx context.Context, cursor string) (video.Page, error) {
-			return r.client.Search(ctx, query, cursor, filmPageSize)
-		})
+		return r.searchResults(query, "")
 	})))
 }
 
-func (r filmRoutes) grid(page catalogPage, active int, library video.Library) catalogPage {
+func (r filmRoutes) searchResults(query, cursor string) catalogLoader {
+	return func(ctx context.Context) (catalogPage, error) {
+		result, err := r.client.Search(ctx, query, cursor, filmPageSize)
+		if err != nil {
+			return catalogPage{}, err
+		}
+		page := r.films.items(r.client, "Results for “"+query+"”", "", result)
+		if result.Next != "" && len(result.Items) > 0 {
+			page.entries = append(page.entries, link("More", "", r.searchResults(query, result.Next)))
+		}
+		edit := catalogEntry{back: true}
+		edit.row.Title = "Edit query"
+		if len(page.entries) > 0 {
+			page.initialFocus = 1
+		} else {
+			page.notice = "No matching titles."
+		}
+		page.entries = append([]catalogEntry{edit}, page.entries...)
+		page.gallery = &filmgallery.Layout{Navigation: 1, Active: -1, TabsOnly: true, Cards: filmgallery.Rows,
+			Offset: result.Offset, Total: result.Total}
+		return page, nil
+	}
+}
+
+func (r filmRoutes) grid(page catalogPage, active int, library video.Library, cursor string) catalogPage {
 	tabs := r.tabs(library)
 	page.entries = append(tabs, page.entries...)
 	page.gallery.Navigation = len(tabs)
 	page.gallery.Active = active
-	page.initialFocus = min(len(tabs), len(page.entries)-1)
-	if len(tabs) == len(page.entries) {
-		page.initialFocus = active
+	page.gallery.FollowNav(active)
+	page.initialFocus = active
+	if cursor != "" && len(tabs) < len(page.entries) {
+		page.initialFocus = len(tabs)
 	}
 	return page
 }
@@ -82,10 +105,12 @@ func (r filmRoutes) list(title string, active int, library video.Library, cursor
 			return catalogPage{}, err
 		}
 		page := r.films.items(r.client, title, "", result)
+		page.gallery.Cards = filmgallery.Landscape
+		applyWideArtwork(r.client, page.entries, result.Items)
 		if result.Next != "" && len(result.Items) > 0 {
 			page.entries = append(page.entries, link("More", "", r.list(title, active, library, result.Next, fetch)))
 		}
-		return r.grid(page, active, library), nil
+		return r.grid(page, active, library, cursor), nil
 	}
 }
 
@@ -96,11 +121,30 @@ func (r filmRoutes) library(library video.Library, active int, cursor string) ca
 			return catalogPage{}, err
 		}
 		page := r.films.items(r.client, library.Name, "", result)
+		if library.Kind == video.SeriesLibrary {
+			page.gallery.Cards = filmgallery.Landscape
+			applyWideArtwork(r.client, page.entries, result.Items)
+		}
 		page.gallery.Offset, page.gallery.Total = result.Offset, result.Total
 		if result.Next != "" && len(result.Items) > 0 {
 			page.entries = append(page.entries, link("More", "", r.library(library, active, result.Next)))
 		}
-		return r.grid(page, active, library), nil
+		return r.grid(page, active, library, cursor), nil
+	}
+}
+
+func applyWideArtwork(client video.Catalog, entries []catalogEntry, items []video.Item) {
+	index := 0
+	for _, item := range items {
+		switch item.Kind {
+		case video.Film, video.Series, video.Season, video.Episode:
+			if item.HasBackdrop && item.Kind != video.Episode {
+				wide := detailArtwork(client, item, video.Backdrop, item.Backdrop, image.Pt(640, 360))
+				entries[index].art, entries[index].artSize, entries[index].artID = wide.art, wide.artSize, wide.artID
+				entries[index].row.Wide = true
+			}
+			index++
+		}
 	}
 }
 

@@ -66,7 +66,11 @@ func (f *films) dashboard(ctx context.Context, previous dashboardFilms) dashboar
 		if len(result.items) == theme.DashboardTiles {
 			break
 		}
-		if item.Resume <= 0 || (item.Kind != video.Film && item.Kind != video.Episode) {
+		if item.Kind != video.Film && item.Kind != video.Episode {
+			continue
+		}
+		item = f.dashboardResume(ctx, client, item)
+		if item.Resume <= 0 {
 			continue
 		}
 		offset := item.Resume
@@ -85,6 +89,45 @@ func (f *films) dashboard(ctx context.Context, previous dashboardFilms) dashboar
 		})
 	}
 	return result
+}
+
+// Consult the title after playing it. The resume shelf can still be serving
+// the older position even when the title already has the new one.
+func (f *films) dashboardResume(ctx context.Context, client video.Catalog, listed video.Item) video.Item {
+	f.mu.Lock()
+	played := f.recentPlayback[listed.ID]
+	f.mu.Unlock()
+	if played.IsZero() || f.clock().Sub(played) > time.Hour {
+		return listed
+	}
+	current, err := client.Item(ctx, listed.ID)
+	if err != nil || current.ID != listed.ID {
+		return listed
+	}
+	if current.Resume == listed.Resume {
+		f.mu.Lock()
+		if f.recentPlayback[listed.ID] == played {
+			delete(f.recentPlayback, listed.ID)
+		}
+		f.mu.Unlock()
+	}
+	listed.Resume = current.Resume
+	return listed
+}
+
+func (f *films) recordPlayback(id string) {
+	now := f.clock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.recentPlayback == nil {
+		f.recentPlayback = make(map[string]time.Time)
+	}
+	for id, played := range f.recentPlayback {
+		if now.Sub(played) > time.Hour {
+			delete(f.recentPlayback, id)
+		}
+	}
+	f.recentPlayback[id] = now
 }
 
 func dashboardTime(offset time.Duration) string {

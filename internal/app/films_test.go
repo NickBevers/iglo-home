@@ -271,6 +271,9 @@ func TestHomeRowsFollowTheCursor(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, err := root.entries[0].open(ctx)
+	if err != nil || page.initialFocus != 0 {
+		t.Fatalf("continue watching category should keep focus on its pill, got %d: %v", page.initialFocus, err)
+	}
 	last := len(page.entries) - 1
 	if err != nil || page.entries[last].row.Title != "More" || page.entries[last-1].row.Title != "A Light Below" {
 		t.Fatalf("continue watching %+v, %v", page, err)

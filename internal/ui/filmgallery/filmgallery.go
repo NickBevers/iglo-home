@@ -4,6 +4,7 @@ package filmgallery
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
@@ -79,40 +80,48 @@ func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, layout Layout, focu
 		return image.Rectangle{}
 	}
 	paint.Fill(dst, area, theme.Background)
-	search := layout.Navigation - 1
-	selected := layout.Active
-	if focus < search {
-		selected = focus
+	search := layout.SearchIndex()
+	tabs, width := layout.Navigation, area.Dx()
+	if search >= 0 {
+		tabs, width = search, width-theme.FilmNavSearchWidth-theme.FilmNavGap
 	}
-	first := max(0, selected) / theme.FilmNavColumns * theme.FilmNavColumns
-	slot := (area.Dx() - theme.FilmNavSearchWidth - theme.FilmNavGap) / theme.FilmNavColumns
+	first := layout.NavFirst
+	slot := width / theme.FilmNavColumns
 	x := area.Min.X
-	for i := first; i < min(search, first+theme.FilmNavColumns); i++ {
+	for i := first; i < min(tabs, first+theme.FilmNavColumns); i++ {
 		width := slot
-		if i == 0 {
+		if search >= 0 && i == 0 {
 			width += theme.FilmNavLongExtra
-		} else if first == 0 {
+		} else if search >= 0 && first == 0 {
 			width -= theme.FilmNavLongExtra / (theme.FilmNavColumns - 1)
 		}
 		box := image.Rect(x, area.Min.Y, x+width-theme.FilmNavGap, area.Max.Y)
 		s.navButton(dst, box, page.Rows[i].Title, i == focus, i == layout.Active)
 		x += width
 	}
-	box := image.Rect(area.Max.X-theme.FilmNavSearchWidth, area.Min.Y, area.Max.X, area.Max.Y)
-	s.navButton(dst, box, page.Rows[search].Title, search == focus, false)
+	if search >= 0 {
+		box := image.Rect(area.Max.X-theme.FilmNavSearchWidth, area.Min.Y, area.Max.X, area.Max.Y)
+		s.navButton(dst, box, page.Rows[search].Title, search == focus, false)
+	}
 	return area
 }
 
 func (s *Screen) navButton(dst *image.RGBA, box image.Rectangle, label string, focused, selected bool) {
 	surface(dst, box, focused)
-	if selected && !focused {
-		paint.Outlined(dst, box, theme.RowRadius, theme.HintCapBorder, theme.Focus, theme.FocusSurface)
+	ink := theme.Text
+	if selected {
+		border, width := theme.Text, theme.HintCapBorder
+		if focused {
+			border, width = theme.Focus, theme.FocusRing
+		}
+		paint.Outlined(dst, box, theme.RowRadius, width, border, theme.Text)
+		ink = theme.Background
 	}
 	inner := box.Inset(theme.FilmTileInset)
 	if width := s.fonts.Width(theme.MinText, label); width < inner.Dx() {
 		inner.Min.X += (inner.Dx() - width) / 2
 	}
-	s.line(dst, inner, box.Min.Y+box.Dy()/2+theme.MinText/3, theme.MinText, label, false)
+	s.lineInk(dst, inner, box.Min.Y+box.Dy()/2+theme.MinText/3, theme.MinText, label, ink)
 }
 
 func (s *Screen) drawShelf(dst *image.RGBA, page browser.Page, layout Layout, focus int) image.Rectangle {
@@ -146,6 +155,14 @@ func (s *Screen) empty(dst *image.RGBA, area image.Rectangle, label string) {
 }
 
 func (s *Screen) line(dst *image.RGBA, area image.Rectangle, baseline, size int, label string, secondary bool) {
+	ink := theme.Text
+	if secondary {
+		ink = theme.Secondary
+	}
+	s.lineInk(dst, area, baseline, size, label, ink)
+}
+
+func (s *Screen) lineInk(dst *image.RGBA, area image.Rectangle, baseline, size int, label string, ink color.RGBA) {
 	if area.Empty() {
 		return
 	}
@@ -155,10 +172,6 @@ func (s *Screen) line(dst *image.RGBA, area image.Rectangle, baseline, size int,
 			characters = characters[:len(characters)-1]
 		}
 		label = string(characters) + "…"
-	}
-	ink := theme.Text
-	if secondary {
-		ink = theme.Secondary
 	}
 	s.fonts.Draw(dst.SubImage(area).(*image.RGBA), image.Pt(area.Min.X, baseline), size, ink, label)
 }

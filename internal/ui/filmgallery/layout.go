@@ -11,11 +11,50 @@ type Landing struct {
 	LatestLibrary                                         string
 }
 
+type Cards uint8
+
+const (
+	Posters Cards = iota
+	Landscape
+	Rows
+)
+
 type Layout struct {
 	Navigation, Active int
+	NavFirst           int
+	TabsOnly           bool
+	Cards              Cards
 	Offset, Total      int
 	Shelf              string
 	Landing            *Landing
+}
+
+func (l Layout) Columns() int {
+	switch l.Cards {
+	case Landscape:
+		return theme.FilmResumeColumns
+	case Rows:
+		return 2
+	default:
+		return theme.FilmColumns
+	}
+}
+
+func (l Layout) SearchIndex() int {
+	if l.Navigation == 0 || l.TabsOnly {
+		return -1
+	}
+	return l.Navigation - 1
+}
+
+func (l *Layout) FollowNav(focus int) {
+	tabs := l.Navigation
+	if !l.TabsOnly {
+		tabs--
+	}
+	if focus >= 0 && focus < tabs {
+		l.NavFirst = focus / theme.FilmNavColumns * theme.FilmNavColumns
+	}
 }
 
 func (l Layout) Visible(count, focus int) (start, end int) {
@@ -23,27 +62,42 @@ func (l Layout) Visible(count, focus int) (start, end int) {
 		return l.Navigation, count
 	}
 	index := max(0, focus-l.Navigation)
-	start = l.Navigation + index/theme.FilmColumns*theme.FilmColumns
-	return start, min(start+2*theme.FilmColumns, count)
+	columns, rows := l.Columns(), 2
+	if l.Cards == Rows {
+		rows = theme.FilmListRows
+	}
+	first := index / columns
+	if l.Cards == Rows {
+		first = max(0, first-rows+1)
+	}
+	start = l.Navigation + first*columns
+	return start, min(start+rows*columns, count)
 }
 
 func (l Layout) Move(count, focus int, key input.Kind) int {
 	if count == 0 {
 		return 0
 	}
+	columns := l.Columns()
 	if focus < l.Navigation {
 		switch key {
 		case input.Left:
+			if focus == l.SearchIndex() {
+				return max(0, min(focus-1, l.NavFirst+theme.FilmNavColumns-1))
+			}
 			return max(0, focus-1)
 		case input.Right:
 			return min(l.Navigation-1, focus+1)
 		case input.Down:
 			if count > l.Navigation {
-				limit := min(count, l.Navigation+theme.FilmColumns)
+				limit := min(count, l.Navigation+columns)
 				if l.Landing != nil && l.Landing.ResumeEnd > l.Navigation {
 					limit = l.Landing.ResumeEnd
 				}
-				return min(limit-1, l.Navigation+focus%theme.FilmColumns)
+				if l.TabsOnly {
+					return l.Navigation
+				}
+				return min(limit-1, l.Navigation+focus%columns)
 			}
 		}
 		return focus
@@ -54,23 +108,26 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 	index := focus - l.Navigation
 	switch key {
 	case input.Left:
-		if index%theme.FilmColumns > 0 {
+		if index%columns > 0 {
 			return focus - 1
 		}
 	case input.Right:
-		if index%theme.FilmColumns < theme.FilmColumns-1 {
+		if index%columns < columns-1 {
 			return min(count-1, focus+1)
 		}
 	case input.Up:
-		if index >= theme.FilmColumns {
-			return focus - theme.FilmColumns
+		if index >= columns {
+			return focus - columns
 		}
 		if l.Navigation > 0 {
-			return min(l.Navigation-1, index)
+			if l.TabsOnly && l.Active >= 0 {
+				return l.Active
+			}
+			return min(l.Navigation-1, l.NavFirst+index)
 		}
 	case input.Down:
-		if l.Navigation+(index/theme.FilmColumns+1)*theme.FilmColumns < count {
-			return min(count-1, focus+theme.FilmColumns)
+		if l.Navigation+(index/columns+1)*columns < count {
+			return min(count-1, focus+columns)
 		}
 	}
 	return focus
@@ -91,7 +148,7 @@ func (l Layout) moveLanding(count, focus int, key input.Kind) int {
 		if first == rows.ResumeEnd && rows.ResumeEnd > l.Navigation {
 			return min(rows.ResumeEnd-1, l.Navigation+rows.compactColumn(focus))
 		}
-		return min(l.Navigation-1, focus-first)
+		return min(l.Navigation-1, l.NavFirst+focus-first)
 	case input.Down:
 		if focus < rows.ResumeEnd && rows.ResumeEnd < count {
 			col := focus - l.Navigation

@@ -41,6 +41,7 @@ type catalogEntry struct {
 	reload  bool
 	tab     bool
 	replace bool
+	back    bool
 	row     browser.Row
 	open    catalogLoader
 	run     catalogAction
@@ -193,6 +194,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	push := func(loader catalogLoader, title string) {
 		routes = append(routes, catalogRoute{loader: loader, page: catalogPage{title: title}})
 		load()
+	}
+
+	pop := func() error {
+		cancelLoad()
+		pending = nil
+		refreshing = false
+		routes = routes[:len(routes)-1]
+		schedule(current().page.refresh)
+		art.sync(ctx, current())
+		return paint()
 	}
 
 	routes[0].page.title = section
@@ -385,6 +396,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					if next := layout.Move(len(route.rows), route.focus, action.Kind); next != route.focus {
 						previous := route.focus
 						route.focus = next
+						layout.FollowNav(next)
 						art.sync(ctx, route)
 						if err := c.display.Present(c.frame, galleryScreen.DrawFocus(c.frame, view(), *layout, previous, next)...); err != nil {
 							return false, err
@@ -434,13 +446,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if len(routes) == 1 {
 					return false, nil
 				}
-				cancelLoad()
-				pending = nil
-				refreshing = false
-				routes = routes[:len(routes)-1]
-				schedule(current().page.refresh)
-				art.sync(ctx, current())
-				if err := paint(); err != nil {
+				if err := pop(); err != nil {
 					return false, err
 				}
 			case input.Up, input.Down:
@@ -472,7 +478,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				if len(route.page.entries) > 0 {
 					entry := route.page.entries[route.focus]
-					if entry.reload {
+					if entry.back && len(routes) > 1 {
+						if err := pop(); err != nil {
+							return false, err
+						}
+						continue
+					} else if entry.reload {
 						load()
 					} else if entry.open != nil {
 						layout := route.page.gallery
@@ -537,22 +548,8 @@ func addQuery(query, text string) string {
 
 func searchInput(query string, focus int, action input.Action) (string, int, bool, bool) {
 	switch action.Kind {
-	case input.Left:
-		if focus%searchkeys.Columns != 0 {
-			focus--
-		}
-	case input.Right:
-		if focus%searchkeys.Columns < searchkeys.Columns-1 && focus < searchkeys.Submit {
-			focus++
-		}
-	case input.Up:
-		if focus >= searchkeys.Columns {
-			focus -= searchkeys.Columns
-		}
-	case input.Down:
-		if focus/searchkeys.Columns < searchkeys.Submit/searchkeys.Columns {
-			focus = min(focus+searchkeys.Columns, searchkeys.Submit)
-		}
+	case input.Left, input.Right, input.Up, input.Down:
+		focus = searchkeys.Move(focus, action.Kind)
 	case input.PlayPause:
 		query = addQuery(query, " ")
 		focus = searchkeys.Submit

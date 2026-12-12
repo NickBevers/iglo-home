@@ -34,11 +34,12 @@ type FilmsOptions struct {
 
 type films struct {
 	FilmsOptions
-	mu       sync.Mutex
-	pending  *video.SignIn
-	polling  bool
-	nextPoll time.Time
-	now      func() time.Time
+	mu             sync.Mutex
+	pending        *video.SignIn
+	polling        bool
+	nextPoll       time.Time
+	now            func() time.Time
+	recentPlayback map[string]time.Time
 }
 
 func newFilms(opts FilmsOptions) *films { return &films{FilmsOptions: opts} }
@@ -226,9 +227,7 @@ func (f *films) items(client video.Catalog, title, series string, items video.Pa
 		switch item.Kind {
 		case video.Series:
 			detail = "Series"
-			open = f.collection(client, item.Title, item.ID, func(ctx context.Context) (video.Page, error) {
-				return client.Seasons(ctx, item.ID)
-			})
+			open = f.series(client, item)
 		case video.Season:
 			open = f.episodes(client, series, item.ID, item.Title)
 		case video.Film, video.Episode:
@@ -248,6 +247,20 @@ func (f *films) items(client video.Catalog, title, series string, items video.Pa
 			continue
 		}
 		entry := link(item.Title, detail, open)
+		switch item.Kind {
+		case video.Film:
+			entry.row.Kind = "Film"
+		case video.Series:
+			entry.row.Kind = "Series"
+			entry.row.Detail = ""
+			if item.Year > 0 {
+				entry.row.Detail = fmt.Sprint(item.Year)
+			}
+		case video.Season:
+			entry.row.Kind = "Season"
+		case video.Episode:
+			entry.row.Kind, entry.row.Wide = "Episode", true
+		}
 		entry.row.Summary = item.Overview
 		if item.Resume >= time.Second && !item.Watched {
 			entry.row.Summary = "Resume at " + item.Resume.Truncate(time.Second).String()
@@ -321,7 +334,7 @@ func (f *films) play(ctx context.Context, client video.Catalog, item video.Item,
 		}
 		details := loading.Details{Title: item.Title, Series: item.SeriesTitle, Season: item.Season,
 			Episode: item.Episode, Resume: offset, Artwork: art}
-		next, err := f.playOnce(ctx, playback, offset, details, actions)
+		next, err := f.playOnce(ctx, playback, offset, details, actions, id)
 		if !errors.Is(err, video.ErrSessionClosed) {
 			return err
 		}
@@ -336,7 +349,7 @@ func (f *films) play(ctx context.Context, client video.Catalog, item video.Item,
 
 // playOnce plays one session. It returns the offset into the item where
 // playback stopped, so a closed session can reopen there.
-func (f *films) playOnce(ctx context.Context, playback video.Playback, offset time.Duration, details loading.Details, actions <-chan input.Action) (time.Duration, error) {
+func (f *films) playOnce(ctx context.Context, playback video.Playback, offset time.Duration, details loading.Details, actions <-chan input.Action, id string) (time.Duration, error) {
 	playing, stop := context.WithCancel(ctx)
 	defer stop()
 	reports := newPlayReport(playback, playback.Request(offset).Start, func(error) { stop() })
@@ -346,7 +359,16 @@ func (f *films) playOnce(ctx context.Context, playback video.Playback, offset ti
 	go func() { started <- reports.run(session, 10*time.Second) }()
 	request := playback.Request(offset)
 	request.Loading = details
-	err := f.Player.Play(playing, request, actions, reports.observe)
+	played := false
+	defer func() {
+		if played {
+			f.recordPlayback(id)
+		}
+	}()
+	err := f.Player.Play(playing, request, actions, func(event mpv.Event) {
+		reports.observe(event)
+		played = played || event.Kind == mpv.PlaybackStarted
+	})
 	cancel()
 	reported := <-started
 	at := playback.Logical(reports.position())

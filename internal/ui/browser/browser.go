@@ -17,6 +17,8 @@ import (
 
 type Row struct {
 	ArtKey   string
+	Kind     string
+	Wide     bool
 	Title    string
 	Detail   string
 	Summary  string
@@ -87,13 +89,11 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page Page, previous, focus int) []im
 }
 
 func (s *Screen) DrawDetails(dst *image.RGBA, page Page, focus int, poster image.Image) image.Rectangle {
+	if page.Typing {
+		return searchkeys.DrawQuery(dst, s.fonts, page.Query)
+	}
 	area := detailsBounds()
 	paint.Fill(dst, area, theme.Background)
-	if page.Typing {
-		clipped := dst.SubImage(area).(*image.RGBA)
-		s.fonts.Draw(clipped, image.Pt(area.Min.X, area.Min.Y+theme.StatusSize), theme.StatusSize, theme.Text, page.Query)
-		return area
-	}
 	if focus < 0 || focus >= len(page.Rows) {
 		return area
 	}
