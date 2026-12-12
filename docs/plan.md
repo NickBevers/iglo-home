@@ -163,6 +163,8 @@ on the TV, like the Pi test runner in home-setup did.
 
 After the order of work above, in no fixed order yet:
 
+- **[OLED care](oled-care.md).** Dim the idle TV interface while keeping the HDMI signal active.
+
 - **TV Music Queue and Library.** Bring the artwork, typography and visual
   hierarchy of Now Playing into the Queue and Library screens. Keep list
   editing and album browsing comfortable with the TV remote.
