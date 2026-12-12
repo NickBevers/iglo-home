@@ -152,7 +152,7 @@ func TestPairingPollsUntilApproved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.title != "Pair" || page.refresh != 2*time.Second || page.entries[0].row.Detail != "Code 123451" {
+	if page.title != "Pair" || page.refresh != 2*time.Second || page.pairing == nil || page.pairing.Code != "123451" {
 		t.Fatalf("pairing page %+v", page)
 	}
 	// A refresh before poll_after_seconds does not poll.
@@ -162,7 +162,7 @@ func TestPairingPollsUntilApproved(t *testing.T) {
 	}
 	clock.advance(2 * time.Second)
 	page, _ = screen.root(ctx)
-	if provider.begun != 1 || provider.checks != 1 || page.entries[0].row.Detail != "Code 123451" {
+	if provider.begun != 1 || provider.checks != 1 || page.pairing == nil || page.pairing.Code != "123451" {
 		t.Fatalf("refresh started %d codes and made %d checks", provider.begun, provider.checks)
 	}
 	// A manual check right after the refresh waits too.
@@ -174,14 +174,14 @@ func TestPairingPollsUntilApproved(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, _ = screen.root(ctx)
-	if provider.begun != 2 || page.entries[0].row.Detail != "Code 123452" {
+	if provider.begun != 2 || page.pairing == nil || page.pairing.Code != "123452" {
 		t.Fatalf("new code: begun %d, %+v", provider.begun, page.entries[0].row)
 	}
 	// An expired challenge starts a new one by itself.
 	clock.advance(2 * time.Second)
 	provider.expired = true
 	page, _ = screen.root(ctx)
-	if provider.begun != 3 || page.entries[0].row.Detail != "Code 123453" {
+	if provider.begun != 3 || page.pairing == nil || page.pairing.Code != "123453" {
 		t.Fatalf("after expiry: begun %d, %+v", provider.begun, page.entries[0].row)
 	}
 	clock.advance(2 * time.Second)

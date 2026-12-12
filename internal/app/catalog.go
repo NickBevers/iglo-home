@@ -17,6 +17,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
+	"github.com/NickBevers/iglo-home/internal/ui/filmpairing"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 	"github.com/NickBevers/iglo-home/internal/video"
@@ -30,6 +31,7 @@ type catalogPage struct {
 	player        *musicplayer.State
 	gallery       *filmgallery.Layout
 	detail        *filmdetail.State
+	pairing       *filmpairing.State
 	detailArt     [2]catalogEntry
 	refresh       time.Duration
 	title, notice string
@@ -78,6 +80,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	var playerScreen *musicplayer.Screen
 	var detailScreen *filmdetail.Screen
+	var pairingScreen *filmpairing.Screen
 	var galleryScreen *filmgallery.Screen
 	art := catalogArt{cache: artwork.New(12 << 20)}
 	defer art.reset()
@@ -146,6 +149,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	paint := func() error {
 		stopScroll()
+		if route := current(); route.page.pairing != nil {
+			if pairingScreen == nil {
+				pairingScreen, err = filmpairing.New()
+				if err != nil {
+					return err
+				}
+			}
+			damage := pairingScreen.Draw(c.frame, *route.page.pairing, route.page.notice, route.focus)
+			return c.display.Present(c.frame, damage)
+		}
 		if current().page.player != nil {
 			if playerScreen == nil {
 				var err error
@@ -260,7 +273,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						return false, err
 					}
 				}
-			} else if current().page.player == nil {
+			} else if current().page.player == nil && current().page.pairing == nil {
 				if err := c.display.Present(c.frame, renderer.DrawTime(c.frame, time.Now())); err != nil {
 					return false, err
 				}
@@ -305,7 +318,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if wasPlayer {
 				beforePlayer = playerView()
 			}
-			beforeFocus := route.focus
+			beforeFocus, beforePairing := route.focus, route.page.pairing
 			wasGallery := route.page.gallery != nil
 			oldArt := selectedArt(route)
 			if result.err != nil && errors.Is(result.err, video.ErrUnavailable) && len(route.page.entries) > 0 && !route.page.entries[0].reload {
@@ -342,7 +355,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
-			if wasRefreshing && !wasPlayer && route.page.player == nil && beforeFocus == route.focus &&
+			if wasRefreshing && beforePairing != nil && route.page.pairing != nil &&
+				*beforePairing == *route.page.pairing && before.Notice == route.page.notice && beforeFocus == route.focus {
+				continue
+			}
+			if wasRefreshing && !wasPlayer && route.page.player == nil && route.page.pairing == nil && beforeFocus == route.focus &&
 				!wasGallery && route.page.gallery == nil && route.page.detail == nil && before.Title == view().Title {
 				changes := renderer.DrawChanges(c.frame, before, view(), route.focus, art.poster)
 				if oldArt != selectedArt(route) {
@@ -536,6 +553,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				previous := route.focus
 				route.focus = next
+				if route.page.pairing != nil {
+					damage := pairingScreen.DrawFocus(c.frame, c.frame.Bounds(), next)
+					if err := c.display.Present(c.frame, damage); err != nil {
+						return false, err
+					}
+					continue
+				}
 				art.sync(ctx, current())
 				damage := renderer.DrawFocus(c.frame, view(), previous, next)
 				if art.poster != nil {

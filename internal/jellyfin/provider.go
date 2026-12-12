@@ -45,9 +45,11 @@ func (p *Provider) BeginSignIn(ctx context.Context) (video.SignIn, error) {
 	}
 	return video.SignIn{
 		Code: connection.Code, Secret: connection.Secret,
-		Title:   "Sign in to Jellyfin",
-		Notice:  "Enter the code in Jellyfin Quick Connect on your phone.",
-		Waiting: "Approve the code in Jellyfin, then try again.",
+		Title:        "Sign in to Jellyfin",
+		CodeLabel:    "QUICK CONNECT CODE",
+		Address:      p.Client.base.Scheme + "://" + p.Client.base.Host,
+		Instructions: "Open Jellyfin on a signed-in device, go to Quick Connect, and enter the code shown here.",
+		Waiting:      "Approve the code in Jellyfin, then try again.",
 	}, nil
 }
 
