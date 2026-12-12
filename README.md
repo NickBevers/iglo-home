@@ -124,6 +124,12 @@ file's default or first audio track to infer the original language.
 If a preferred audio track is missing, the player uses the source default.
 If a preferred subtitle is missing, subtitles start off.
 
+On the TV, open **Settings → Playback defaults** to edit Anime, Movies,
+Series, or Dutch titles. Select a category with OK and use Left or Right
+to change a preference. Changes save on the Pi and apply the next time a
+video opens. Choose the default again to use the provider or library
+configuration.
+
 Library keys match names or IDs. An explicit library entry overrides its
 built in rule. Omit a language in that entry to use the player default.
 Use `"off"` to turn subtitles off. For a Jellyfin address ending in

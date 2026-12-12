@@ -63,7 +63,7 @@ func (f *films) findFallback(ctx context.Context, source fallbackSource, item vi
 
 func (f *films) playFallback(ctx context.Context, source fallbackSource, item video.Item, title *fallbackTitle, resume bool, art image.Image, actions <-chan input.Action) error {
 	settings := f.Fallback
-	languages, err := playbackLanguages(ctx, title.client, title.item.ID, settings.Languages, settings.LibraryLanguages)
+	languages, err := f.resolvePlaybackLanguages(ctx, title.client, title.item, settings.Languages, settings.LibraryLanguages)
 	if err != nil {
 		return err
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 	"github.com/NickBevers/iglo-home/internal/ui/homecards"
 	"github.com/NickBevers/iglo-home/internal/ui/settings"
+	"github.com/NickBevers/iglo-home/internal/video"
 )
 
 var sections = home.Sections(home.Build{Version: "test", Output: "Test", Platform: "linux arm64", Go: "go"})
@@ -78,11 +79,11 @@ func TestRunPresentsEachMove(t *testing.T) {
 			}
 			close(actions)
 			path := filepath.Join(t.TempDir(), "appearance")
-			if err := run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{path: path}, dashboardSources{}, preferences, nil); err != nil {
+			if err := run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{path: path}, dashboardSources{}, preferences, nil, nil); err != nil {
 				t.Fatal(err)
 			}
 			want := image.NewRGBA(display.Bounds())
-			drawer.Draw(want, preferences, test.view, settings.AppearanceOptions{Animated: test.on}, now())
+			drawer.Draw(want, preferences, test.view, settings.AppearanceOptions{Animated: test.on}, (*playbackDefaults)(nil).screen(), now())
 			if got := screen.Snapshot(display.Bounds()); !bytes.Equal(got.Pix, want.Pix) {
 				t.Fatal("the Settings frame differs from a full draw of the expected view")
 			}
@@ -115,5 +116,37 @@ func TestIdleDimmingSettingSavesAcrossRuns(t *testing.T) {
 		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
 			t.Fatalf("idle preference mode: %v, %v", info, err)
 		}
+	}
+}
+
+func TestPlaybackDefaultsFromSettings(t *testing.T) {
+	sections := home.Sections(home.Build{})
+	path := filepath.Join(t.TempDir(), "playback-defaults.json")
+	defaults, err := readPlaybackDefaults(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actions := make(chan input.Action, 16)
+	for _, kind := range []input.Kind{
+		input.Up, input.OK, input.Up,
+		input.Right, input.Right, input.Right, input.Right, input.Right,
+		input.OK, input.Down, input.OK, input.Down, input.Left, input.Back,
+	} {
+		actions <- input.Action{Kind: kind}
+	}
+	close(actions)
+	screen := imagedisplay.New()
+	now := func() time.Time { return time.Unix(0, 0) }
+	if err := run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{}, dashboardSources{}, settingsPages(sections, Options{}), defaults, nil); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := readPlaybackDefaults(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := films{playbackDefaults: saved}
+	languages, err := f.resolvePlaybackLanguages(t.Context(), languageCatalog{keys: []string{"Anime"}}, video.Item{ID: "episode", Kind: video.Episode}, video.Languages{}, nil)
+	if err != nil || languages.Audio != video.Japanese || languages.Subtitles != "off" {
+		t.Fatalf("reopened settings resolved to %+v, %v", languages, err)
 	}
 }

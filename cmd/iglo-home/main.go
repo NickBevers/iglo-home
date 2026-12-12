@@ -156,6 +156,7 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 	}
 	options.AppearancePath = filepath.Join(stateDir, "animated-background")
 	options.IdlePath = filepath.Join(stateDir, "idle-dimming")
+	options.PlaybackDefaultsPath = filepath.Join(stateDir, "playback-defaults.json")
 	player := &mpv.Player{
 		Display: screen, DRM: tv, Binary: cfg.MPV.Binary,
 		DRMDevice: cfg.DRM.Device, DRMConnector: cfg.DRM.Connector, DRMMode: cfg.MPV.DRMMode,
