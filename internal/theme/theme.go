@@ -314,3 +314,24 @@ const (
 )
 
 var LoadingSpinnerTrack = color.RGBA{R: 52, G: 65, B: 80, A: 255}
+
+// Film and episode details reserve separate space for artwork and actions.
+const (
+	FilmDetailTop            = 174
+	FilmDetailPosterWidth    = 480
+	FilmDetailPosterHeight   = 720
+	FilmDetailEpisodeWidth   = 660
+	FilmDetailEpisodeHeight  = 372
+	FilmDetailEpisodeTop     = 330
+	FilmDetailGap            = 48
+	FilmDetailTitleSize      = 56
+	FilmDetailTitleLine      = 64
+	FilmDetailTextSize       = 34
+	FilmDetailTextLine       = 48
+	FilmDetailActionWidth    = 370
+	FilmDetailActionHeight   = 76
+	FilmDetailActionGap      = 20
+	FilmDetailActionInset    = 22
+	FilmDetailBackdropHeight = 486
+	FilmDetailBackdropShade  = 223
+)

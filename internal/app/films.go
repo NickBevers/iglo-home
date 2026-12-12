@@ -220,7 +220,7 @@ func (f *films) episodes(client video.Catalog, series, season, title string) cat
 
 func (f *films) items(client video.Catalog, title, series string, items video.Page) catalogPage {
 	page := catalogPage{title: title, gallery: &filmgallery.Layout{Shelf: title}}
-	for _, item := range items.Items {
+	for index, item := range items.Items {
 		var open catalogLoader
 		detail := ""
 		switch item.Kind {
@@ -232,7 +232,10 @@ func (f *films) items(client video.Catalog, title, series string, items video.Pa
 		case video.Season:
 			open = f.episodes(client, series, item.ID, item.Title)
 		case video.Film, video.Episode:
-			open = f.detail(client, item)
+			open = f.detail(client, item, nil)
+			if item.Kind == video.Episode && series != "" {
+				open = f.episodeDetail(client, items.Items, index)
+			}
 			if item.SeriesTitle != "" {
 				detail = fmt.Sprintf("%s · S%d E%d", item.SeriesTitle, item.Season, item.Episode)
 			} else if item.Year > 0 {
@@ -287,33 +290,6 @@ func filmArt(client video.Catalog, item video.Item, entry catalogEntry) catalogE
 		}
 	}
 	return entry
-}
-
-func (f *films) detail(client video.Catalog, previous video.Item) catalogLoader {
-	return func(ctx context.Context) (catalogPage, error) {
-		item, err := client.Item(ctx, previous.ID)
-		if err != nil {
-			return catalogPage{}, err
-		}
-		page := catalogPage{title: item.Title}
-		start := item.Resume
-		add := func(label string, offset time.Duration) {
-			entry := catalogEntry{
-				row: browser.Row{Title: label, Summary: item.Overview},
-				play: func(ctx context.Context, actions <-chan input.Action, art image.Image) error {
-					return f.play(ctx, client, item, offset, art, actions)
-				},
-			}
-			page.entries = append(page.entries, filmArt(client, item, entry))
-		}
-		if start >= time.Second {
-			add("Resume at "+start.Truncate(time.Second).String(), start)
-			add("Play from the beginning", 0)
-		} else {
-			add("Play", 0)
-		}
-		return page, nil
-	}
 }
 
 // maxReopen bounds how often one play reopens after the service closed

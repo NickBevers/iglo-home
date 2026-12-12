@@ -15,6 +15,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
@@ -28,6 +29,8 @@ type catalogPage struct {
 	initialFocus  int
 	player        *musicplayer.State
 	gallery       *filmgallery.Layout
+	detail        *filmdetail.State
+	detailArt     [2]catalogEntry
 	refresh       time.Duration
 	title, notice string
 	entries       []catalogEntry
@@ -37,6 +40,7 @@ type catalogPage struct {
 type catalogEntry struct {
 	reload  bool
 	tab     bool
+	replace bool
 	row     browser.Row
 	open    catalogLoader
 	run     catalogAction
@@ -72,6 +76,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return false, err
 	}
 	var playerScreen *musicplayer.Screen
+	var detailScreen *filmdetail.Screen
 	var galleryScreen *filmgallery.Screen
 	art := catalogArt{cache: artwork.New(12 << 20)}
 	defer art.reset()
@@ -110,6 +115,21 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		state.Notice = current().page.notice
 		return state
 	}
+	detailView := func() filmdetail.State {
+		route := current()
+		state := *route.page.detail
+		if state.Breadcrumb == "" {
+			state.Breadcrumb = section
+			if len(routes) > 1 {
+				parent := routes[len(routes)-2].page.title
+				if parent != section {
+					state.Breadcrumb += theme.Separator + parent
+				}
+			}
+		}
+		state.Notice = route.page.notice
+		return state
+	}
 	paint := func() error {
 		if current().page.player != nil {
 			if playerScreen == nil {
@@ -120,6 +140,18 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 			}
 			return c.display.Present(c.frame, playerScreen.Draw(c.frame, playerView(), current().focus, art.poster))
+		}
+		if current().page.detail != nil {
+			if detailScreen == nil {
+				var err error
+				detailScreen, err = filmdetail.New()
+				if err != nil {
+					return err
+				}
+			}
+			route := current()
+			backdrop := art.thumbs[route.page.detailArt[1].artID]
+			return c.display.Present(c.frame, detailScreen.Draw(c.frame, detailView(), route.focus, art.poster, backdrop, time.Now()))
 		}
 		if layout := current().page.gallery; layout != nil {
 			if galleryScreen == nil {
@@ -175,7 +207,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			return false, nil
 		case <-clock.C:
 			if current().page.player == nil {
-				if err := c.display.Present(c.frame, renderer.DrawTime(c.frame, time.Now())); err != nil {
+				drawTime := renderer.DrawTime
+				if current().page.detail != nil {
+					drawTime = detailScreen.DrawTime
+				}
+				if err := c.display.Present(c.frame, drawTime(c.frame, time.Now())); err != nil {
 					return false, err
 				}
 			}
@@ -257,7 +293,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				continue
 			}
 			if wasRefreshing && !wasPlayer && route.page.player == nil && beforeFocus == route.focus &&
-				!wasGallery && route.page.gallery == nil && before.Title == view().Title {
+				!wasGallery && route.page.gallery == nil && route.page.detail == nil && before.Title == view().Title {
 				changes := renderer.DrawChanges(c.frame, before, view(), route.focus, art.poster)
 				if oldArt != selectedArt(route) {
 					changes = append(changes, renderer.DrawDetails(c.frame, view(), route.focus, art.poster))
@@ -282,6 +318,17 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				continue
 			}
 			key := result.entry.artID
+			if route.page.detail != nil {
+				if key == selectedArt(route) {
+					damage := detailScreen.DrawPoster(c.frame, detailView(), art.poster)
+					if err := c.display.Present(c.frame, damage); err != nil {
+						return false, err
+					}
+				} else if err := paint(); err != nil {
+					return false, err
+				}
+				continue
+			}
 			if route.page.player != nil {
 				if key == selectedArt(route) {
 					if err := c.display.Present(c.frame, playerScreen.DrawCover(c.frame, art.poster)); err != nil {
@@ -317,6 +364,18 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					route.focus = next
 					if err := c.display.Present(c.frame, playerScreen.DrawFocus(c.frame, playerView(), previous, next)...); err != nil {
 						return false, err
+					}
+				}
+				continue
+			}
+			if route.page.detail != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
+				if pending == nil {
+					if next := filmdetail.Move(route.focus, len(route.page.entries), action.Kind); next != route.focus {
+						previous := route.focus
+						route.focus = next
+						if err := c.display.Present(c.frame, detailScreen.DrawFocus(c.frame, detailView(), previous, next)...); err != nil {
+							return false, err
+						}
 					}
 				}
 				continue
@@ -417,7 +476,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						load()
 					} else if entry.open != nil {
 						layout := route.page.gallery
-						if entry.tab && len(routes) > 1 && layout != nil && layout.Navigation > 0 {
+						if entry.replace {
+							*route = catalogRoute{loader: entry.open, page: catalogPage{title: entry.row.Title}}
+							load()
+						} else if entry.tab && len(routes) > 1 && layout != nil && layout.Navigation > 0 {
 							if route.focus != layout.Active {
 								*route = catalogRoute{loader: entry.open, page: catalogPage{title: entry.row.Title}}
 								load()
@@ -525,6 +587,9 @@ func deleteRune(query string) string {
 }
 
 func selectedArt(route *catalogRoute) string {
+	if route.page.detail != nil {
+		return route.page.detailArt[0].artID
+	}
 	if route.focus >= len(route.page.entries) {
 		return ""
 	}
