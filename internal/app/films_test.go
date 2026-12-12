@@ -314,7 +314,7 @@ func runCatalog(t *testing.T, screen display.Display, root catalogLoader, action
 	t.Cleanup(cancel)
 	done := make(chan error, 1)
 	go func() {
-		_, err := (catalogContext{screen, image.NewRGBA(display.Bounds()), actions, nil}).run(ctx, "Films and series", root)
+		_, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: actions}).run(ctx, "Films and series", root)
 		done <- err
 	}()
 	return done

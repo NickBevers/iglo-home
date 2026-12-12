@@ -31,10 +31,14 @@ func DrawLocation(dst *image.RGBA, fonts *text.Fonts, section string) image.Rect
 
 // DrawTime draws the date and the time against the right edge.
 func DrawTime(dst *image.RGBA, fonts *text.Fonts, now time.Time) image.Rectangle {
-	damage := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.Right, theme.HeaderBaseline+theme.HeaderSpacing)
+	return DrawTimeAt(dst, fonts, now, theme.Right)
+}
+
+func DrawTimeAt(dst *image.RGBA, fonts *text.Fonts, now time.Time, right int) image.Rectangle {
+	damage := image.Rect(right-theme.ClockWidth, theme.SafeY, right, theme.HeaderBaseline+theme.HeaderSpacing)
 	paint.Fill(dst, damage, theme.Background)
 	clock := now.Format(theme.ClockFormat)
-	x := theme.Right - fonts.Width(theme.ClockSize, clock)
+	x := right - fonts.Width(theme.ClockSize, clock)
 	fonts.Draw(dst, image.Pt(x, theme.HeaderBaseline), theme.ClockSize, theme.Text, clock)
 	date := now.Format(theme.DateFormat)
 	x -= theme.DateGap + fonts.Width(theme.DateSize, date)

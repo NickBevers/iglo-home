@@ -1,4 +1,4 @@
-// Package categoryrail draws the persistent Films and series navigation.
+// Package categoryrail draws the shared left navigation style and the Films and series rail.
 package categoryrail
 
 import (
@@ -19,7 +19,7 @@ func Draw(dst *image.RGBA, fonts, bold *text.Fonts, rows []browser.Row, first, a
 
 	search := len(rows) - 1
 	box := image.Rect(theme.Left, area.Min.Y, right, area.Min.Y+theme.FilmRailSearchHeight)
-	drawItem(dst, bold, box, rows[search].Title, false, focus == search, true)
+	DrawItem(dst, bold, box, rows[search].Title, false, focus == search, true)
 	for i := first; i < min(search, first+theme.FilmRailRows); i++ {
 		y := theme.FilmRailCategoryTop + (i-first)*theme.FilmRailPitch
 		box := image.Rect(theme.Left, y, right, y+theme.FilmRailRowHeight)
@@ -27,12 +27,12 @@ func Draw(dst *image.RGBA, fonts, bold *text.Fonts, rows []browser.Row, first, a
 		if i == active || i == focus {
 			face = bold
 		}
-		drawItem(dst, face, box, rows[i].Title, i == active, i == focus, false)
+		DrawItem(dst, face, box, rows[i].Title, i == active, i == focus, false)
 	}
 	return area
 }
 
-func drawItem(dst *image.RGBA, face *text.Fonts, box image.Rectangle, label string, active, focused, search bool) {
+func DrawItem(dst *image.RGBA, face *text.Fonts, box image.Rectangle, label string, active, focused, search bool) {
 	fill, ink, border, edge := theme.SelectedSurface, theme.Text, theme.DashboardBorder, theme.HintCapBorder
 	if focused {
 		fill, border, edge = theme.FocusSurface, theme.Focus, theme.FocusRing

@@ -60,11 +60,11 @@ func TestRunPresentsEachMove(t *testing.T) {
 		view settings.View
 		on   bool
 	}{
-		{"Appearance opens on the toggle", nil, settings.View{InContent: true}, false},
-		{"Appearance toggle saves", []input.Kind{input.OK}, settings.View{InContent: true}, true},
-		{"focus moves without selecting", []input.Kind{input.Up, input.Right}, settings.View{Focus: settings.Display}, false},
-		{"selecting Display leaves focus on the tab", []input.Kind{input.Up, input.Right, input.OK, input.Down}, settings.View{Selected: settings.Display, Focus: settings.Display}, false},
-		{"selecting Remote shows the phone URL", []input.Kind{input.Up, input.Right, input.Right, input.OK}, settings.View{Selected: settings.Remote, Focus: settings.Remote}, false},
+		{"Appearance opens on the sidebar", nil, settings.View{}, false},
+		{"Appearance toggle saves", []input.Kind{input.Right, input.OK}, settings.View{InContent: true}, true},
+		{"focus moves without selecting", []input.Kind{input.Down}, settings.View{Focus: settings.Display}, false},
+		{"selecting Display leaves focus in the sidebar", []input.Kind{input.Down, input.OK, input.Right}, settings.View{Selected: settings.Display, Focus: settings.Display}, false},
+		{"selecting Remote shows the phone URL", []input.Kind{input.Down, input.Down, input.OK}, settings.View{Selected: settings.Remote, Focus: settings.Remote}, false},
 	}
 	drawer, err := settings.New()
 	if err != nil {
@@ -74,12 +74,13 @@ func TestRunPresentsEachMove(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			screen := imagedisplay.New()
 			actions := make(chan input.Action, 8)
-			for _, kind := range append([]input.Kind{input.Up, input.OK}, test.keys...) {
+			for _, kind := range test.keys {
 				actions <- input.Action{Kind: kind}
 			}
 			close(actions)
 			path := filepath.Join(t.TempDir(), "appearance")
-			if err := run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{path: path}, dashboardSources{}, preferences, nil, nil); err != nil {
+			pane := settingsPane{pages: preferences, look: &appearance{path: path}, now: now}
+			if _, err := pane.run(t.Context(), screen, image.NewRGBA(display.Bounds()), actions); err != nil {
 				t.Fatal(err)
 			}
 			want := image.NewRGBA(display.Bounds())
@@ -101,8 +102,8 @@ func TestIdleDimmingSettingSavesAcrossRuns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "idle-dimming")
 	for _, want := range []oledcare.Level{oledcare.Off, oledcare.Light, oledcare.Medium, oledcare.Strong} {
 		idle := oledcare.New(imagedisplay.New())
-		actions := make(chan input.Action, 4)
-		for _, kind := range []input.Kind{input.Up, input.OK, input.Down, input.OK} {
+		actions := make(chan input.Action, 5)
+		for _, kind := range []input.Kind{input.Up, input.OK, input.Right, input.Down, input.OK} {
 			actions <- input.Action{Kind: kind}
 		}
 		close(actions)
@@ -128,9 +129,9 @@ func TestPlaybackDefaultsFromSettings(t *testing.T) {
 	}
 	actions := make(chan input.Action, 16)
 	for _, kind := range []input.Kind{
-		input.Up, input.OK, input.Up,
-		input.Right, input.Right, input.Right, input.Right, input.Right,
-		input.OK, input.Down, input.OK, input.Down, input.Left, input.Back,
+		input.Up, input.OK,
+		input.Down, input.Down, input.Down, input.Down, input.Down,
+		input.OK, input.Right, input.OK, input.Down, input.Left, input.Back,
 	} {
 		actions <- input.Action{Kind: kind}
 	}
