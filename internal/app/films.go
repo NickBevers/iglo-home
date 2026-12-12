@@ -331,18 +331,33 @@ func (f *films) play(ctx context.Context, client video.Catalog, item video.Item,
 }
 
 func playbackLanguages(ctx context.Context, client video.Catalog, id string, defaults video.Languages, libraries map[string]video.Languages) (video.Languages, error) {
-	if len(libraries) == 0 {
-		return defaults, nil
-	}
 	keys, err := client.LibraryKeys(ctx, id)
-	if err != nil {
+	if err != nil && (len(libraries) != 0 || ctx.Err() != nil || video.SignedOut(err)) {
 		return video.Languages{}, err
 	}
 	for _, key := range keys {
 		if preference, ok := libraries[strings.ToLower(key)]; ok {
+			preference.StrictSubtitles = preference.Subtitles != ""
 			return preference, nil
 		}
 	}
+	for _, key := range keys {
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "anime", "anime movies", "anime films", "anime series":
+			return video.Languages{Audio: video.Japanese, Subtitles: video.English, StrictSubtitles: true}, nil
+		case "dutch", "nederlands", "dutch movies", "dutch series":
+			return video.Languages{Audio: video.Dutch, Subtitles: video.Dutch, StrictSubtitles: true}, nil
+		}
+	}
+	custom := defaults.Audio != "" || defaults.Subtitles != ""
+	if defaults.Audio == "" {
+		defaults.Audio = video.English
+	}
+	if defaults.Subtitles == "" {
+		defaults.Subtitles = video.English
+	}
+	defaults.StrictSubtitles = true
+	defaults.PreferOriginalDutch = !custom
 	return defaults, nil
 }
 

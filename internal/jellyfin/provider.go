@@ -184,25 +184,23 @@ func (c catalog) LibraryKeys(ctx context.Context, id string) ([]string, error) {
 }
 
 func (c catalog) Prepare(ctx context.Context, id string, languages video.Languages) (video.Playback, error) {
-	playback, err := c.client.PreparePlaybackWithLanguages(ctx, id, Languages(languages))
+	playback, err := c.client.PreparePlaybackWithLanguages(ctx, id, languages)
 	if err != nil {
 		return nil, err
 	}
-	return &session{client: c.client, playback: playback, languages: languages}, nil
+	return &session{client: c.client, playback: playback}, nil
 }
 
 type session struct {
-	client    *Client
-	playback  Playback
-	languages video.Languages
+	client   *Client
+	playback Playback
 }
 
 func (s *session) Request(offset time.Duration) mpv.Request {
 	return mpv.Request{
 		Source: s.playback.URL, Headers: s.playback.Headers, HDR: s.playback.HDR,
 		HDR10Scanout: s.playback.HDR10Scanout, FrameRate: s.playback.FrameRate, Start: offset,
-		AudioLanguage: s.languages.Audio, SubtitleLanguage: s.languages.Subtitles,
-		SubtitlesDisabled: strings.EqualFold(s.languages.Subtitles, "off"),
+		Tracks: s.playback.Tracks, SubtitlesDisabled: s.playback.SubtitlesDisabled,
 	}
 }
 

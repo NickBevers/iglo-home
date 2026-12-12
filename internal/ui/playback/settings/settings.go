@@ -28,9 +28,14 @@ func (p Panel) ASS() string {
 	start := max(0, p.Focus-theme.PlaybackSettingsRows+1)
 	end := min(len(p.Options), start+theme.PlaybackSettingsRows)
 	pad := theme.PlaybackSettingsPadding
-	left, right, bottom := theme.Right-theme.PlaybackSettingsWidth, theme.Right, theme.PlaybackSettingsBottom
-	top := bottom - 5*pad - theme.PlaybackSettingsTabH - theme.PlaybackSettingsRows*theme.PlaybackSettingsRow - 2*theme.MinText
-	ass.Rect(&out, left, top, right, bottom, theme.PlaybackShade, 0)
+	left := (theme.Width - theme.PlaybackSettingsWidth) / 2
+	right := left + theme.PlaybackSettingsWidth
+	height := 5*pad + theme.PlaybackSettingsTabH + theme.PlaybackSettingsRows*theme.PlaybackSettingsRow + 2*theme.MinText
+	top := (theme.Height - height) / 2
+	bottom := top + height
+	ass.Rect(&out, 0, 0, theme.Width, theme.Height, theme.PlaybackTextOutlineColor, theme.PlaybackSettingsScrim)
+	ass.Rect(&out, left, top, right, bottom, theme.PlaybackTrack, 0)
+	ass.Rect(&out, left+1, top+1, right-1, bottom-1, theme.PlaybackShade, 0)
 	text(&out, 4, left+pad, top+pad+theme.MinText/2, theme.PlaybackSettingsTitle, theme.Text, "Playback settings")
 
 	y := top + 2*pad + theme.MinText

@@ -116,11 +116,20 @@ Set `jellyfin.discover` to `true` to use the standard Iglo-OS
 `jellyfin.iglo.local` mDNS name. An explicit `jellyfin.url` takes
 precedence. Install the Iglo-OS CA on the Pi before using its HTTPS address.
 
-Library keys match Jellyfin library names or IDs. Omit a language to use the
-player defaults. Use `"off"` for subtitles to turn them off. For a Jellyfin
-address ending in `.local`, make sure the system resolves it for mpv, for
-example with `libnss-mdns` on Raspberry Pi OS. For HTTPS, the device must
-trust the certificate.
+Films and series prefers Japanese audio and English subtitles in Anime
+libraries. For other libraries it prefers English audio and English
+subtitles. Dutch libraries and titles with Dutch original or default audio
+use Dutch audio and Dutch subtitles when available. Iglo Video uses the
+file's default or first audio track to infer the original language.
+If a preferred audio track is missing, the player uses the source default.
+If a preferred subtitle is missing, subtitles start off.
+
+Library keys match names or IDs. An explicit library entry overrides its
+built in rule. Omit a language in that entry to use the player default.
+Use `"off"` to turn subtitles off. For a Jellyfin address ending in
+`.local`, make sure the system resolves it for mpv, for example with
+`libnss-mdns` on Raspberry Pi OS. For HTTPS, the device must trust the
+certificate.
 
 ### Iglo Video
 

@@ -102,6 +102,8 @@ func TestFilmFallback(t *testing.T) {
 						resume = 0
 					}
 					fmt.Fprintf(w, `{"item":{"id":"it_film","revision":"ir_film","kind":"film","title":"The Orchard","year":2024,"duration_ms":100000,"provider_ids":{"tmdb":"12"},"viewer":{"resume_ms":%d}}}`, resume)
+				case "GET /api/v1/libraries":
+					fmt.Fprint(w, `{"libraries":[]}`)
 				case "GET /api/v1/items/it_series":
 					if !tt.episode {
 						t.Error("film requested a series")
@@ -162,6 +164,8 @@ func TestFilmFallback(t *testing.T) {
 					} else {
 						fmt.Fprint(w, `{"Items":[{"Id":"jf_film","Type":"Movie","Name":"Different title","ProviderIds":{"Tmdb":"12"},"UserData":{"PlaybackPositionTicks":400000000},"RunTimeTicks":1000000000}],"TotalRecordCount":1}`)
 					}
+				case "GET /Items/jf_film/Ancestors":
+					fmt.Fprint(w, `[{"Id":"library","Name":"Movies","Type":"CollectionFolder"}]`)
 				case "POST /Items/jf_film/PlaybackInfo":
 					fmt.Fprint(w, `{"PlaySessionId":"play-1","MediaSources":[{"Id":"source","TranscodingUrl":"/Videos/jf_film/master.m3u8"}]}`)
 				case "POST /Sessions/Playing", "POST /Sessions/Playing/Progress", "POST /Sessions/Playing/Stopped":

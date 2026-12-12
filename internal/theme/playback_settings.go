@@ -2,12 +2,12 @@ package theme
 
 const (
 	PlaybackSettingsHintY   = PlaybackTimeY - 38
-	PlaybackSettingsBottom  = Height - PlaybackPanelHeight - 22
-	PlaybackSettingsWidth   = 640
-	PlaybackSettingsPadding = 24
-	PlaybackSettingsTab     = 160
-	PlaybackSettingsTabH    = 44
-	PlaybackSettingsRow     = 50
-	PlaybackSettingsTitle   = 36
+	PlaybackSettingsWidth   = 780
+	PlaybackSettingsPadding = 32
+	PlaybackSettingsTab     = 180
+	PlaybackSettingsTabH    = 48
+	PlaybackSettingsRow     = 54
+	PlaybackSettingsTitle   = 40
 	PlaybackSettingsRows    = 6
+	PlaybackSettingsScrim   = 160
 )

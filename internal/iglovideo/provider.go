@@ -218,8 +218,9 @@ func (p *playback) Request(offset time.Duration) mpv.Request {
 				request.FrameRate = float64(rate.Num) / float64(rate.Den)
 			}
 		}
-		request.Tracks = p.tracks(media)
-		request.SubtitlesDisabled = strings.EqualFold(p.languages.Subtitles, "off")
+		languages := p.languages.ForOriginal(media.originalAudio())
+		request.Tracks = p.tracks(media, languages)
+		request.SubtitlesDisabled = strings.EqualFold(languages.Subtitles, "off") || languages.StrictSubtitles
 	}
 	return request
 }
@@ -227,20 +228,20 @@ func (p *playback) Request(offset time.Duration) mpv.Request {
 // tracks matches the language settings against the service's track list.
 // Embedded tracks go by embedded_order. An external subtitle is added after
 // load and selected by its URL.
-func (p *playback) tracks(media *Media) *mpv.Tracks {
+func (p *playback) tracks(media *Media, languages video.Languages) *mpv.Tracks {
 	var tracks mpv.Tracks
 	for _, track := range media.AudioTracks {
-		if track.EmbeddedOrder != nil && matches(track.Language, p.languages.Audio) {
+		if track.EmbeddedOrder != nil && matches(track.Language, languages.Audio) {
 			order := *track.EmbeddedOrder
 			tracks.AudioOrder = &order
 			break
 		}
 	}
-	if p.languages.Subtitles != "" && !strings.EqualFold(p.languages.Subtitles, "off") {
+	if languages.Subtitles != "" && !strings.EqualFold(languages.Subtitles, "off") {
 		var chosen *SubtitleTrack
 		for i := range media.SubtitleTracks {
 			track := &media.SubtitleTracks[i]
-			if !matches(track.Language, p.languages.Subtitles) {
+			if (track.EmbeddedOrder == nil && track.URL == nil) || !matches(track.Language, languages.Subtitles) {
 				continue
 			}
 			// A full subtitle beats a forced one that only covers signs.
@@ -267,18 +268,22 @@ func (p *playback) tracks(media *Media) *mpv.Tracks {
 	return &tracks
 }
 
-func matches(language *string, preference string) bool {
-	if language == nil || *language == "" {
-		return false
-	}
-	primary, _, _ := strings.Cut(*language, "-")
-	for _, choice := range strings.Split(preference, ",") {
-		choice = strings.TrimSpace(choice)
-		if choice != "" && (strings.EqualFold(choice, *language) || strings.EqualFold(choice, primary)) {
-			return true
+// default and language are part of the Iglo Video v1 audio track contract.
+// Checked against the local Iglo-OS implementation on 2026-12-12.
+func (m *Media) originalAudio() string {
+	for _, track := range m.AudioTracks {
+		if track.Default && track.Language != nil {
+			return *track.Language
 		}
 	}
-	return false
+	if len(m.AudioTracks) > 0 && m.AudioTracks[0].Language != nil {
+		return *m.AudioTracks[0].Language
+	}
+	return ""
+}
+
+func matches(tag *string, preference string) bool {
+	return tag != nil && video.MatchesLanguage(*tag, preference)
 }
 
 func (p *playback) Logical(position time.Duration) time.Duration {
