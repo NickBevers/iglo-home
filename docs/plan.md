@@ -84,8 +84,15 @@ config picks one, and Jellyfin stays the default.
   session.
 - It trusts only the Iglo root from the config, checked against its
   fingerprint. mpv gets the same root with `--tls-ca-file`.
-- There is no server transcoding. A file the service can't offer shows
-  the reason. Falling back to Jellyfin by provider IDs comes later.
+- With a saved Jellyfin sign in, the TV uses its Pi direct play profile
+  to decide when to fall back. Jellyfin needs a unique title match.
+  Without fallback, mpv can still try formats outside that profile.
+  The TV blocks H.264 above 8 bit or 1920 by 1088 in either mode.
+- Match by provider ID first, then by exact title and year. Episodes
+  also need the same series name, season number and episode number for
+  a title match.
+- Jellyfin saves fallback resume positions. Iglo Video gets a watched
+  mark when playback meets its watched rule.
 - The contract is `docs/video/api-v1.md` in Iglo-OS. Changes to it go
   through Iglo-OS.
 

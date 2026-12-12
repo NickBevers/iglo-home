@@ -208,32 +208,54 @@ func filmsOptions(cfg config.Config, stateDir, version string) (app.FilmsOptions
 		if err != nil {
 			return films, fmt.Errorf("iglo_video: %w", err)
 		}
-		films.Provider = &iglovideo.Provider{Client: client}
 		films.LibraryLanguages = libraryLanguages(settings.Libraries)
 		films.AudioLanguage, films.SubtitleLanguage = settings.AudioLanguage, settings.SubtitleLanguage
+		switch {
+		case cfg.InvalidJellyfin:
+			log.Print("Jellyfin fallback disabled. Check the Jellyfin settings.")
+		case cfg.Jellyfin.Configured():
+			fallback, err := jellyfinOptions(cfg.Jellyfin, stateDir, version)
+			if err != nil {
+				log.Print("Jellyfin fallback disabled. Check the Jellyfin settings.")
+			} else if _, err := fallback.Provider.Catalog(context.Background()); err != nil {
+				log.Print("Jellyfin fallback disabled. Sign in to Jellyfin again.")
+			} else {
+				films.Fallback = &fallback
+			}
+		}
+		films.Provider = &iglovideo.Provider{Client: client, JellyfinFallback: films.Fallback != nil}
 		return films, nil
 	}
-	jellyfinURL := cfg.Jellyfin.URL
-	if jellyfinURL == "" && cfg.Jellyfin.Discover {
+	if !cfg.Jellyfin.Configured() {
+		return films, nil
+	}
+	settings, err := jellyfinOptions(cfg.Jellyfin, stateDir, version)
+	films.Provider = settings.Provider
+	films.LibraryLanguages = settings.LibraryLanguages
+	films.AudioLanguage, films.SubtitleLanguage = settings.Languages.Audio, settings.Languages.Subtitles
+	return films, err
+}
+
+func jellyfinOptions(cfg config.Jellyfin, stateDir, version string) (app.FilmsFallback, error) {
+	var settings app.FilmsFallback
+	jellyfinURL := cfg.URL
+	if jellyfinURL == "" && cfg.Discover {
 		// Default app name documented by Iglo-OS on 2026-12-10.
 		jellyfinURL = "https://jellyfin.iglo.local"
 	}
-	if jellyfinURL == "" {
-		return films, nil
-	}
 	host, err := os.Hostname()
 	if err != nil {
-		return films, err
+		return settings, err
 	}
 	device := fmt.Sprintf("%x", sha256.Sum256([]byte("iglo-home:"+host)))
 	client, err := jellyfin.New(jellyfinURL, device, version)
 	if err != nil {
-		return films, err
+		return settings, err
 	}
-	films.Provider = &jellyfin.Provider{Client: client, SessionPath: filepath.Join(stateDir, "jellyfin-session.json")}
-	films.LibraryLanguages = libraryLanguages(cfg.Jellyfin.Libraries)
-	films.AudioLanguage, films.SubtitleLanguage = cfg.Jellyfin.AudioLanguage, cfg.Jellyfin.SubtitleLanguage
-	return films, nil
+	settings.Provider = &jellyfin.Provider{Client: client, SessionPath: filepath.Join(stateDir, "jellyfin-session.json")}
+	settings.LibraryLanguages = libraryLanguages(cfg.Libraries)
+	settings.Languages = video.Languages{Audio: cfg.AudioLanguage, Subtitles: cfg.SubtitleLanguage}
+	return settings, nil
 }
 
 func libraryLanguages(libraries map[string]config.LanguagePreference) map[string]video.Languages {

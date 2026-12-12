@@ -27,7 +27,9 @@ type Item struct {
 	ID          string
 	Kind        Kind
 	Title       string
+	SeriesID    string
 	SeriesTitle string
+	Revision    string
 	Overview    string
 	Year        int
 	Season      int
@@ -36,6 +38,10 @@ type Item struct {
 	// Duration is zero when unknown.
 	Duration time.Duration
 	Watched  bool
+	// ProviderIDs identify this item, including the episode itself for episodes.
+	ProviderIDs map[string]string
+	// Numbered means both the season and episode numbers are known.
+	Numbered bool
 	// Art identifies the current primary image and changes when the image
 	// changes. HasArt says whether the service lists a primary image at
 	// all, because a listed image can have an empty tag.
@@ -91,6 +97,8 @@ var (
 	// ErrSessionClosed means the play session or its media is gone. The
 	// screen prepares playback again and reopens it at the same offset.
 	ErrSessionClosed = errors.New("play session closed")
+	// ErrUnplayable means the provider explicitly declined this item.
+	ErrUnplayable = errors.New("video is unplayable")
 )
 
 // SignedOut reports whether err means the TV must sign in again. Besides

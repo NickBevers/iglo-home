@@ -18,8 +18,8 @@ type Item struct {
 	CollectionType    string
 	SeriesName        string
 	ProductionYear    int
-	IndexNumber       int
-	ParentIndexNumber int
+	IndexNumber       *int
+	ParentIndexNumber *int
 	Overview          string
 	ImageTags         map[string]string
 	BackdropImageTags []string

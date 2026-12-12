@@ -61,13 +61,15 @@ type Client struct {
 	fingerprint string
 	http        *http.Client
 
-	mu        sync.Mutex
-	token     string
-	cache     map[string]cached
-	order     []string
-	cached    int
-	libraries []video.Library
-	scope     string
+	mu         sync.Mutex
+	token      string
+	cache      map[string]cached
+	order      []string
+	cached     int
+	probes     map[probeKey]probeVerdict
+	probeOrder []probeKey
+	libraries  []video.Library
+	scope      string
 }
 
 type cached struct {
@@ -274,6 +276,8 @@ func (c *Client) clearCache() {
 	c.cache = make(map[string]cached)
 	c.order = nil
 	c.cached = 0
+	c.probes = nil
+	c.probeOrder = nil
 	c.libraries = nil
 	c.scope = ""
 }

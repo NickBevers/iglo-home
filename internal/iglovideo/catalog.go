@@ -145,6 +145,19 @@ func (c *Client) Artwork(ctx context.Context, id, kind, revision string, width i
 	return response.Body, nil
 }
 
+// matchItem retains the identity fields from the Iglo Video v1 item response,
+// checked against docs/video/api-v1.md on 2026-12-11.
+func matchItem(item Item) video.Item {
+	converted := convert(item)
+	converted.ProviderIDs = item.ProviderIDs
+	converted.Revision = item.Revision
+	if n := item.Numbering; n != nil {
+		converted.SeriesID = n.SeriesID
+		converted.Numbered = n.SeasonNumber != nil && n.EpisodeNumber != nil
+	}
+	return converted
+}
+
 // ArtworkWidth picks one of ArtworkWidths.
 func ArtworkWidth(width int) int {
 	for _, allowed := range ArtworkWidths {
