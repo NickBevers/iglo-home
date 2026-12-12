@@ -16,7 +16,10 @@ import (
 
 // Provider puts the client behind the screens' video.Provider. Pairing
 // takes the place of Jellyfin Quick Connect.
-type Provider struct{ Client *Client }
+type Provider struct {
+	Client           *Client
+	JellyfinFallback bool
+}
 
 func (p *Provider) Name() string { return "Iglo Video" }
 
@@ -28,7 +31,7 @@ func (p *Provider) Catalog(context.Context) (video.Catalog, error) {
 	if !ok {
 		return nil, video.ErrSignedOut
 	}
-	return catalog{p.Client}, nil
+	return catalog{client: p.Client, jellyfinFallback: p.JellyfinFallback}, nil
 }
 
 func (p *Provider) BeginSignIn(ctx context.Context) (video.SignIn, error) {
@@ -57,7 +60,10 @@ func (p *Provider) FinishSignIn(ctx context.Context, signIn video.SignIn) (bool,
 	return err == nil, err
 }
 
-type catalog struct{ client *Client }
+type catalog struct {
+	client           *Client
+	jellyfinFallback bool
+}
 
 func (c catalog) Libraries(ctx context.Context) ([]video.Library, error) {
 	if _, err := c.client.Libraries(ctx); err != nil {
@@ -122,7 +128,11 @@ func (c catalog) Episodes(ctx context.Context, _, season, cursor string, limit i
 
 func (c catalog) Item(ctx context.Context, id string) (video.Item, error) {
 	item, err := c.client.Item(ctx, id)
-	return convert(item), err
+	return matchItem(item), err
+}
+
+func (c catalog) WatchMarker(id string) func(context.Context) error {
+	return c.client.watchMarker(id)
 }
 
 func (c catalog) Artwork(ctx context.Context, item video.Item, kind video.ArtKind, width, _ int) (io.ReadCloser, error) {
@@ -159,7 +169,10 @@ func (c catalog) LibraryKeys(ctx context.Context, id string) ([]string, error) {
 }
 
 func (c catalog) Prepare(ctx context.Context, id string, languages video.Languages) (video.Playback, error) {
-	info, err := c.client.PlaybackInfo(ctx, id)
+	key := probeKey{id, c.jellyfinFallback}
+	previous := c.client.cachedProbe(key)
+	info, err := c.playbackInfo(ctx, id)
+	c.client.rememberProbe(key, previous.itemRevision, info, err)
 	if err != nil {
 		return nil, err
 	}

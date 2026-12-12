@@ -173,6 +173,18 @@ provider keeps its own TLS settings.
 When the service closes a play session or replaces its file, the TV gets
 fresh playback info and reopens the stream where it was.
 
+To let Jellyfin play titles that Iglo Video can't stream or the Pi can't
+play directly, keep `video_provider` set to `"iglo-video"` and add a
+`jellyfin` block with a `url` or `discover: true`. The TV uses its saved
+Jellyfin sign in. To save one, select Jellyfin as the video provider,
+sign in with Quick Connect, then select Iglo Video again. Omit the
+Jellyfin address and discovery setting to leave fallback off.
+
+The TV looks for a unique Jellyfin match by provider ID first. If there
+is no ID match, it looks for the same title and year. For episodes, the
+series name and episode numbers must also match.
+The detail screen shows **Plays through Jellyfin** for a match.
+
 To try the client against the Iglo-OS fixture server, start
 `go run ./dev/videofixture -dir DIR` in Iglo-OS, then run
 `scripts/iglo-video-fixture.sh DIR` here. It pairs, approves the code with
