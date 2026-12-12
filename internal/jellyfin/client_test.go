@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -83,9 +84,22 @@ func TestPlaybackAndProgress(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/jf/Items/movie/PlaybackInfo":
-			var request map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request["EnableTranscoding"] != true {
+			var request playbackRequest
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil || !request.EnableTranscoding {
 				t.Errorf("invalid PlaybackInfo request: %v", err)
+			}
+			direct := request.DeviceProfile.DirectPlayProfiles
+			if len(direct) != 1 || direct[0].Container != "mkv,mp4,m4v,mov,mpegts,ts" || direct[0].VideoCodec != "h264,hevc" {
+				t.Error("unexpected Pi direct play formats")
+			}
+			codecs := request.DeviceProfile.CodecProfiles
+			want := []condition{
+				{Condition: "LessThanEqual", Property: "VideoBitDepth", Value: "8", IsRequired: true},
+				{Condition: "LessThanEqual", Property: "Width", Value: "1920", IsRequired: true},
+				{Condition: "LessThanEqual", Property: "Height", Value: "1088", IsRequired: true},
+			}
+			if len(codecs) != 1 || codecs[0].Codec != "h264" || !slices.Equal(codecs[0].Conditions, want) {
+				t.Error("unexpected Pi H.264 limits")
 			}
 			io.WriteString(w, `{"PlaySessionId":"play-1","MediaSources":[{"Id":"source","TranscodingUrl":"/jf/videos/movie/master.m3u8?ApiKey=token&SegmentContainer=ts"}]}`)
 		case "/jf/Items/episode/PlaybackInfo":

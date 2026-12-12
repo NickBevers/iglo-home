@@ -26,6 +26,7 @@ type VideoPlayer interface {
 
 type FilmsOptions struct {
 	Provider         video.Provider
+	Fallback         *FilmsFallback
 	Player           VideoPlayer
 	AudioLanguage    string
 	SubtitleLanguage string
@@ -310,31 +311,47 @@ func filmArt(client video.Catalog, item video.Item, entry catalogEntry) catalogE
 const maxReopen = 3
 
 func (f *films) play(ctx context.Context, client video.Catalog, item video.Item, offset time.Duration, art image.Image, actions <-chan input.Action) error {
-	id := item.ID
 	if f.Player == nil {
 		return errors.New("Video playback is unavailable.")
 	}
 	languages := video.Languages{Audio: f.AudioLanguage, Subtitles: f.SubtitleLanguage}
-	if len(f.LibraryLanguages) > 0 {
-		keys, err := client.LibraryKeys(ctx, id)
-		if err != nil {
-			return err
-		}
-		for _, key := range keys {
-			if preference, ok := f.LibraryLanguages[strings.ToLower(key)]; ok {
-				languages = preference
-				break
-			}
+	languages, err := playbackLanguages(ctx, client, item.ID, languages, f.LibraryLanguages)
+	if err != nil {
+		return err
+	}
+	return f.playTitle(ctx, item, offset, art, actions, false, func(ctx context.Context) (video.Playback, error) {
+		return client.Prepare(ctx, item.ID, languages)
+	})
+}
+
+func playbackLanguages(ctx context.Context, client video.Catalog, id string, defaults video.Languages, libraries map[string]video.Languages) (video.Languages, error) {
+	if len(libraries) == 0 {
+		return defaults, nil
+	}
+	keys, err := client.LibraryKeys(ctx, id)
+	if err != nil {
+		return video.Languages{}, err
+	}
+	for _, key := range keys {
+		if preference, ok := libraries[strings.ToLower(key)]; ok {
+			return preference, nil
 		}
 	}
+	return defaults, nil
+}
+
+func (f *films) playTitle(ctx context.Context, item video.Item, offset time.Duration, art image.Image, actions <-chan input.Action, stopUnstarted bool, prepare func(context.Context) (video.Playback, error)) error {
+	if f.Player == nil {
+		return errors.New("Video playback is unavailable.")
+	}
 	for attempt := 0; ; attempt++ {
-		playback, err := client.Prepare(ctx, id, languages)
+		playback, err := prepare(ctx)
 		if err != nil {
 			return err
 		}
 		details := loading.Details{Title: item.Title, Series: item.SeriesTitle, Season: item.Season,
 			Episode: item.Episode, Resume: offset, Artwork: art}
-		next, err := f.playOnce(ctx, playback, offset, details, actions, id)
+		next, err := f.playOnce(ctx, playback, offset, details, actions, item.ID, stopUnstarted)
 		if !errors.Is(err, video.ErrSessionClosed) {
 			return err
 		}
@@ -349,7 +366,7 @@ func (f *films) play(ctx context.Context, client video.Catalog, item video.Item,
 
 // playOnce plays one session. It returns the offset into the item where
 // playback stopped, so a closed session can reopen there.
-func (f *films) playOnce(ctx context.Context, playback video.Playback, offset time.Duration, details loading.Details, actions <-chan input.Action, id string) (time.Duration, error) {
+func (f *films) playOnce(ctx context.Context, playback video.Playback, offset time.Duration, details loading.Details, actions <-chan input.Action, id string, stopUnstarted bool) (time.Duration, error) {
 	playing, stop := context.WithCancel(ctx)
 	defer stop()
 	reports := newPlayReport(playback, playback.Request(offset).Start, func(error) { stop() })
@@ -386,9 +403,10 @@ func (f *films) playOnce(ctx context.Context, playback video.Playback, offset ti
 			return at, check
 		}
 	}
-	if reported {
+	if reported || stopUnstarted {
 		// Send what is queued, in order, then the stop, all within one
-		// deadline so leaving playback stays quick.
+		// deadline so leaving playback stays quick. Jellyfin can start a
+		// transcode while mpv is still loading.
 		reportCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer finish()
 		reports.finish(reportCtx, failed)

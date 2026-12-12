@@ -27,6 +27,7 @@ type playReport struct {
 	fatal func(error)
 
 	mu      sync.Mutex
+	start   video.Report
 	state   video.Report
 	queue   []video.Report
 	held    []video.Report
@@ -81,7 +82,12 @@ func (r *playReport) observe(event mpv.Event) {
 	defer r.mu.Unlock()
 	switch event.Kind {
 	case mpv.PlaybackStarted:
+		if r.playing {
+			return
+		}
 		r.playing = true
+		r.start = r.state
+		r.start.Kind = video.Start
 		select {
 		case r.ready <- struct{}{}:
 		default:
@@ -183,14 +189,18 @@ func (r *playReport) send(ctx context.Context) {
 func (r *playReport) run(ctx context.Context, interval time.Duration) bool {
 	select {
 	case <-ctx.Done():
-		return false
 	case <-r.ready:
 	}
 	r.mu.Lock()
-	start := r.state
-	start.Kind = video.Start
-	r.queue = append([]video.Report{start}, r.queue...)
+	if !r.playing {
+		r.mu.Unlock()
+		return false
+	}
+	r.queue = append([]video.Report{r.start}, r.queue...)
 	r.mu.Unlock()
+	if ctx.Err() != nil {
+		return true
+	}
 	r.send(ctx)
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -225,7 +235,7 @@ func (r *playReport) finish(ctx context.Context, failed bool) {
 	switch {
 	case failed:
 		final.Outcome = video.Failed
-	case r.endReason == "eof" && (!r.seeked || final.Position-r.lastSeek > seekEndGuard):
+	case r.playing && r.endReason == "eof" && (!r.seeked || final.Position-r.lastSeek > seekEndGuard):
 		final.Outcome = video.Ended
 	default:
 		final.Outcome = video.Stopped

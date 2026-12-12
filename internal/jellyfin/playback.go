@@ -5,8 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/NickBevers/iglo-home/internal/video"
 )
 
 type Playback struct {
@@ -93,7 +96,7 @@ func piProfile() profile {
 	return profile{
 		Name: "Iglo Home Pi 4", MaxStreamingBitrate: 80_000_000,
 		DirectPlayProfiles: []directProfile{
-			{Type: "Video", Container: "mkv,mp4,m4v,mov,mpegts,ts", VideoCodec: "h264,hevc", AudioCodec: "aac,ac3,eac3,truehd,dts,opus,flac,mp3,vorbis,pcm_s16le,pcm_s24le"},
+			{Type: "Video", Container: video.Pi4DirectContainers, VideoCodec: video.Pi4DirectVideoCodecs, AudioCodec: "aac,ac3,eac3,truehd,dts,opus,flac,mp3,vorbis,pcm_s16le,pcm_s24le"},
 		},
 		TranscodingProfiles: []transcodeProfile{
 			{Type: "Video", Context: "Streaming", Protocol: "hls", Container: "ts", VideoCodec: "h264", AudioCodec: "aac,ac3,eac3"},
@@ -102,10 +105,10 @@ func piProfile() profile {
 		// profile. Verified on the Pi with mpv 0.40.0 on 2026-12-11.
 		SubtitleProfiles: []subtitleProfile{{Format: "ass", Method: "Embed"}},
 		CodecProfiles: []codecProfile{
-			{Type: "Video", Codec: "h264", Conditions: []condition{
-				{Condition: "LessThanEqual", Property: "VideoBitDepth", Value: "8", IsRequired: true},
-				{Condition: "LessThanEqual", Property: "Width", Value: "1920", IsRequired: true},
-				{Condition: "LessThanEqual", Property: "Height", Value: "1088", IsRequired: true},
+			{Type: "Video", Codec: video.Pi4H264, Conditions: []condition{
+				{Condition: "LessThanEqual", Property: "VideoBitDepth", Value: strconv.Itoa(video.Pi4H264MaxBitDepth), IsRequired: true},
+				{Condition: "LessThanEqual", Property: "Width", Value: strconv.Itoa(video.Pi4H264MaxWidth), IsRequired: true},
+				{Condition: "LessThanEqual", Property: "Height", Value: strconv.Itoa(video.Pi4H264MaxHeight), IsRequired: true},
 			}},
 		},
 	}
