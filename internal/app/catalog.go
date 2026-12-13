@@ -33,6 +33,7 @@ type catalogPage struct {
 	initialFocus  int
 	player        *musicplayer.State
 	musicBrowse   *musicbrowse.Layout
+	musicAlbumArt catalogEntry
 	gallery       *filmgallery.Layout
 	detail        *filmdetail.State
 	pairing       *filmpairing.State
@@ -44,18 +45,19 @@ type catalogPage struct {
 }
 
 type catalogEntry struct {
-	reload  bool
-	tab     bool
-	replace bool
-	back    bool
-	row     browser.Row
-	open    catalogLoader
-	after   catalogLoader
-	run     catalogAction
-	play    func(context.Context, <-chan input.Action, image.Image) error
-	artID   string
-	artSize image.Point
-	art     func(context.Context) (io.ReadCloser, error)
+	reload     bool
+	tab        bool
+	replace    bool
+	back       bool
+	row        browser.Row
+	open       catalogLoader
+	after      catalogLoader
+	run        catalogAction
+	play       func(context.Context, <-chan input.Action, image.Image) error
+	artID      string
+	artSize    image.Point
+	artPreview image.Point
+	art        func(context.Context) (io.ReadCloser, error)
 }
 
 type catalogRoute struct {
