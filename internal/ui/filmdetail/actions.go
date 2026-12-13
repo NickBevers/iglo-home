@@ -7,6 +7,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
+	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
 func drawActionIcon(dst *image.RGBA, center image.Point, kind ActionKind, ink color.RGBA) {
@@ -38,4 +39,30 @@ func drawActionIcon(dst *image.RGBA, center image.Point, kind ActionKind, ink co
 			paint.Fill(dst, image.Rect(center.X-radius, center.Y+y, center.X-radius+width+1, center.Y+y+1), ink)
 		}
 	}
+}
+
+// DrawPlaybackAction draws a single line inside the button and shares the
+// primary, secondary and focused styles across film and series details.
+func DrawPlaybackAction(dst *image.RGBA, fonts *text.Fonts, box image.Rectangle, action Action, primary, focused bool) {
+	radius := box.Dy() / 2
+	border, fill, ink, width := theme.DashboardBorder, theme.SelectedSurface, theme.Text, theme.HintCapBorder
+	if primary {
+		border, fill, ink = theme.Focus, theme.Focus, theme.Background
+	} else if focused {
+		border, fill = theme.Focus, theme.FocusSurface
+	}
+	if focused {
+		paint.Outlined(dst, box, radius, theme.FocusRing, theme.Text, theme.Background)
+		box = box.Inset(theme.FocusRing * 2)
+		radius = box.Dy() / 2
+	}
+	paint.Outlined(dst, box, radius, width, border, fill)
+	inner := box
+	inner.Min.X += theme.FilmDetailActionInset
+	inner.Max.X -= theme.FilmDetailActionInset
+	middle := box.Min.Y + box.Dy()/2
+	symbol := image.Pt(inner.Min.X+theme.FilmDetailIconSize/2, middle)
+	drawActionIcon(dst, symbol, action.Kind, ink)
+	inner.Min.X += theme.FilmDetailIconSize + theme.FilmDetailIconGap
+	line(fonts, dst, inner, fonts.CenteredBaseline(theme.MinText, middle, action.Label), theme.MinText, ink, action.Label)
 }

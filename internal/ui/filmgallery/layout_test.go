@@ -15,8 +15,8 @@ func TestLandingFocusMovesBetweenShelves(t *testing.T) {
 		to  int
 	}{
 		{input.Left, 6}, {input.Right, 7}, {input.Down, 11},
-		{input.Right, 12}, {input.Up, 8}, {input.Up, 2},
-		{input.Down, 8},
+		{input.Right, 11}, {input.Down, 13}, {input.Up, 11}, {input.Up, 7}, {input.Up, 1},
+		{input.Down, 7},
 	} {
 		focus = layout.Move(14, focus, move.key)
 		if focus != move.to {

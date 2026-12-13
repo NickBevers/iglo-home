@@ -154,7 +154,7 @@ func (s *Screen) DrawPoster(dst *image.RGBA, state State, poster image.Image) im
 		line(s.fonts, dst, art.Add(image.Pt(theme.FilmDetailActionInset, 0)), art.Min.Y+art.Dy()/2,
 			theme.MinText, theme.Secondary, "No artwork")
 	} else {
-		artwork.FillClipped(dst, art, poster)
+		DrawArtwork(dst, art, poster, theme.Background)
 	}
 	if state.Progress > 0 {
 		bar := image.Rect(art.Min.X, art.Max.Y-theme.FilmProgressHeight, art.Max.X, art.Max.Y)
@@ -164,6 +164,28 @@ func (s *Screen) DrawPoster(dst *image.RGBA, state State, poster image.Image) im
 	}
 
 	return art
+}
+
+// DrawArtwork fills a rounded artwork well shared by title and episode views.
+func DrawArtwork(dst *image.RGBA, area image.Rectangle, art image.Image, surround color.RGBA) {
+	radius := min(theme.RowRadius, area.Dx()/2, area.Dy()/2)
+	if art == nil {
+		paint.Outlined(dst, area, radius, theme.HintCapBorder, theme.DashboardBorder, theme.SelectedSurface)
+		return
+	}
+	artwork.FillClipped(dst, area, art)
+	for y := range radius {
+		for x := range radius {
+			dx, dy := radius-x-1, radius-y-1
+			if dx*dx+dy*dy <= radius*radius {
+				continue
+			}
+			dst.SetRGBA(area.Min.X+x, area.Min.Y+y, surround)
+			dst.SetRGBA(area.Max.X-x-1, area.Min.Y+y, surround)
+			dst.SetRGBA(area.Min.X+x, area.Max.Y-y-1, surround)
+			dst.SetRGBA(area.Max.X-x-1, area.Max.Y-y-1, surround)
+		}
+	}
 }
 
 func (s *Screen) DrawFocus(dst *image.RGBA, state State, before, focus int) []image.Rectangle {
@@ -240,24 +262,7 @@ func (s *Screen) actionBox(state State, index int) image.Rectangle {
 
 func (s *Screen) drawAction(dst *image.RGBA, state State, index int, focused bool) image.Rectangle {
 	box := s.actionBox(state, index)
-	border, fill, width := theme.DashboardTrack, theme.SelectedSurface, 1
-	if focused {
-		border, fill, width = theme.Focus, theme.FocusSurface, theme.FocusRing
-	}
-	paint.Outlined(dst, box, theme.RowRadius, width, border, fill)
-	action := state.Actions[index]
-	inner := box.Inset(theme.FilmDetailActionInset)
-	if state.Episode {
-		ink := theme.Secondary
-		if focused {
-			ink = theme.Focus
-		}
-		symbol := image.Pt(inner.Min.X+theme.FilmDetailIconSize/2, (box.Min.Y+box.Max.Y)/2)
-		drawActionIcon(dst, symbol, action.Kind, ink)
-		inner.Min.X += theme.FilmDetailIconSize + theme.FilmDetailIconGap
-	}
-	line(s.bold, dst, inner, s.bold.CenteredBaseline(theme.MinText, (box.Min.Y+box.Max.Y)/2, action.Label),
-		theme.MinText, theme.Text, action.Label)
+	DrawPlaybackAction(dst, s.bold, box, state.Actions[index], index == 0, focused)
 	return box
 }
 

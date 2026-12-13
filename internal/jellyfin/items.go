@@ -12,10 +12,13 @@ import (
 
 // Item holds the shared fields returned by the Jellyfin v12.4 library routes.
 type Item struct {
-	ID                string
-	Name              string
-	Type              string
-	CollectionType    string
+	ID             string
+	Name           string
+	Type           string
+	CollectionType string
+	// SeriesId and SeasonId are on Jellyfin 12.4 BaseItemDto, checked on 2026-12-13.
+	SeriesID          string
+	SeasonID          string
 	SeriesName        string
 	ProductionYear    int
 	IndexNumber       *int

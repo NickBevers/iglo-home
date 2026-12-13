@@ -151,10 +151,6 @@ func matchItem(item Item) video.Item {
 	converted := convert(item)
 	converted.ProviderIDs = item.ProviderIDs
 	converted.Revision = item.Revision
-	if n := item.Numbering; n != nil {
-		converted.SeriesID = n.SeriesID
-		converted.Numbered = n.SeasonNumber != nil && n.EpisodeNumber != nil
-	}
 	return converted
 }
 
@@ -183,8 +179,12 @@ func convert(item Item) video.Item {
 		converted.Watched = item.Viewer.Watched
 		converted.Resume = time.Duration(item.Viewer.ResumeMS) * time.Millisecond
 	}
-	if n := item.Numbering; n != nil && item.Kind == "episode" {
+	// Iglo Video v1 lists include these identities in the numbering block.
+	// Checked against the season and episode fixtures on 2026-12-13.
+	if n := item.Numbering; n != nil {
+		converted.SeriesID, converted.SeasonID = n.SeriesID, n.SeasonID
 		converted.SeriesTitle = n.SeriesTitle
+		converted.Numbered = n.SeasonNumber != nil && n.EpisodeNumber != nil
 		if n.SeasonNumber != nil {
 			converted.Season = *n.SeasonNumber
 		}

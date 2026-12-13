@@ -61,6 +61,9 @@ func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 
 // DrawContents updates a category without touching the top right clock.
 func (s *Screen) DrawContents(dst *image.RGBA, page browser.Page, layout Layout, focus int) []image.Rectangle {
+	if layout.Series != nil {
+		return s.drawSeries(dst, page, layout, focus)
+	}
 	headingRight := theme.Right - theme.ClockWidth
 	if layout.SideRail {
 		headingRight = theme.FilmRailHeadingRight
@@ -96,6 +99,9 @@ func (s *Screen) DrawContents(dst *image.RGBA, page browser.Page, layout Layout,
 }
 
 func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, previous, focus int) []image.Rectangle {
+	if layout.Series != nil {
+		return s.drawSeriesFocus(dst, page, layout, previous, focus)
+	}
 	var damage []image.Rectangle
 	if previous < layout.Navigation || focus < layout.Navigation {
 		damage = append(damage, s.drawNav(dst, page, layout, focus))
@@ -124,6 +130,9 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, pr
 
 func (s *Screen) DrawArtwork(dst *image.RGBA, page browser.Page, layout Layout, focus int, key string) []image.Rectangle {
 	var damage []image.Rectangle
+	if layout.Series != nil && layout.Series.Poster == key {
+		damage = append(damage, s.drawSeriesPoster(dst, page.Thumbnails[key]))
+	}
 	first, end := layout.Visible(len(page.Rows), focus)
 	for i := first; i < end; i++ {
 		if page.Rows[i].ArtKey == key {
@@ -222,8 +231,15 @@ func (s *Screen) drawShelf(dst *image.RGBA, page browser.Page, layout Layout, fo
 		if state.Title == "" {
 			state.Title = "No titles yet"
 		}
-		s.empty.Draw(dst, image.Rect(area.Min.X, theme.FilmEmptyTop, area.Max.X, theme.FilmEmptyTop+theme.FilmEmptyHeight), state,
-			state.Action != "" && focus == 0)
+		box := image.Rect(area.Min.X, theme.FilmEmptyTop, area.Max.X, theme.FilmEmptyTop+theme.FilmEmptyHeight)
+		if layout.SideRail {
+			center := dst.Bounds().Min.Add(dst.Bounds().Size().Div(2))
+			box = image.Rect(center.X-theme.FilmEmptyCenteredWidth/2, center.Y-theme.FilmEmptyHeight/2,
+				center.X+theme.FilmEmptyCenteredWidth/2, center.Y+theme.FilmEmptyHeight/2)
+			state.Heading = ""
+			state.Status = ""
+		}
+		s.empty.Draw(dst, box, state, state.Action != "" && focus == 0)
 	} else if layout.Results != nil {
 		s.drawResultHeadings(dst, layout.Results, first, end)
 	} else if !layout.SideRail {
@@ -257,17 +273,21 @@ func (s *Screen) line(dst *image.RGBA, area image.Rectangle, baseline, size int,
 }
 
 func (s *Screen) lineInk(dst *image.RGBA, area image.Rectangle, baseline, size int, label string, ink color.RGBA) {
+	lineFace(s.fonts, dst, area, baseline, size, label, ink)
+}
+
+func lineFace(face *text.Fonts, dst *image.RGBA, area image.Rectangle, baseline, size int, label string, ink color.RGBA) {
 	if area.Empty() {
 		return
 	}
-	if s.fonts.Width(size, label) > area.Dx() {
+	if face.Width(size, label) > area.Dx() {
 		characters := []rune(label)
-		for len(characters) > 0 && s.fonts.Width(size, string(characters)+"…") > area.Dx() {
+		for len(characters) > 0 && face.Width(size, string(characters)+"…") > area.Dx() {
 			characters = characters[:len(characters)-1]
 		}
 		label = string(characters) + "…"
 	}
-	s.fonts.Draw(dst.SubImage(area).(*image.RGBA), image.Pt(area.Min.X, baseline), size, ink, label)
+	face.Draw(dst.SubImage(area).(*image.RGBA), image.Pt(area.Min.X, baseline), size, ink, label)
 }
 
 func surface(dst *image.RGBA, box image.Rectangle, focused bool) {

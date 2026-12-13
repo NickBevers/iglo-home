@@ -13,24 +13,11 @@ import (
 func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, index, first int, focused bool) image.Rectangle {
 	row := page.Rows[index]
 	cover := page.Thumbnails[row.ArtKey]
+	if layout.Series != nil {
+		return s.drawSeriesEpisode(dst, row, cover, index-first, focused)
+	}
 	if layout.Landing != nil {
-		width := layout.cardWidth(theme.FilmResumeColumns)
-		if index < layout.Landing.ResumeEnd {
-			x := layout.contentLeft() + (index-first)*(width+theme.FilmGap)
-			box := image.Rect(x, theme.FilmResumeTop, x+width, theme.FilmResumeTop+theme.FilmResumeHeight)
-			return s.drawArtCard(dst, box, row, cover, theme.FilmResumeArtHeight, focused, true)
-		}
-		x := layout.contentLeft() + layout.Landing.compactColumn(index)*(width+theme.FilmGap)
-		box := image.Rect(x, theme.FilmCompactTop, x+width, theme.FilmCompactTop+theme.FilmCompactHeight)
-		surface(dst, box, focused)
-		inner := box.Inset(theme.FilmTileInset)
-		y := (box.Min.Y + box.Max.Y - theme.FilmCompactArtHeight) / 2
-		art := image.Rect(inner.Min.X, y, inner.Min.X+theme.FilmCompactArtWidth, y+theme.FilmCompactArtHeight)
-		s.drawContainedArt(dst, art, cover)
-		inner.Min.X = art.Max.X + theme.FilmTileInset
-		s.line(dst, inner, box.Min.Y+theme.FilmCompactHeight/2-2, theme.MinText, row.Title, false)
-		s.line(dst, inner, box.Min.Y+theme.FilmCompactHeight/2+theme.MinText+4, theme.MinText, row.Detail, true)
-		return box
+		return s.drawLandingCard(dst, page, layout, index, focused)
 	}
 	if layout.Results != nil {
 		return s.drawListCard(dst, resultBox(layout.Results, index, first), row, cover, focused, true)

@@ -141,16 +141,6 @@ const (
 	BrowserThumbInset    = 12
 )
 
-// Search keyboard dimensions.
-const (
-	SearchWidth      = 1160
-	SearchFieldTop   = 330
-	SearchKeyTop     = 428
-	SearchKeyHeight  = 72
-	SearchKeyGap     = 10
-	SearchSectionGap = 20
-)
-
 // Dashboard positions follow the TV's safe area.
 const (
 	DashboardHeaderHeight     = 150
@@ -263,35 +253,28 @@ const (
 
 // Film galleries place artwork above two lines of readable metadata.
 const (
-	FilmColumns             = 5
-	FilmListRows            = 4
-	FilmListCardHeight      = 164
-	FilmListThumbWidth      = 220
-	FilmLandscapeHeight     = 345
-	FilmResumeColumns       = 4
-	FilmNavColumns          = 6
-	FilmGap                 = 24
-	FilmNavLongExtra        = 50
-	FilmNavGap              = 12
-	FilmNavTop              = 135
-	FilmNavHeight           = 58
-	FilmNavSearchWidth      = 164
-	FilmTileInset           = 12
-	FilmTileWidth           = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns
-	FilmGridTop             = 226
-	FilmGridHeight          = 530
-	FilmPosterHeight        = 400
-	FilmGridBottom          = Bottom
-	FilmResumeWidth         = (Right - Left - (FilmResumeColumns-1)*FilmGap) / FilmResumeColumns
-	FilmResumeTitle         = 280
-	FilmResumeTop           = 308
-	FilmResumeArtHeight     = 214
-	FilmResumeHeight        = 324
-	FilmCompactTitle        = 712
-	FilmCompactTop          = 739
-	FilmCompactHeight       = 124
-	FilmCompactArtWidth     = 126
-	FilmCompactArtHeight    = 82
+	FilmColumns         = 5
+	FilmListRows        = 4
+	FilmListCardHeight  = 164
+	FilmListThumbWidth  = 220
+	FilmLandscapeHeight = 345
+	FilmResumeColumns   = 4
+	FilmNavColumns      = 6
+	FilmGap             = 24
+	FilmNavLongExtra    = 50
+	FilmNavGap          = 12
+	FilmNavTop          = 135
+	FilmNavHeight       = 58
+	FilmNavSearchWidth  = 164
+	FilmTileInset       = 12
+	FilmTileWidth       = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns
+	FilmGridTop         = 226
+	FilmGridHeight      = 530
+	FilmPosterHeight    = 400
+	FilmGridBottom      = Bottom
+
+	FilmResumeArtHeight = 214
+
 	FilmLabelSize           = 34
 	FilmProgressHeight      = 6
 	FilmEmptyHeight         = 186

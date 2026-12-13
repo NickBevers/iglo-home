@@ -2,49 +2,209 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"image"
+	"strings"
+	"time"
 
+	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
 
 func (f *films) series(client video.Catalog, series video.Item) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
+		resumeCtx, cancel := context.WithTimeout(ctx, theme.FilmSeriesResumeTimeout)
+		defer cancel()
+		resume := make(chan []video.Item, 1)
+		go func() {
+			page, _ := client.ContinueWatching(resumeCtx, "", filmPageSize)
+			resume <- page.Items
+		}()
 		seasons, err := client.Seasons(ctx, series.ID)
 		if err != nil {
 			return catalogPage{}, err
 		}
 		if len(seasons.Items) == 0 {
-			page := f.items(client, series.Title, series.ID, seasons)
-			page.notice = "No seasons available."
-			return page, nil
+			return f.seriesPage(client, series, nil, video.Page{}, video.Item{}, 0, ""), nil
 		}
-		return f.season(client, series, seasons.Items, 0, "")(ctx)
+		var remembered []video.Item
+		select {
+		case remembered = <-resume:
+		case <-resumeCtx.Done():
+			if err := ctx.Err(); err != nil {
+				return catalogPage{}, err
+			}
+		}
+		active, candidate := seriesResume(series, seasons.Items, remembered)
+		return f.loadSeason(ctx, client, series, seasons.Items, active, "", candidate)
 	}
+}
+
+func seriesResume(series video.Item, seasons, resume []video.Item) (int, video.Item) {
+	for _, episode := range resume {
+		if episode.Kind != video.Episode || episode.SeriesID != series.ID || episode.Watched || episode.Resume < time.Second {
+			continue
+		}
+		for i, season := range seasons {
+			sameID := episode.SeasonID != "" && season.ID == episode.SeasonID
+			sameNumber := episode.SeasonID == "" && episode.Season == season.Season && (episode.Numbered || episode.Season > 0)
+			if sameID || sameNumber {
+				return i, episode
+			}
+		}
+	}
+	return 0, video.Item{}
 }
 
 func (f *films) season(client video.Catalog, series video.Item, seasons []video.Item, active int, cursor string) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
-		episodes, err := client.Episodes(ctx, series.ID, seasons[active].ID, cursor, filmPageSize)
-		if err != nil {
-			return catalogPage{}, err
-		}
-		page := f.items(client, series.Title, series.ID, episodes)
-		if episodes.Next != "" && len(episodes.Items) > 0 {
-			page.entries = append(page.entries, link("More", "", f.season(client, series, seasons, active, episodes.Next)))
-		}
-		tabs := make([]catalogEntry, len(seasons))
-		for index, season := range seasons {
-			tabs[index] = link(season.Title, "", f.season(client, series, seasons, index, ""))
-			tabs[index].tab = true
-		}
-		page.gallery = &filmgallery.Layout{Navigation: len(tabs), Active: active, TabsOnly: true, EpisodeOrder: true, Cards: filmgallery.Rows,
-			Offset: episodes.Offset, Total: episodes.Total}
-		page.gallery.FollowNav(active)
-		page.initialFocus = active
-		if cursor != "" && len(page.entries) > 0 {
-			page.initialFocus = len(tabs)
-		}
-		page.entries = append(tabs, page.entries...)
-		return page, nil
+		return f.loadSeason(ctx, client, series, seasons, active, cursor, video.Item{})
 	}
+}
+
+func (f *films) loadSeason(ctx context.Context, client video.Catalog, series video.Item, seasons []video.Item, active int, cursor string, candidate video.Item) (catalogPage, error) {
+	episodes, err := client.Episodes(ctx, series.ID, seasons[active].ID, cursor, filmPageSize)
+	if err != nil {
+		return catalogPage{}, err
+	}
+	if candidate.ID == "" {
+		candidate = seasonPlaybackCandidate(episodes.Items)
+	}
+	return f.seriesPage(client, series, seasons, episodes, candidate, active, cursor), nil
+}
+
+func seasonPlaybackCandidate(episodes []video.Item) video.Item {
+	var first, unwatched video.Item
+	for _, episode := range episodes {
+		if episode.Kind != video.Episode {
+			continue
+		}
+		if first.ID == "" {
+			first = episode
+		}
+		if episode.Watched {
+			continue
+		}
+		if episode.Resume >= time.Second {
+			return episode
+		}
+		if unwatched.ID == "" {
+			unwatched = episode
+		}
+	}
+	if unwatched.ID != "" {
+		return unwatched
+	}
+	return first
+}
+
+func (f *films) seriesPage(client video.Catalog, series video.Item, seasons []video.Item, episodes video.Page, candidate video.Item, active int, cursor string) catalogPage {
+	page := f.items(client, series.Title, series.ID, episodes)
+	updateSeriesRows(page.entries, episodes.Items)
+	if episodes.Next != "" && len(page.entries) > 0 {
+		page.entries = append(page.entries, link("More", "", f.season(client, series, seasons, active, episodes.Next)))
+	}
+
+	prefix := make([]catalogEntry, len(seasons), len(seasons)+2)
+	for i, season := range seasons {
+		prefix[i] = link(season.Title, "", f.season(client, series, seasons, i, ""))
+		prefix[i].tab = true
+	}
+
+	hasResume := candidate.Resume >= time.Second && !candidate.Watched
+	if candidate.ID != "" {
+		label := "Play"
+		if hasResume {
+			label = "Resume"
+		}
+		if candidate.Episode > 0 || candidate.Numbered {
+			label += fmt.Sprintf(" E%d", candidate.Episode)
+		}
+		if hasResume {
+			label += " at " + dashboardTime(candidate.Resume)
+		}
+		prefix = append(prefix, f.seriesAction(client, candidate, label, hasResume))
+		if hasResume {
+			prefix = append(prefix, f.seriesAction(client, candidate, "Play from the beginning", false))
+		}
+	}
+	if len(seasons) == 0 {
+		page.notice = "No seasons available."
+	} else if len(episodes.Items) == 0 && !episodes.Scanning {
+		page.notice = "No episodes available."
+	}
+	art := detailArtwork(client, series, video.Primary, series.Art, image.Pt(theme.FilmSeriesPosterWidth, theme.FilmSeriesPosterHeight))
+	if series.HasArt || series.Art != "" {
+		art.artPreview = art.artSize
+		page.filmSeriesArt = art
+	}
+	state := &filmgallery.Series{Poster: page.filmSeriesArt.artID, ActionCount: len(prefix) - len(seasons),
+		Metadata: seriesMetadata(series.Year, len(seasons))}
+	page.gallery = &filmgallery.Layout{Navigation: len(seasons), Active: active, TabsOnly: true, Series: state}
+	page.gallery.FollowNav(active)
+	page.initialFocus = active
+	if candidate.ID != "" {
+		page.initialFocus = len(seasons)
+	}
+	if cursor != "" && len(page.entries) > 0 {
+		page.initialFocus = len(prefix)
+	}
+	page.entries = append(prefix, page.entries...)
+	return page
+}
+
+func seriesMetadata(year, seasons int) string {
+	parts := []string{"Series"}
+	if seasons == 1 {
+		parts = append(parts, "1 season")
+	} else if seasons > 1 {
+		parts = append(parts, fmt.Sprintf("%d seasons", seasons))
+	}
+	if year > 0 {
+		parts = append(parts, fmt.Sprint(year))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func updateSeriesRows(entries []catalogEntry, episodes []video.Item) {
+	row := 0
+	for _, episode := range episodes {
+		switch episode.Kind {
+		case video.Film, video.Series, video.Season, video.Episode:
+		default:
+			continue
+		}
+		entry := &entries[row]
+		row++
+		if episode.Kind != video.Episode {
+			continue
+		}
+		var meta []string
+		if episode.Numbered || episode.Episode > 0 {
+			meta = append(meta, fmt.Sprintf("Episode %d", episode.Episode))
+		}
+		if episode.Duration > 0 {
+			meta = append(meta, dashboardTime(episode.Duration))
+		}
+		entry.row.Detail = strings.Join(meta, " · ")
+		if episode.Resume >= time.Second && !episode.Watched {
+			entry.row.Summary = "Resume " + dashboardTime(episode.Resume)
+		} else {
+			entry.row.Summary = ""
+		}
+	}
+}
+
+func (f *films) seriesAction(client video.Catalog, target video.Item, label string, resume bool) catalogEntry {
+	entry := link(label, "", nil)
+	entry.play = func(ctx context.Context, actions <-chan input.Action, poster image.Image) error {
+		item, err := client.Item(ctx, target.ID)
+		if err != nil {
+			return err
+		}
+		return f.playDetail(ctx, client, item, nil, resume, poster, actions)
+	}
+	return entry
 }

@@ -32,11 +32,15 @@ type Layout struct {
 	Offset, Total      int
 	Shelf              string
 	Landing            *Landing
+	Series             *Series
 	Empty              *filmempty.State
 	Results            *ResultGroups
 }
 
 func (l Layout) Columns() int {
+	if l.Series != nil {
+		return 1
+	}
 	if l.SideRail && l.Cards == Posters {
 		return theme.FilmRailPosterColumns
 	}
@@ -58,6 +62,15 @@ func (l Layout) SearchIndex() int {
 }
 
 func (l *Layout) FollowNav(focus int) {
+	if l.Series != nil {
+		if focus >= l.Navigation+l.Series.ActionCount {
+			l.GridFocus = focus
+		}
+		if focus >= 0 && focus < l.Navigation {
+			l.NavFirst = focus / theme.FilmSeriesNavCount * theme.FilmSeriesNavCount
+		}
+		return
+	}
 	if l.SideRail {
 		if focus >= l.Navigation {
 			l.GridFocus = focus
@@ -80,6 +93,14 @@ func (l *Layout) FollowNav(focus int) {
 }
 
 func (l Layout) Visible(count, focus int) (start, end int) {
+	if l.Series != nil {
+		first := l.Navigation + l.Series.ActionCount
+		if focus < first {
+			focus = l.GridFocus
+		}
+		start := max(first, focus-theme.FilmSeriesRows+1)
+		return start, min(start+theme.FilmSeriesRows, count)
+	}
 	if l.Landing != nil {
 		return l.Navigation, count
 	}
@@ -106,6 +127,9 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 	if count == 0 {
 		return 0
 	}
+	if l.Series != nil {
+		return l.moveSeries(count, focus, key)
+	}
 	columns := l.Columns()
 	if l.SideRail {
 		if focus < l.Navigation {
@@ -113,7 +137,13 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 		}
 		firstRow := focus < l.Navigation+columns
 		if l.Landing != nil {
-			firstRow = focus < l.Landing.ResumeEnd || l.Landing.ResumeEnd == l.Navigation
+			shelves := l.landingShelves(count)
+			for i := 0; i < len(shelves)-1; i++ {
+				if shelves[i] < shelves[i+1] {
+					firstRow = focus < shelves[i+1]
+					break
+				}
+			}
 		}
 		if key == input.Up && firstRow {
 			return l.SearchIndex()
@@ -180,37 +210,51 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 }
 
 func (l Layout) moveLanding(count, focus int, key input.Kind) int {
-	rows := l.Landing
-	first, end := l.Navigation, rows.ResumeEnd
-	if focus >= rows.ResumeEnd {
-		first, end = rows.ResumeEnd, count
-	}
+	shelves := l.landingShelves(count)
+	row := l.Landing.row(focus)
+	first, end := shelves[row], shelves[row+1]
 	switch key {
 	case input.Left:
 		return max(first, focus-1)
 	case input.Right:
 		return min(end-1, focus+1)
 	case input.Up:
-		if first == rows.ResumeEnd && rows.ResumeEnd > l.Navigation {
-			return min(rows.ResumeEnd-1, l.Navigation+rows.compactColumn(focus))
+		if target := adjacentShelf(shelves, row, focus-first, -1); target >= 0 {
+			return target
 		}
-		if l.SideRail {
-			return focus
+		if !l.SideRail {
+			return min(l.Navigation-1, l.NavFirst+focus-first)
 		}
-		return min(l.Navigation-1, l.NavFirst+focus-first)
 	case input.Down:
-		if focus < rows.ResumeEnd && rows.ResumeEnd < count {
-			col := focus - l.Navigation
-			if col < theme.FilmResumeColumns/2 && rows.NextEnd > rows.ResumeEnd {
-				return min(rows.NextEnd-1, rows.ResumeEnd+col)
-			}
-			if rows.NextEnd < count {
-				return min(count-1, rows.NextEnd+max(0, col-theme.FilmResumeColumns/2))
-			}
-			return rows.NextEnd - 1
+		if target := adjacentShelf(shelves, row, focus-first, 1); target >= 0 {
+			return target
 		}
 	}
 	return focus
+}
+
+func (l Layout) landingShelves(count int) [4]int {
+	return [4]int{l.Navigation, l.Landing.ResumeEnd, l.Landing.NextEnd, count}
+}
+
+func adjacentShelf(shelves [4]int, row, column, step int) int {
+	for next := row + step; next >= 0 && next < len(shelves)-1; next += step {
+		if shelves[next] < shelves[next+1] {
+			return min(shelves[next]+column, shelves[next+1]-1)
+		}
+	}
+	return -1
+}
+
+func (l Landing) row(index int) int {
+	switch {
+	case index < l.ResumeEnd:
+		return 0
+	case index < l.NextEnd:
+		return 1
+	default:
+		return 2
+	}
 }
 
 func (l Layout) moveRail(count, focus int, key input.Kind) int {
@@ -243,14 +287,7 @@ func (l Layout) moveRail(count, focus int, key input.Kind) int {
 func (l Layout) leftEdge(focus int) bool {
 	index := focus - l.Navigation
 	if rows := l.Landing; rows != nil {
-		return focus == l.Navigation || focus == rows.ResumeEnd
+		return focus == l.Navigation || focus == rows.ResumeEnd || focus == rows.NextEnd
 	}
 	return index%l.Columns() == 0
-}
-
-func (l Landing) compactColumn(index int) int {
-	if index < l.NextEnd {
-		return index - l.ResumeEnd
-	}
-	return theme.FilmResumeColumns/2 + index - l.NextEnd
 }

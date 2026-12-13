@@ -10,7 +10,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/list"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
-	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
 )
@@ -30,8 +29,6 @@ type Page struct {
 	Section       string
 	Title         string
 	Notice        string
-	Query         string
-	Typing        bool
 	HeaderFocused bool
 	Rows          []Row
 	Thumbnails    map[string]image.Image
@@ -61,10 +58,7 @@ func (s *Screen) Draw(dst *image.RGBA, page Page, focus int, poster image.Image,
 		s.drawRow(dst, page, page.Rows[i], i-FirstVisible(len(page.Rows), focus), i == focus)
 	}
 	s.DrawDetails(dst, page, focus, poster)
-	if page.Typing {
-		searchkeys.Draw(dst, s.fonts, focus)
-		hints.Draw(dst, s.fonts, []hints.Hint{{Key: "OK", Action: "Choose key"}, {Key: "Back", Action: "Delete or return"}, {Key: "Home", Action: "Home"}})
-	} else if len(page.Rows) > 0 {
+	if len(page.Rows) > 0 {
 		hints.Draw(dst, s.fonts, []hints.Hint{{Key: "Up and Down", Action: "Move"}, {Key: "OK", Action: "Open"}, {Key: "Back", Action: "Return"}})
 	} else {
 		hints.Draw(dst, s.fonts, []hints.Hint{{Key: "Back", Action: "Return"}, {Key: "Home", Action: "Home"}})
@@ -90,9 +84,6 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page Page, previous, focus int) []im
 }
 
 func (s *Screen) DrawDetails(dst *image.RGBA, page Page, focus int, poster image.Image) image.Rectangle {
-	if page.Typing {
-		return searchkeys.DrawQuery(dst, s.fonts, page.Query)
-	}
 	area := detailsBounds()
 	paint.Fill(dst, area, theme.Background)
 	if focus < 0 || focus >= len(page.Rows) {
@@ -119,7 +110,7 @@ func (s *Screen) DrawDetails(dst *image.RGBA, page Page, focus int, poster image
 }
 
 func (s *Screen) DrawChanges(dst *image.RGBA, before, after Page, focus int, poster image.Image) []image.Rectangle {
-	if before.Title != after.Title || len(before.Rows) != len(after.Rows) || before.Typing != after.Typing {
+	if before.Title != after.Title || len(before.Rows) != len(after.Rows) {
 		return []image.Rectangle{s.Draw(dst, after, focus, poster, time.Now())}
 	}
 	var changes []image.Rectangle
@@ -139,14 +130,6 @@ func (s *Screen) DrawChanges(dst *image.RGBA, before, after Page, focus int, pos
 		}
 	}
 	return changes
-}
-
-func (s *Screen) DrawSearchInput(dst *image.RGBA, page Page, before, focus int, queryChanged bool) []image.Rectangle {
-	damage := searchkeys.DrawFocus(dst, s.fonts, before, focus)
-	if queryChanged {
-		damage = append(damage, s.DrawDetails(dst, page, focus, nil))
-	}
-	return damage
 }
 
 func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
