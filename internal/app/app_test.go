@@ -60,11 +60,12 @@ func TestRunPresentsEachMove(t *testing.T) {
 		view settings.View
 		on   bool
 	}{
-		{"Appearance opens on the sidebar", nil, settings.View{}, false},
-		{"Appearance toggle saves", []input.Kind{input.Right, input.OK}, settings.View{InContent: true}, true},
-		{"focus moves without selecting", []input.Kind{input.Down}, settings.View{Focus: settings.Display}, false},
-		{"selecting Display leaves focus in the sidebar", []input.Kind{input.Down, input.OK, input.Right}, settings.View{Selected: settings.Display, Focus: settings.Display}, false},
-		{"selecting Remote shows the phone URL", []input.Kind{input.Down, input.Down, input.OK}, settings.View{Selected: settings.Remote, Focus: settings.Remote}, false},
+		{"General opens on the sidebar", nil, settings.View{}, false},
+		{"Appearance toggle saves", []input.Kind{input.Right, input.OK, input.OK}, settings.View{Page: settings.Appearance, InContent: true}, true},
+		{"focus moves without selecting", []input.Kind{input.Down}, settings.View{Focus: settings.Films}, false},
+		{"Games shows its service status", []input.Kind{input.Down, input.Down, input.Down, input.OK, input.Right}, settings.View{Selected: settings.Games, Focus: settings.Games}, false},
+		{"Remote is under General", []input.Kind{input.Right, input.Down, input.Down, input.OK}, settings.View{Page: settings.Remote, InContent: true, EntryRow: 2}, false},
+		{"Back returns to the selected General item", []input.Kind{input.Right, input.Down, input.OK, input.Back}, settings.View{InContent: true, ContentRow: 1, EntryRow: 1}, false},
 	}
 	drawer, err := settings.New()
 	if err != nil {
@@ -80,7 +81,7 @@ func TestRunPresentsEachMove(t *testing.T) {
 			close(actions)
 			path := filepath.Join(t.TempDir(), "appearance")
 			pane := settingsPane{pages: preferences, look: &appearance{path: path}, now: now}
-			if _, err := pane.run(t.Context(), screen, image.NewRGBA(display.Bounds()), actions); err != nil {
+			if _, err := pane.run(t.Context(), screen, image.NewRGBA(display.Bounds()), actions, settings.General); err != nil {
 				t.Fatal(err)
 			}
 			want := image.NewRGBA(display.Bounds())
@@ -102,8 +103,8 @@ func TestIdleDimmingSettingSavesAcrossRuns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "idle-dimming")
 	for _, want := range []oledcare.Level{oledcare.Off, oledcare.Light, oledcare.Medium, oledcare.Strong} {
 		idle := oledcare.New(imagedisplay.New())
-		actions := make(chan input.Action, 5)
-		for _, kind := range []input.Kind{input.Up, input.OK, input.Right, input.Down, input.OK} {
+		actions := make(chan input.Action, 6)
+		for _, kind := range []input.Kind{input.Up, input.OK, input.Right, input.OK, input.Down, input.OK} {
 			actions <- input.Action{Kind: kind}
 		}
 		close(actions)
@@ -130,8 +131,8 @@ func TestPlaybackDefaultsFromSettings(t *testing.T) {
 	actions := make(chan input.Action, 16)
 	for _, kind := range []input.Kind{
 		input.Up, input.OK,
-		input.Down, input.Down, input.Down, input.Down, input.Down,
-		input.OK, input.Right, input.OK, input.Down, input.Left, input.OK,
+		input.Down, input.OK, input.Right,
+		input.OK, input.OK, input.Down, input.Left, input.OK,
 	} {
 		actions <- input.Action{Kind: kind}
 	}
@@ -160,8 +161,7 @@ func TestPlaybackDefaultsConfirmAndCancel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var keys = []input.Kind{input.Down, input.Down, input.Down, input.Down, input.Down, input.OK, input.Right,
-				input.OK, input.Right, input.Down, input.Left, finish}
+			keys := []input.Kind{input.Right, input.OK, input.OK, input.Right, input.Down, input.Left, finish}
 			actions := make(chan input.Action, len(keys)+1)
 			for _, key := range keys {
 				actions <- input.Action{Kind: key}
@@ -172,8 +172,8 @@ func TestPlaybackDefaultsConfirmAndCancel(t *testing.T) {
 			close(actions)
 			now := func() time.Time { return time.Unix(0, 0) }
 			screen := imagedisplay.New()
-			pane := settingsPane{look: &appearance{}, now: now, playback: defaults}
-			if _, err := pane.run(t.Context(), screen, image.NewRGBA(display.Bounds()), actions); err != nil {
+			pane := settingsPane{look: &appearance{}, now: now, playback: defaults, pages: settingsPages(sections, Options{})}
+			if _, err := pane.run(t.Context(), screen, image.NewRGBA(display.Bounds()), actions, settings.Films); err != nil {
 				t.Fatal(err)
 			}
 			want := video.TrackDefaults{}
@@ -185,7 +185,7 @@ func TestPlaybackDefaultsConfirmAndCancel(t *testing.T) {
 				t.Fatalf("saved %+v, want %+v (%v)", saved.value(video.AnimePlayback), want, err)
 			}
 			frame := image.NewRGBA(display.Bounds())
-			pane.screen.Draw(frame, pane.pages, settings.View{Selected: settings.PlaybackDefaults, Focus: settings.PlaybackDefaults, InContent: true},
+			pane.screen.Draw(frame, pane.pages, settings.View{Selected: settings.Films, Focus: settings.Films, Page: settings.PlaybackDefaults, InContent: true},
 				settings.AppearanceOptions{}, saved.screen(), now())
 			if !bytes.Equal(frame.Pix, screen.Snapshot(display.Bounds()).Pix) {
 				t.Fatal("expected to return to the categories after leaving the editor")

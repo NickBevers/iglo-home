@@ -120,8 +120,13 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	var view home.View
 	pane := settingsPane{pages: preferences, look: &look, playback: playback, idle: idle, now: now, control: control,
 		notice: func(message string) { shell.DrawNotice(frame, message) }}
-	openSettings := func(ctx context.Context) (bool, error) {
-		return pane.run(ctx, screen, frame, actions)
+	if sources.music != nil {
+		pane.pairPhone = func(ctx context.Context) (bool, error) {
+			return (musicScreen{sources.music}).runPairing(ctx, screen, frame, actions, now)
+		}
+	}
+	openSettings := func(ctx context.Context, section int) (bool, error) {
+		return pane.run(ctx, screen, frame, actions, section)
 	}
 	var started time.Time
 	var content homecards.Content
@@ -342,7 +347,10 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				if section == home.Music && view.Section == homecards.NowPlaying && sources.music != nil {
 					loader = (musicScreen{sources.music}).nowPlaying
 				}
-				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, settings: openSettings}).run(ctx, sections[section].Label, loader)
+				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, settings: func(ctx context.Context) (bool, error) {
+					sectionPage := map[int]int{home.Films: settings.Films, home.Music: settings.Music, home.Games: settings.Games}
+					return openSettings(ctx, sectionPage[section])
+				}}).run(ctx, sections[section].Label, loader)
 				if err != nil {
 					return err
 				}
@@ -361,7 +369,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			}
 			next := navigate(view, action.Kind, content)
 			if next.InPane {
-				toHome, err := openSettings(ctx)
+				toHome, err := openSettings(ctx, settings.General)
 				if err != nil {
 					return err
 				}

@@ -59,6 +59,18 @@ func (e StatusError) Error() string { return fmt.Sprintf("music player returned 
 // Endpoints and payloads checked against iglo-music revision 3ba1343c768b
 // on 2026-12-10. See docs/player-api.md and internal/control in that repository.
 func (c *Client) request(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
+	res, err := c.sendRequest(ctx, method, path, query, body)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		res.Body.Close()
+		return nil, StatusError(res.StatusCode)
+	}
+	return res, nil
+}
+
+func (c *Client) sendRequest(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
 	target := c.base
 	target.RawPath = strings.TrimSuffix(target.EscapedPath(), "/") + path
 	target.Path, _ = url.PathUnescape(target.RawPath)
@@ -91,10 +103,6 @@ func (c *Client) request(ctx context.Context, method, path string, query url.Val
 			return nil, ctx.Err()
 		}
 		return nil, errors.New("music player did not answer")
-	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		res.Body.Close()
-		return nil, StatusError(res.StatusCode)
 	}
 	return res, nil
 }

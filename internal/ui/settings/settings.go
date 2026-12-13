@@ -16,20 +16,31 @@ import (
 )
 
 const (
-	Appearance = iota
-	Display
-	Remote
-	Services
-	About
-	PlaybackDefaults
-	tabCount
+	General = iota
+	Films
+	Music
+	Games
+	sectionCount
 )
 
-var labels = [tabCount]string{"Appearance", "Display", "Remote", "Services", "About", "Playback defaults"}
+var labels = [sectionCount]string{"General", "Films and series", "Music", "Games"}
+
+type Page int
+
+const (
+	Overview Page = iota
+	Appearance
+	Display
+	Remote
+	About
+	PlaybackDefaults
+	PairPhone
+)
 
 type Row struct {
 	Label, Detail, Value string
 	Accent, Badge        bool
+	Target               Page
 }
 
 type Group struct {
@@ -37,7 +48,22 @@ type Group struct {
 	Rows  []Row
 }
 
-type Pages [tabCount][]Group
+type Pages struct {
+	Sections [sectionCount][]Group
+	Details  map[Page][]Group
+}
+
+func (p Pages) Actions(section int) []Page {
+	var actions []Page
+	for _, group := range p.Sections[section] {
+		for _, row := range group.Rows {
+			if row.Target != Overview {
+				actions = append(actions, row.Target)
+			}
+		}
+	}
+	return actions
+}
 
 const (
 	AnimatedBackground = iota
@@ -51,24 +77,26 @@ type AppearanceOptions struct {
 
 type View struct {
 	Selected, Focus int
+	Page            Page
 	InContent       bool
 	ContentRow      int
+	EntryRow        int
 	PlaybackEditing bool
 	PlaybackField   int
 }
 
-func (v View) Move(kind input.Kind, hasIdle bool) View {
-	if v.InContent && v.PlaybackEditing {
+func (v View) Move(kind input.Kind, hasIdle bool, actions []Page) View {
+	if v.PlaybackEditing {
 		return v.movePlayback(kind)
 	}
-	if v.InContent && kind == input.Left {
-		v.InContent = false
+	if v.Page != Overview && (kind == input.Left || kind == input.Back) {
+		v.Page, v.ContentRow = Overview, v.EntryRow
 		return v
 	}
-	if v.InContent {
-		if v.Selected == PlaybackDefaults {
-			return v.movePlayback(kind)
-		}
+	if v.Page == PlaybackDefaults {
+		return v.movePlayback(kind)
+	}
+	if v.Page == Appearance {
 		switch kind {
 		case input.Up:
 			v.ContentRow = AnimatedBackground
@@ -79,17 +107,32 @@ func (v View) Move(kind input.Kind, hasIdle bool) View {
 		}
 		return v
 	}
+	if v.Page != Overview {
+		return v
+	}
+	if v.InContent {
+		switch kind {
+		case input.Left:
+			v.InContent = false
+		case input.Up:
+			v.ContentRow = max(0, v.ContentRow-1)
+		case input.Down:
+			v.ContentRow = min(len(actions)-1, v.ContentRow+1)
+		case input.OK:
+			v.Page, v.EntryRow, v.ContentRow = actions[v.ContentRow], v.ContentRow, 0
+		}
+		return v
+	}
 	switch kind {
 	case input.Up:
 		v.Focus = max(0, v.Focus-1)
 	case input.Down:
-		v.Focus = min(tabCount-1, v.Focus+1)
+		v.Focus = min(sectionCount-1, v.Focus+1)
 	case input.OK:
 		v.Selected = v.Focus
 	case input.Right:
-		if v.Selected == v.Focus && (v.Selected == Appearance || v.Selected == PlaybackDefaults) {
-			v.InContent = true
-			v.ContentRow = 0
+		if v.Selected == v.Focus && len(actions) > 0 {
+			v.InContent, v.ContentRow = true, 0
 		}
 	}
 	return v
@@ -183,19 +226,36 @@ func (s *Screen) DrawSidebar(dst *image.RGBA, view View) image.Rectangle {
 func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions, defaults playbackdefaults.Categories) image.Rectangle {
 	area := image.Rect(theme.FilmRailContentLeft-theme.FocusRing, theme.SettingsRailContentY-theme.FocusRing, theme.Right+theme.FocusRing, theme.Bottom)
 	paint.Fill(dst, area, theme.Background)
-	if view.Selected == PlaybackDefaults {
+	if view.Page == PlaybackDefaults {
 		s.playback.Draw(dst, defaults, playbackdefaults.View{Focused: view.InContent, Editing: view.PlaybackEditing, Category: view.ContentRow, Field: view.PlaybackField})
 		return area
 	}
-	if view.Selected == Appearance {
+	if view.Page == Appearance {
 		s.drawAppearance(dst, view, appearance)
 		return area
 	}
 	y := theme.SettingsRailContentY
-	for _, group := range pages[view.Selected] {
+	groups := pages.Sections[view.Selected]
+	if view.Page != Overview {
+		groups = pages.Details[view.Page]
+	}
+	action := 0
+	for _, group := range groups {
 		if group.Label != "" {
 			s.bold.Draw(dst, image.Pt(theme.FilmRailContentLeft, y+theme.SettingsSectionText), theme.SettingsSectionText, theme.Secondary, group.Label)
 			y += theme.SettingsSectionHeight
+		}
+		if len(group.Rows) > 0 && group.Rows[0].Target != Overview {
+			for _, row := range group.Rows {
+				box := image.Rect(theme.FilmRailContentLeft, y, theme.Right, y+theme.SettingsDetailRow)
+				s.preferenceRow(dst, box, view.InContent && view.ContentRow == action)
+				content := box.Inset(theme.SettingsRowPad)
+				s.rowLabel(dst, content, row.Label, row.Detail)
+				s.line(s.bold, dst, content, theme.SettingsBodyText, theme.Focus, "Open", true)
+				y = box.Max.Y + theme.SettingsGroupGap
+				action++
+			}
+			continue
 		}
 		s.drawGroup(dst, &y, group.Rows)
 		y += theme.SettingsGroupGap

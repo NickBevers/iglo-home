@@ -15,7 +15,7 @@ func settingsPages(sections []home.Section, options Options) settings.Pages {
 		return rows
 	}
 	display := groups[1].Facts
-	pages := settings.Pages{
+	pages := settings.Pages{Details: map[settings.Page][]settings.Group{
 		settings.Display: {
 			{Rows: []settings.Row{
 				{Label: "Output", Detail: "Video output mode", Value: display[0].Value},
@@ -24,14 +24,14 @@ func settingsPages(sections []home.Section, options Options) settings.Pages {
 			{Label: "Display details", Rows: facts(display[2:])},
 		},
 		settings.Remote: {{Label: "Supported input", Rows: facts(groups[2].Facts)}},
-		settings.About:  {{Rows: facts(groups[0].Facts)}},
-	}
+		settings.About:  {{Label: "About", Rows: facts(groups[0].Facts)}},
+	}}
 	if options.Phone != "" {
-		pages[settings.Remote] = append([]settings.Group{
+		pages.Details[settings.Remote] = append([]settings.Group{
 			{Rows: []settings.Row{
 				{Label: "Phone remote", Detail: "Open this address on a phone on the same local network.", Value: options.Phone, Accent: true},
 			}},
-		}, pages[settings.Remote]...)
+		}, pages.Details[settings.Remote]...)
 	}
 	videoName, videoDetail := "Iglo Video", "Set up a video provider to browse your library."
 	if options.Films.Provider != nil {
@@ -45,11 +45,26 @@ func settingsPages(sections []home.Section, options Options) settings.Pages {
 	if options.Games != nil {
 		gamesDetail = "Game streaming"
 	}
-	pages[settings.Services] = []settings.Group{{Rows: []settings.Row{
-		settingsService(videoName, videoDetail, options.Films.Provider != nil),
-		settingsService("Iglo Music", "iglo-music-player", options.Music != nil),
-		settingsService("Wolf and Moonlight", gamesDetail, options.Games != nil),
+	pages.Sections[settings.General] = []settings.Group{{Rows: []settings.Row{
+		{Label: "Appearance", Detail: "Dashboard background and OLED care", Target: settings.Appearance},
+		{Label: "Display", Detail: "Output mode and interface resolution", Target: settings.Display},
+		{Label: "Remote", Detail: "Phone remote and supported input", Target: settings.Remote},
+		{Label: "About", Detail: "Version and platform", Target: settings.About},
 	}}}
+	pages.Sections[settings.Films] = []settings.Group{
+		{Rows: []settings.Row{settingsService(videoName, videoDetail, options.Films.Provider != nil)}},
+		{Rows: []settings.Row{{Label: "Playback defaults", Detail: "Audio and subtitles by category", Target: settings.PlaybackDefaults}}},
+	}
+	pages.Sections[settings.Music] = []settings.Group{
+		{Rows: []settings.Row{settingsService("Iglo Music", "Music player for this TV", options.Music != nil)}},
+	}
+	if options.Music != nil {
+		pages.Sections[settings.Music] = append(pages.Sections[settings.Music],
+			settings.Group{Rows: []settings.Row{{Label: "Pair a phone", Detail: "Scan a code to connect Iglo Music", Target: settings.PairPhone}}})
+	}
+	pages.Sections[settings.Games] = []settings.Group{
+		{Rows: []settings.Row{settingsService("Wolf and Moonlight", gamesDetail, options.Games != nil)}},
+	}
 	return pages
 }
 

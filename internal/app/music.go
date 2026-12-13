@@ -46,7 +46,6 @@ func (m musicScreen) library(ctx context.Context) (catalogPage, error) {
 		link("Search", "", searchPage(m.search)),
 		link("Artists", "", m.artists),
 		link("Genres", "", m.genres),
-		link("Playback settings", "", m.playbackSettings),
 	}}
 	layout.Nav = len(page.entries)
 	addShelf := func(title string, entries []catalogEntry, cards bool) {
@@ -205,15 +204,6 @@ func (m musicScreen) queue(ctx context.Context) (catalogPage, error) {
 			return catalogPage{title: "Clear queue", entries: []catalogEntry{m.act("Confirm clear queue", m.client.Clear)}}, nil
 		}))
 	}
-	return musicPage(page, false), nil
-}
-
-func (m musicScreen) playbackSettings(ctx context.Context) (catalogPage, error) {
-	state, err := m.client.State(ctx)
-	if err != nil {
-		return catalogPage{}, err
-	}
-	page := catalogPage{title: "Music playback settings", entries: m.queueOptions(state)}
 	return musicPage(page, false), nil
 }
 
