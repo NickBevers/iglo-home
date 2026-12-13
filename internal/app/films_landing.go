@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -89,7 +90,9 @@ func (r filmRoutes) searchResults(query, cursor string) catalogLoader {
 		page.entries, groups = groupSearchEntries(edit, page.entries)
 		if result.Next != "" {
 			first := len(page.entries)
-			page.entries = append(page.entries, link("More", "", r.searchResults(query, result.Next)))
+			more := link("More", "", r.searchResults(query, result.Next))
+			more.searchMore = true
+			page.entries = append(page.entries, more)
 			groups = append(groups, filmgallery.ResultGroup{Start: first, End: first + 1})
 		} else if cursor == "" && page.gallery.Total == 0 {
 			page.gallery.Total = len(page.entries) - 1
@@ -228,26 +231,28 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 	var resumeErr, nextErr, recentErr error
 	var group sync.WaitGroup
 	group.Go(func() { resume, resumeErr = r.client.ContinueWatching(ctx, "", theme.FilmResumeColumns) })
-	group.Go(func() { next, nextErr = r.client.NextUp(ctx, "", theme.FilmResumeColumns/2) })
+	group.Go(func() { next, nextErr = r.client.NextUp(ctx, "", theme.FilmResumeColumns) })
 	if latest.ID != "" {
-		group.Go(func() { recent, recentErr = r.client.RecentlyAdded(ctx, latest.ID, "", theme.FilmResumeColumns/2) })
+		group.Go(func() { recent, recentErr = r.client.RecentlyAdded(ctx, latest.ID, "", theme.FilmResumeColumns) })
 	}
 	group.Wait()
 
 	page := catalogPage{title: "Films and series", entries: r.tabs(video.Library{})}
 	layout := &filmgallery.Landing{ResumeEmpty: r.emptyResume()}
 	page.gallery = &filmgallery.Layout{Navigation: len(page.entries), Active: 0, SideRail: true, Landing: layout}
-	appendShelf := func(items []video.Item, limit int) int {
+	appendShelf := func(items []video.Item, preferLandscape bool) int {
+		limit := theme.FilmResumeColumns
 		for _, item := range items[:min(len(items), limit)] {
 			entries := r.films.items(r.client, "", "", video.Page{Items: []video.Item{item}}).entries
 			if len(entries) == 0 {
 				continue
 			}
 			entry := entries[0]
+			entry.row.Detail = strings.Replace(entry.row.Detail, "Resume at ", "Resume ", 1)
 			if item.Kind == video.Episode && item.Episode > 0 && item.Resume < time.Second {
 				entry.row.Detail = fmt.Sprintf("S%d E%d", item.Season, item.Episode)
 			}
-			if item.HasBackdrop {
+			if preferLandscape && item.Kind != video.Episode && (item.HasBackdrop || item.Backdrop != "") {
 				entry.artID = fmt.Sprintf("%s:backdrop:%s", item.ID, item.Backdrop)
 				entry.artSize = image.Pt(640, 360)
 				entry.art = func(ctx context.Context) (io.ReadCloser, error) {
@@ -259,9 +264,9 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 		return len(page.entries)
 	}
 	first := page.gallery.Navigation
-	layout.ResumeEnd = appendShelf(resume.Items, theme.FilmResumeColumns)
-	layout.NextEnd = appendShelf(next.Items, theme.FilmResumeColumns/2)
-	appendShelf(recent.Items, theme.FilmResumeColumns/2)
+	layout.ResumeEnd = appendShelf(resume.Items, true)
+	layout.NextEnd = appendShelf(next.Items, true)
+	appendShelf(recent.Items, false)
 	layout.LatestLibrary = latest.Name
 	layout.ResumeUnavailable, layout.NextUnavailable, layout.LatestUnavailable = resumeErr != nil, nextErr != nil, recentErr != nil
 	if first < len(page.entries) {

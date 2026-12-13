@@ -52,7 +52,7 @@ func (s *Screen) Draw(dst *image.RGBA, state State, notice string, focus int) im
 	center := bounds.Min.Add(bounds.Size().Div(2))
 	card := image.Rect(center.X-theme.PairingWidth/2, center.Y-theme.PairingHeight/2,
 		center.X+theme.PairingWidth/2, center.Y+theme.PairingHeight/2)
-	paint.Outlined(dst, card, theme.RowRadius, theme.HintCapBorder, theme.DashboardBorder, theme.SelectedSurface)
+	paint.Outlined(dst, card, theme.FilmPairingCardRadius, theme.HintCapBorder, theme.DashboardBorder, theme.SelectedSurface)
 
 	codePanel := image.Rect(card.Min.X+theme.PairingInset, center.Y-theme.PairingCodeHeight/2,
 		card.Min.X+theme.PairingInset+theme.PairingCodeWidth, center.Y+theme.PairingCodeHeight/2)
@@ -66,12 +66,14 @@ func (s *Screen) Draw(dst *image.RGBA, state State, notice string, focus int) im
 	}
 	codeX := codePanel.Min.X + (codePanel.Dx()-s.bold.Width(theme.PairingCodeSize, formatted))/2
 	s.bold.Draw(dst, image.Pt(codeX, center.Y+theme.PairingCodeBaseline), theme.PairingCodeSize, theme.Focus, formatted)
+	statusInk := theme.Secondary
 	if notice == "" {
 		notice = "Waiting for approval"
+		statusInk = theme.Ready
 	}
 	status := image.Pt(codeOrigin.X, center.Y+theme.PairingStatusBaseline)
 	statusArea := codePanel.Inset(theme.PairingCodeInset)
-	s.lines(s.regular, dst.SubImage(statusArea).(*image.RGBA), status, statusArea.Dx(), theme.MinText, theme.Secondary, notice)
+	s.lines(s.regular, dst.SubImage(statusArea).(*image.RGBA), status, statusArea.Dx(), theme.MinText, statusInk, notice)
 
 	body := image.Pt(codePanel.Max.X+theme.PairingGap, card.Min.Y+theme.PairingInset+theme.PairingHeadingSize)
 	width := card.Max.X - theme.PairingInset - body.X
@@ -93,17 +95,23 @@ func (s *Screen) DrawFocus(dst *image.RGBA, bounds image.Rectangle, focus int) i
 			width = theme.PairingNewCodeWidth
 		}
 		button := image.Rect(x, y, x+width, y+theme.PairingButtonHeight)
-		border, fill, iconInk, borderWidth := theme.DashboardBorder, theme.PairingPlate, theme.Secondary, theme.HintCapBorder
-		if focus == i {
-			border, fill, iconInk, borderWidth = theme.Focus, theme.FocusSurface, theme.Focus, theme.FocusRing
+		border, fill, ink := theme.DashboardBorder, theme.PairingPlate, theme.Text
+		if i == 0 {
+			border, fill, ink = theme.Focus, theme.Focus, theme.Background
 		}
-		paint.Outlined(dst, button, theme.RowRadius, borderWidth, border, fill)
+		if focus == i {
+			paint.Outlined(dst, button, button.Dy()/2, theme.FocusRing, theme.Text, theme.SelectedSurface)
+			button = button.Inset(theme.FocusRing * 2)
+		} else {
+			paint.Rounded(dst, button, button.Dy()/2, theme.SelectedSurface)
+		}
+		paint.Outlined(dst, button, button.Dy()/2, theme.HintCapBorder, border, fill)
 		middle := y + theme.PairingButtonHeight/2
 		icon := image.Pt(x+theme.PairingButtonInset, middle)
-		s.buttonIcon(dst, icon, i == 0, iconInk, fill)
+		s.buttonIcon(dst, icon, i == 0, ink, fill)
 		baseline := s.bold.CenteredBaseline(theme.PairingButtonSize, middle, label)
-		s.bold.Draw(dst, image.Pt(icon.X+theme.PairingIconGap, baseline), theme.PairingButtonSize, theme.Text, label)
-		damage = damage.Union(button)
+		s.bold.Draw(dst, image.Pt(icon.X+theme.PairingIconGap, baseline), theme.PairingButtonSize, ink, label)
+		damage = damage.Union(image.Rect(x, y, x+width, y+theme.PairingButtonHeight))
 		y += theme.PairingButtonHeight + theme.PairingButtonGap
 	}
 	return damage

@@ -10,45 +10,60 @@ import (
 
 func (s *Screen) drawLanding(dst *image.RGBA, page browser.Page, layout Layout, focus int) {
 	rows := layout.Landing
-	first, end := layout.Visible(len(page.Rows), focus)
+	shelves := layout.landingShelves(len(page.Rows))
+	top := [3]int{theme.FilmLandingResumeTop, theme.FilmLandingNextTop, theme.FilmLandingRecentTop}
+	title := [3]string{"Continue watching", "Next up", "Recently added"}
+	empty := [3]filmempty.State{rows.ResumeEmpty, {Title: "No next episodes"}, {Title: "No recently added titles"}}
+	if empty[0].Title == "" {
+		empty[0].Title = "Nothing in Continue watching"
+	}
+	unavailable := [3]bool{rows.ResumeUnavailable, rows.NextUnavailable, rows.LatestUnavailable}
 	left := layout.contentLeft()
-	x := left + (layout.cardWidth(theme.FilmResumeColumns)+theme.FilmGap)*theme.FilmResumeColumns/2
-	if rows.ResumeEnd != first {
-		s.fonts.Draw(dst, image.Pt(left, theme.FilmResumeTitle), theme.RailLabelSize, theme.Text, "Continue watching")
-	}
-	s.fonts.Draw(dst, image.Pt(left, theme.FilmCompactTitle), theme.FilmLabelSize, theme.Text, "Next up")
-	s.fonts.Draw(dst, image.Pt(x, theme.FilmCompactTitle), theme.FilmLabelSize, theme.Text, "Recently added")
-	if rows.LatestLibrary != "" {
-		labelWidth := s.fonts.Width(theme.MinText, rows.LatestLibrary)
-		left := max(x+s.fonts.Width(theme.FilmLabelSize, "Recently added")+theme.FilmGap, theme.Right-labelWidth)
-		s.line(dst, image.Rect(left, theme.FilmCompactTitle-theme.FilmLabelSize, theme.Right, theme.FilmCompactTop),
-			theme.FilmCompactTitle, theme.MinText, rows.LatestLibrary, true)
-	}
-	if rows.ResumeEnd == first {
-		state := rows.ResumeEmpty
-		if state.Title == "" {
-			state.Heading, state.Title = "Continue watching", "Nothing in Continue watching"
+	for i, y := range top {
+		heading := image.Rect(left, y-theme.FilmLabelSize-theme.FilmLandingHeadingGap, theme.Right, y)
+		baseline := y - theme.FilmLandingHeadingGap
+		s.line(dst, heading, baseline, theme.FilmLabelSize, title[i], false)
+		if i == 2 && rows.LatestLibrary != "" {
+			x := max(left+s.fonts.Width(theme.FilmLabelSize, title[i])+theme.FilmGap, theme.Right-s.fonts.Width(theme.MinText, rows.LatestLibrary))
+			s.line(dst, image.Rect(x, heading.Min.Y, theme.Right, y), baseline, theme.MinText, rows.LatestLibrary, true)
 		}
-		if rows.ResumeUnavailable {
-			state.Title, state.Body, state.Status = "Could not load Continue watching", "Try opening the category again.", ""
+		if shelves[i] == shelves[i+1] {
+			state := empty[i]
+			state.Heading = ""
+			if unavailable[i] {
+				state = filmempty.State{Title: "Could not load " + title[i], Body: "Open the category to try again."}
+			}
+			s.empty.Draw(dst, image.Rect(left, y, theme.Right, y+theme.FilmLandingEmptyHeight), state, false)
 		}
-		s.empty.Draw(dst, image.Rect(left, theme.FilmEmptyTop, theme.Right, theme.FilmEmptyTop+theme.FilmEmptyHeight), state, false)
 	}
-	if rows.ResumeEnd == rows.NextEnd {
-		label := "No next episodes"
-		if rows.NextUnavailable {
-			label = "Could not load Next up"
-		}
-		s.empty.Draw(dst, image.Rect(left, theme.FilmCompactTop, x-theme.FilmGap, theme.FilmCompactTop+theme.FilmCompactHeight), filmempty.State{Title: label}, false)
+	for i := shelves[0]; i < shelves[3]; i++ {
+		s.drawLandingCard(dst, page, layout, i, i == focus)
 	}
-	if rows.NextEnd == end {
-		label := "No recently added titles"
-		if rows.LatestUnavailable {
-			label = "Could not load Recently added"
-		}
-		s.empty.Draw(dst, image.Rect(x, theme.FilmCompactTop, theme.Right, theme.FilmCompactTop+theme.FilmCompactHeight), filmempty.State{Title: label}, false)
+}
+
+func (s *Screen) drawLandingCard(dst *image.RGBA, page browser.Page, layout Layout, index int, focused bool) image.Rectangle {
+	row := layout.Landing.row(index)
+	first := layout.landingShelves(len(page.Rows))[row]
+	width := layout.cardWidth(theme.FilmResumeColumns)
+	x := layout.contentLeft() + (index-first)*(width+theme.FilmGap)
+	top := [3]int{theme.FilmLandingResumeTop, theme.FilmLandingNextTop, theme.FilmLandingRecentTop}[row]
+	height, artHeight := theme.FilmLandingResumeHeight, theme.FilmLandingResumeArtHeight
+	if row == 2 {
+		height, artHeight = theme.FilmLandingRecentHeight, theme.FilmLandingRecentArtHeight
 	}
-	for i := first; i < end; i++ {
-		s.drawCard(dst, page, layout, i, first, i == focus)
+	box := image.Rect(x, top, x+width, top+height)
+	item := page.Rows[index]
+	surface(dst, box, focused)
+	inner := box.Inset(theme.FilmTileInset)
+	art := image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, inner.Min.Y+artHeight)
+	if cover := page.Thumbnails[item.ArtKey]; cover != nil {
+		s.drawContainedArt(dst, art, cover)
+	} else {
+		s.drawArt(dst, art, nil, "No artwork")
 	}
+	s.drawProgress(dst, art, item.Progress)
+	titleY := art.Max.Y + theme.FilmLandingCardTitleSize
+	s.line(dst, inner, titleY, theme.FilmLandingCardTitleSize, item.Title, false)
+	s.line(dst, inner, titleY+theme.MinText, theme.MinText, item.Detail, true)
+	return box
 }

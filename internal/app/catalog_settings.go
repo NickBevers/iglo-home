@@ -4,6 +4,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
+	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 )
 
 func (r *catalogRoute) atHeader() bool {
@@ -16,9 +17,11 @@ func (r *catalogRoute) atHeader() bool {
 		return r.page.musicBrowse.Move(len(r.rows), r.focus, input.Up) == r.focus
 	case r.page.gallery != nil:
 		return r.page.gallery.Move(len(r.rows), r.focus, input.Up) == r.focus
-	case r.page.search != nil:
-		_, focus, _, _ := searchInput(r.query, r.focus, input.Action{Kind: input.Up})
-		return focus == r.focus
+	case r.search != nil:
+		if r.search.inResults {
+			return r.search.layout.Move(r.focus, input.Up) == r.focus
+		}
+		return searchkeys.Move(r.search.key, input.Up) == r.search.key
 	default:
 		return r.focus == 0
 	}

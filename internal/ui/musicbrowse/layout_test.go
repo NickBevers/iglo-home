@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
 )
 
 func TestHorizontalSongColumns(t *testing.T) {
@@ -22,7 +23,7 @@ func TestHorizontalSongColumns(t *testing.T) {
 			t.Errorf("from %d with %s got %d, want %d", test.focus, test.key, got, test.want)
 		}
 	}
-	first, end := songs.visible(0, 0, 11)
+	first, end := songs.visibleWithin(0, 0, 11, theme.Bottom-theme.MusicBrowseTop)
 	if first != 6 || end != 12 || !layout.horizontalChanged(7, 11) {
 		t.Fatalf("the third column should scroll into view, got visible rows %d to %d", first, end)
 	}

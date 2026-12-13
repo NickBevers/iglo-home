@@ -1,5 +1,7 @@
 package theme
 
+import "image/color"
+
 const (
 	MusicBrowseTop         = 218
 	MusicBrowseHeading     = 48
@@ -19,3 +21,26 @@ const (
 	MusicAlbumTracksLeft = Left + MusicAlbumCoverSize + MusicAlbumPanelGap
 	MusicAlbumTextGap    = 42
 )
+
+const (
+	MusicQueueHeading = 70
+	MusicQueueControl = 54
+	MusicQueueGlyph   = 14
+	MusicQueueStroke  = 4
+
+	MusicDiscoveryCardHeight = 282
+	MusicDiscoveryHeroHeight = 242
+	MusicDiscoveryInset      = 30
+	MusicDiscoveryArtSize    = 210
+	MusicDiscoveryCardArt    = 250
+	MusicDiscoveryFadeSteps  = 16
+	MusicDiscoveryTitle      = 44
+	MusicDiscoveryLineGap    = 33
+	MusicDiscoveryLines      = 7
+)
+
+var MusicDiscoveryTones = [...]color.RGBA{
+	{R: 72, G: 99, B: 123, A: 255},
+	{R: 65, G: 115, B: 101, A: 255},
+	{R: 122, G: 87, B: 92, A: 255},
+}

@@ -28,6 +28,7 @@ type Item struct {
 	Kind        Kind
 	Title       string
 	SeriesID    string
+	SeasonID    string
 	SeriesTitle string
 	Revision    string
 	Overview    string

@@ -5,10 +5,9 @@ import (
 	"errors"
 	"image"
 	"io"
+	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/input"
@@ -16,12 +15,12 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
 	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/catalogsearch"
 	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/ui/filmpairing"
 	"github.com/NickBevers/iglo-home/internal/ui/musicbrowse"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
-	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 	"github.com/NickBevers/iglo-home/internal/ui/settingsgear"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
@@ -34,6 +33,7 @@ type catalogPage struct {
 	player        *musicplayer.State
 	musicBrowse   *musicbrowse.Layout
 	musicAlbumArt catalogEntry
+	filmSeriesArt catalogEntry
 	gallery       *filmgallery.Layout
 	detail        *filmdetail.State
 	pairing       *filmpairing.State
@@ -49,6 +49,7 @@ type catalogEntry struct {
 	tab        bool
 	replace    bool
 	back       bool
+	searchMore bool
 	row        browser.Row
 	open       catalogLoader
 	after      catalogLoader
@@ -67,6 +68,7 @@ type catalogRoute struct {
 	focus      int
 	resumeGrid int
 	query      string
+	search     *catalogSearch
 }
 
 type catalogResult struct {
@@ -109,6 +111,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		}
 		return c.display.Present(c.frame, damage...)
 	}
+	var searchScreen *catalogsearch.Screen
 	var playerScreen *musicplayer.Screen
 	var musicScreen *musicbrowse.Screen
 	var detailScreen *filmdetail.Screen
@@ -153,6 +156,19 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	var pending <-chan catalogResult
 	var cancelLoad context.CancelFunc = func() {}
 	defer func() { cancelLoad() }()
+	var searchReady <-chan catalogResult
+	var cancelSearch context.CancelFunc = func() {}
+	stopSearch := func() {
+		cancelSearch()
+		searchReady = nil
+	}
+	defer stopSearch()
+	requestSearch := func(loader catalogLoader, delay time.Duration) {
+		stopSearch()
+		var searchCtx context.Context
+		searchCtx, cancelSearch = context.WithCancel(ctx)
+		searchReady = startCatalogSearch(searchCtx, loader, delay)
+	}
 
 	current := func() *catalogRoute { return &routes[len(routes)-1] }
 	view := func() browser.Page {
@@ -162,7 +178,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		if pending != nil && !refreshing {
 			notice = "Loading"
 		}
-		return browser.Page{Section: section, Title: page.title, Notice: notice, Rows: route.rows, Thumbnails: art.thumbs, Query: route.query, Typing: page.search != nil, HeaderFocused: gearFocused}
+		return browser.Page{Section: section, Title: page.title, Notice: notice, Rows: route.rows, Thumbnails: art.thumbs, HeaderFocused: gearFocused}
 	}
 	playerView := func() musicplayer.State {
 		state := *current().page.player
@@ -186,6 +202,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	paint := func() error {
 		stopScroll()
+		if route := current(); route.search != nil {
+			if searchScreen == nil {
+				searchScreen, err = catalogsearch.New()
+				if err != nil {
+					return err
+				}
+			}
+			return present(searchScreen.Draw(c.frame, route.searchView(section, art.thumbs), time.Now()))
+		}
 		if route := current(); route.page.pairing != nil {
 			if pairingScreen == nil {
 				pairingScreen, err = filmpairing.New()
@@ -241,6 +266,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return present(renderer.Draw(c.frame, view(), current().focus, art.poster, time.Now()))
 	}
 	load := func() {
+		stopSearch()
 		switchingTab = false
 		schedule(0)
 		refreshing = false
@@ -273,6 +299,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 
 	pop := func() error {
+		stopSearch()
 		switchingTab = false
 		cancelLoad()
 		pending = nil
@@ -311,7 +338,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 
 		case <-clock.C:
-			if current().page.detail != nil {
+			if current().search != nil {
+				if err := present(searchScreen.DrawTime(c.frame, time.Now())); err != nil {
+					return false, err
+				}
+			} else if current().page.detail != nil {
 				if err := paint(); err != nil {
 					return false, err
 				}
@@ -340,6 +371,25 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			pending, refreshing = result, true
 			refreshAt = nil
 			go func() { page, err := loader(loading); result <- catalogResult{page, err} }()
+		case result := <-searchReady:
+			stopSearch()
+			route := current()
+			if errors.Is(result.err, video.ErrSignedOut) {
+				signedOut()
+				if err := paint(); err != nil {
+					return false, err
+				}
+				continue
+			}
+			before := route.search.keyFocus()
+			route.updateSearch(result.page, result.err)
+			art.sync(ctx, route)
+			state := route.searchView(section, art.thumbs)
+			damage := searchScreen.DrawInput(c.frame, before, state, true)
+			damage = append(damage, searchScreen.DrawResults(c.frame, state))
+			if err := present(damage...); err != nil {
+				return false, err
+			}
 		case result := <-pending:
 			wasRefreshing, wasSwitchingTab := refreshing, switchingTab
 			refreshing, switchingTab = false, false
@@ -371,6 +421,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				beforePlayer = playerView()
 			}
 			beforeFocus, beforePairing := route.focus, route.page.pairing
+			previousMusic := route.page.musicBrowse
 			previousLayout := route.page.gallery
 			wasGallery := previousLayout != nil
 			oldArt := selectedArt(route)
@@ -387,6 +438,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					route.focus = result.page.initialFocus
 				}
 				route.page = result.page
+				if route.page.search != nil {
+					route.search = &catalogSearch{}
+					route.clearSearch()
+				}
 				route.focus = clamp(route.focus, len(route.page.entries))
 				if layout := route.page.musicBrowse; layout != nil && route.focus >= layout.Nav {
 					layout.BodyFocus = route.focus
@@ -420,6 +475,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						return false, err
 					}
 				}
+				continue
+			}
+			if wasRefreshing && previousMusic != nil && previousMusic.Queue != nil &&
+				route.page.musicBrowse != nil && route.page.musicBrowse.Queue != nil &&
+				*previousMusic.Queue == *route.page.musicBrowse.Queue &&
+				beforeFocus == route.focus && before.Notice == route.page.notice &&
+				slices.Equal(before.Rows, route.rows) {
 				continue
 			}
 			if wasRefreshing && beforePairing != nil && route.page.pairing != nil &&
@@ -459,6 +521,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				continue
 			}
 			key := result.entry.artID
+			if route.search != nil {
+				damage := searchScreen.DrawArtwork(c.frame, route.searchView(section, art.thumbs), key)
+				if len(damage) > 0 {
+					if err := present(damage...); err != nil {
+						return false, err
+					}
+				}
+				continue
+			}
 			if route.page.detail != nil {
 				if key == selectedArt(route) && !route.page.detail.Episode {
 					damage := detailScreen.DrawPoster(c.frame, detailView(), art.poster)
@@ -627,22 +698,78 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
-			if route.page.search != nil && pending == nil {
-				query, focus, submit, handled := searchInput(route.query, route.focus, action)
-				if handled {
-					previousFocus, previousQuery := route.focus, route.query
-					route.query, route.focus = query, focus
-					if submit && strings.TrimSpace(query) != "" {
-						push(route.page.search(strings.TrimSpace(query)), "Search results")
-						if err := paint(); err != nil {
-							return false, err
+			if state := route.search; state != nil && pending == nil {
+				before := route.searchView(section, art.thumbs)
+				beforeQuery := route.query
+				changed, redraw, focusChanged := false, false, false
+				if state.inResults {
+					switch action.Kind {
+					case input.Up, input.Down, input.Left, input.Right:
+						next := state.layout.Move(route.focus, action.Kind)
+						focusChanged = next != route.focus
+						if next < 0 {
+							state.inResults = false
+						} else {
+							route.focus = next
 						}
-					} else {
-						damage := renderer.DrawSearchInput(c.frame, view(), previousFocus, focus, previousQuery != query)
-						if len(damage) > 0 {
-							if err := present(damage...); err != nil {
-								return false, err
+						changed = true
+					case input.Back:
+						state.inResults, changed, focusChanged = false, true, true
+					case input.Text:
+						state.inResults, focusChanged = false, true
+					case input.OK:
+						entry := route.page.entries[route.focus]
+						if entry.searchMore {
+							if !state.more {
+								state.more, state.notice = true, "Loading more matches"
+								route.page.notice = ""
+								requestSearch(entry.open, 0)
 							}
+							changed, redraw = true, true
+						}
+					}
+				}
+				if !changed && !state.inResults {
+					query, key, submit, handled := searchKey(route.query, state.key, action)
+					if handled {
+						changed = true
+						previous := state.key
+						route.query, state.key = query, key
+						term := strings.TrimSpace(query)
+						jump := submit || action.Kind == input.Right && previous == key
+						if query != beforeQuery {
+							route.clearSearch()
+							state.jump = false
+							stopSearch()
+							if term != "" {
+								requestSearch(route.page.search(term), theme.SearchDebounce)
+							}
+							redraw = true
+						} else if jump && len(route.rows) > 0 {
+							state.inResults, focusChanged = true, true
+						} else if jump && term != "" && (searchReady != nil || submit && state.count < 0) {
+							state.jump = true
+							if submit {
+								requestSearch(route.page.search(term), 0)
+							}
+						}
+					}
+				}
+				if changed {
+					view := route.searchView(section, art.thumbs)
+					damage := searchScreen.DrawInput(c.frame, before.Key, view, beforeQuery != route.query || redraw)
+					if redraw {
+						art.sync(ctx, route)
+						view.Art = art.thumbs
+						damage = append(damage, searchScreen.DrawResults(c.frame, view))
+					} else if focusChanged {
+						art.sync(ctx, route)
+						view.Art = art.thumbs
+						damage = append(damage, searchScreen.DrawResultFocus(c.frame, before, view)...)
+					}
+					if len(damage) > 0 {
+						if err := present(damage...); err != nil {
+							return false, err
 						}
 					}
 					continue
@@ -790,6 +917,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						if err != nil && ctx.Err() == nil {
 							route.page.notice = err.Error()
 						} else if ctx.Err() == nil {
+							if route.search != nil {
+								route.page.notice = ""
+							}
 							if entry.after != nil {
 								push(entry.after, "Now playing")
 							} else if route.page.player != nil {
@@ -807,52 +937,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 		}
 	}
-}
-
-func addQuery(query, text string) string {
-	for _, r := range text {
-		if unicode.IsPrint(r) && utf8.RuneCountInString(query) < 120 {
-			query += string(r)
-		}
-	}
-	return query
-}
-
-func searchInput(query string, focus int, action input.Action) (string, int, bool, bool) {
-	switch action.Kind {
-	case input.Left, input.Right, input.Up, input.Down:
-		focus = searchkeys.Move(focus, action.Kind)
-	case input.PlayPause:
-		query = addQuery(query, " ")
-		focus = searchkeys.Submit
-	case input.Text:
-		query = addQuery(query, action.Text)
-		focus = searchkeys.Submit
-	case input.OK:
-		switch key := searchkeys.Key(focus); key {
-		case "Search":
-			return query, focus, true, true
-		case "Delete":
-			query = deleteRune(query)
-		case "Space":
-			query = addQuery(query, " ")
-		default:
-			query = addQuery(query, key)
-		}
-	case input.Back:
-		if query == "" {
-			return query, focus, false, false
-		}
-		query = deleteRune(query)
-	default:
-		return query, focus, false, false
-	}
-	return query, focus, false, true
-}
-
-func deleteRune(query string) string {
-	_, size := utf8.DecodeLastRuneInString(query)
-	return query[:len(query)-size]
 }
 
 func selectedArt(route *catalogRoute) string {

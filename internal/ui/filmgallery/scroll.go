@@ -26,6 +26,9 @@ func (l Layout) ScrollDelta(count, before, focus int) int {
 	if g := l.Results; g != nil {
 		return g.rows[g.rowAt(newFirst)].top - g.rows[g.rowAt(oldFirst)].top
 	}
+	if l.Series != nil {
+		return (newFirst - oldFirst) * (theme.FilmSeriesRowHeight + theme.FilmSeriesRowGap)
+	}
 	return (newFirst - oldFirst) / l.Columns() * (l.cardHeight() + theme.FilmGap)
 }
 
@@ -41,6 +44,9 @@ func (l Layout) cardHeight() int {
 }
 
 func (l Layout) scrollBounds() image.Rectangle {
+	if l.Series != nil {
+		return image.Rect(theme.FilmSeriesEpisodesLeft, theme.FilmSeriesRowsTop, theme.Right, theme.FilmGridBottom)
+	}
 	return image.Rect(l.contentLeft(), l.gridTop()+theme.MinText, theme.Right, theme.FilmGridBottom)
 }
 
@@ -72,6 +78,10 @@ func (l Layout) cardWidth(columns int) int {
 // ScrollRegion keeps the Search button outside the horizontal transition.
 func (l Layout) ScrollRegion(count, before, focus, previousNavFirst int) (image.Rectangle, image.Point) {
 	if previousNavFirst != l.NavFirst {
+		if l.Series != nil {
+			area := seriesTabArea()
+			return area, image.Pt((l.NavFirst-previousNavFirst)*(theme.FilmSeriesTabWidth+theme.FilmSeriesNavGap), 0)
+		}
 		if l.SideRail {
 			area := image.Rect(theme.Left, theme.FilmRailTop, theme.Left+theme.FilmRailWidth, theme.FilmGridBottom)
 			return area, image.Pt(0, (l.NavFirst-previousNavFirst)*theme.FilmRailPitch)

@@ -48,12 +48,12 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 	var focused catalogEntry
 	if len(route.page.entries) > 0 {
 		focused = route.page.entries[route.focus]
-	} else if album.art == nil {
+	} else if album.art == nil && route.page.filmSeriesArt.art == nil {
 		a.reset()
 		return
 	}
 	musicBrowse := route.page.musicBrowse != nil
-	gallery := route.page.gallery != nil || musicBrowse
+	gallery := route.page.gallery != nil || musicBrowse || route.search != nil
 	detail := route.page.detail != nil
 	if detail {
 		focused = route.page.detailArt[0]
@@ -68,12 +68,18 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 	} else if layout := route.page.musicBrowse; layout != nil {
 		first, end = layout.Visible(len(route.page.entries), route.focus)
 	}
+	if route.search != nil {
+		first, end = route.search.layout.Visible(route.focus)
+	}
 	entries := route.page.entries[first:end]
 	if detail {
 		entries = route.page.detailArt[:]
 	}
 	if album.art != nil {
 		entries = append([]catalogEntry{album}, entries...)
+	}
+	if poster := route.page.filmSeriesArt; poster.art != nil {
+		entries = append([]catalogEntry{poster}, entries...)
 	}
 	keys := make([]string, len(entries))
 	for i, entry := range entries {

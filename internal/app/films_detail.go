@@ -74,22 +74,7 @@ func (f *films) detail(client video.Catalog, previous video.Item, next catalogLo
 			page.entries = append(page.entries, catalogEntry{
 				row: browser.Row{Title: label, Detail: hint},
 				play: func(ctx context.Context, actions <-chan input.Action, art image.Image) error {
-					var offset time.Duration
-					if resume && item.Resume >= time.Second {
-						offset = item.Resume
-					}
-					err := f.play(ctx, client, item, offset, art, actions)
-					if f.Fallback == nil || !canFallback || !errors.Is(err, video.ErrUnplayable) {
-						return err
-					}
-					target := fallback
-					if target == nil {
-						target = f.findFallback(ctx, source, item)
-					}
-					if target == nil {
-						return err
-					}
-					return f.playFallback(ctx, source, item, target, resume, art, actions)
+					return f.playDetail(ctx, client, item, fallback, resume, art, actions)
 				},
 			})
 		}
@@ -107,6 +92,25 @@ func (f *films) detail(client video.Catalog, previous video.Item, next catalogLo
 		}
 		return page, nil
 	}
+}
+
+func (f *films) playDetail(ctx context.Context, client video.Catalog, item video.Item, target *fallbackTitle, resume bool, poster image.Image, actions <-chan input.Action) error {
+	var offset time.Duration
+	if resume && item.Resume >= time.Second {
+		offset = item.Resume
+	}
+	err := f.play(ctx, client, item, offset, poster, actions)
+	source, canFallback := client.(fallbackSource)
+	if f.Fallback == nil || !canFallback || !errors.Is(err, video.ErrUnplayable) {
+		return err
+	}
+	if target == nil {
+		target = f.findFallback(ctx, source, item)
+	}
+	if target == nil {
+		return err
+	}
+	return f.playFallback(ctx, source, item, target, resume, poster, actions)
 }
 
 func itemDetails(item video.Item) filmdetail.State {

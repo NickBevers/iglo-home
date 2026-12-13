@@ -3,6 +3,7 @@ package searchkeys
 
 import (
 	"image"
+	"strconv"
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
@@ -76,19 +77,31 @@ func Draw(dst *image.RGBA, fonts *text.Fonts, focus int) {
 	}
 }
 
-func DrawQuery(dst *image.RGBA, fonts *text.Fonts, query string) image.Rectangle {
+func DrawQuery(dst *image.RGBA, fonts *text.Fonts, query, placeholder string, count int, partial bool) image.Rectangle {
 	box := image.Rect(theme.Left, theme.SearchFieldTop, theme.Left+theme.SearchWidth, theme.SearchFieldTop+theme.SearchKeyHeight)
 	paint.Outlined(dst, box, theme.RowRadius, theme.HintCapBorder, theme.DashboardBorder, theme.SelectedSurface)
 	ink := theme.Text
 	if query == "" {
-		query, ink = "Search titles", theme.Secondary
+		query, ink = placeholder, theme.Secondary
 	}
 	inner := box.Inset(theme.FilmTileInset)
-	for fonts.Width(theme.BrowserLabelSize, query) > inner.Dx() {
-		characters := []rune(query)
-		query = "…" + string(characters[2:])
+	if count >= 0 {
+		label := strconv.Itoa(count) + " matches"
+		if partial {
+			label = strconv.Itoa(count) + "+ matches"
+		} else if count == 1 {
+			label = "1 match"
+		}
+		right := inner.Max.X - fonts.Width(theme.MinText, label)
+		fonts.Draw(dst, image.Pt(right, fonts.CenteredBaseline(theme.MinText, (box.Min.Y+box.Max.Y)/2, label)), theme.MinText, theme.Secondary, label)
+		inner.Max.X = right - theme.SearchPaneGap
 	}
-	fonts.Draw(dst.SubImage(inner).(*image.RGBA), image.Pt(inner.Min.X, fonts.CenteredBaseline(theme.BrowserLabelSize, (box.Min.Y+box.Max.Y)/2, "Search titles")), theme.BrowserLabelSize, ink, query)
+	tail := []rune(query)
+	for len(tail) > 0 && fonts.Width(theme.BrowserLabelSize, query) > inner.Dx() {
+		tail = tail[1:]
+		query = "…" + string(tail)
+	}
+	fonts.Draw(dst.SubImage(inner).(*image.RGBA), image.Pt(inner.Min.X, fonts.CenteredBaseline(theme.BrowserLabelSize, (box.Min.Y+box.Max.Y)/2, query)), theme.BrowserLabelSize, ink, query)
 	return box
 }
 
@@ -96,7 +109,14 @@ func DrawFocus(dst *image.RGBA, fonts *text.Fonts, before, after int) []image.Re
 	if before == after {
 		return nil
 	}
-	return []image.Rectangle{drawKey(dst, fonts, before, false), drawKey(dst, fonts, after, true)}
+	var damage []image.Rectangle
+	if before >= 0 {
+		damage = append(damage, drawKey(dst, fonts, before, false))
+	}
+	if after >= 0 {
+		damage = append(damage, drawKey(dst, fonts, after, true))
+	}
+	return damage
 }
 
 func keyRect(index int) image.Rectangle {
