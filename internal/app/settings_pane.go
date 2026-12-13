@@ -14,17 +14,18 @@ import (
 )
 
 type settingsPane struct {
-	screen   *settings.Screen
-	pages    settings.Pages
-	look     *appearance
-	playback *playbackDefaults
-	idle     *oledcare.Screen
-	now      func() time.Time
-	control  func(context.Context, input.Kind) error
-	notice   func(string)
+	screen    *settings.Screen
+	pages     settings.Pages
+	look      *appearance
+	playback  *playbackDefaults
+	idle      *oledcare.Screen
+	now       func() time.Time
+	control   func(context.Context, input.Kind) error
+	notice    func(string)
+	pairPhone func(context.Context) (bool, error)
 }
 
-func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *image.RGBA, actions <-chan input.Action) (bool, error) {
+func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *image.RGBA, actions <-chan input.Action, section int) (bool, error) {
 	if p.screen == nil {
 		renderer, err := settings.New()
 		if err != nil {
@@ -32,7 +33,7 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 		}
 		p.screen = renderer
 	}
-	var view settings.View
+	view := settings.View{Selected: section, Focus: section}
 	var draft video.TrackDefaults
 	categories := video.PlaybackCategories()
 	defaults := func() playbackdefaults.Categories {
@@ -72,10 +73,10 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 			}
 			editKey := action.Kind == input.Left || action.Kind == input.Right
 			confirmKey := action.Kind == input.OK || action.Kind == input.Back
-			if action.Repeat && view.Selected == settings.PlaybackDefaults && (confirmKey || view.PlaybackEditing && editKey) {
+			if action.Repeat && view.Page == settings.PlaybackDefaults && (confirmKey || view.PlaybackEditing && editKey) {
 				continue
 			}
-			if action.Kind == input.Back && !view.PlaybackEditing {
+			if action.Kind == input.Back && view.Page == settings.Overview {
 				return false, nil
 			}
 			prior := view
@@ -103,10 +104,22 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 				}
 			}
 			if !changed {
-				view = view.Move(action.Kind, p.look.idle != nil)
+				view = view.Move(action.Kind, p.look.idle != nil, p.pages.Actions(view.Selected))
 				if !prior.PlaybackEditing && view.PlaybackEditing {
 					draft = p.playback.value(categories[view.ContentRow])
 				}
+			}
+			if view.Page == settings.PairPhone && p.pairPhone != nil {
+				toHome, err := p.pairPhone(ctx)
+				if err != nil || toHome {
+					return toHome, err
+				}
+				view = prior
+				if err := screen.Present(frame, draw()); err != nil {
+					return false, err
+				}
+				clock.Reset(untilNextMinute(p.now()))
+				continue
 			}
 			if message != "" {
 				p.notice(message)
@@ -139,7 +152,7 @@ func (p *settingsPane) apply(ctx context.Context, view settings.View, action inp
 		}
 		return false, ""
 	}
-	if view.InContent && view.Selected == settings.Appearance && action.Kind == input.OK {
+	if view.InContent && view.Page == settings.Appearance && action.Kind == input.OK {
 		var err error
 		if view.ContentRow == settings.IdleDimming {
 			err = p.look.adjustIdle()
