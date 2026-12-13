@@ -12,6 +12,8 @@ func (r *catalogRoute) atHeader() bool {
 		return musicplayer.Move(r.focus, len(r.page.entries), input.Up) == r.focus
 	case r.page.detail != nil:
 		return filmdetail.Move(r.focus, r.page.detail.Actions, input.Up) == r.focus
+	case r.page.musicBrowse != nil:
+		return r.page.musicBrowse.Move(len(r.rows), r.focus, input.Up) == r.focus
 	case r.page.gallery != nil:
 		return r.page.gallery.Move(len(r.rows), r.focus, input.Up) == r.focus
 	case r.page.search != nil:

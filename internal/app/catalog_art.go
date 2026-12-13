@@ -19,14 +19,15 @@ type artResult struct {
 }
 
 type catalogArt struct {
-	cache   *artwork.Cache
-	keys    []string
-	gallery bool
-	detail  bool
-	thumbs  map[string]image.Image
-	poster  image.Image
-	cancel  context.CancelFunc
-	ready   <-chan artResult
+	cache       *artwork.Cache
+	keys        []string
+	gallery     bool
+	musicBrowse bool
+	detail      bool
+	thumbs      map[string]image.Image
+	poster      image.Image
+	cancel      context.CancelFunc
+	ready       <-chan artResult
 }
 
 const coverLimit = 2 << 20
@@ -48,7 +49,8 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 		return
 	}
 	focused := route.page.entries[route.focus]
-	gallery := route.page.gallery != nil
+	musicBrowse := route.page.musicBrowse != nil
+	gallery := route.page.gallery != nil || musicBrowse
 	detail := route.page.detail != nil
 	if detail {
 		focused = route.page.detailArt[0]
@@ -58,8 +60,10 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 	}
 	first := browser.FirstVisible(len(route.page.entries), route.focus)
 	end := min(first+theme.BrowserRows, len(route.page.entries))
-	if gallery {
-		first, end = route.page.gallery.Visible(len(route.page.entries), route.focus)
+	if layout := route.page.gallery; layout != nil {
+		first, end = layout.Visible(len(route.page.entries), route.focus)
+	} else if layout := route.page.musicBrowse; layout != nil {
+		first, end = layout.Visible(len(route.page.entries), route.focus)
 	}
 	entries := route.page.entries[first:end]
 	if detail {
@@ -69,14 +73,14 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 	for i, entry := range entries {
 		keys[i] = entry.artID
 	}
-	if a.gallery == gallery && a.detail == detail && slices.Equal(a.keys, keys) {
+	if a.gallery == gallery && a.musicBrowse == musicBrowse && a.detail == detail && slices.Equal(a.keys, keys) {
 		return
 	}
 	poster := a.poster
 	a.reset()
 	a.poster = poster
 	a.keys = keys
-	a.gallery, a.detail = gallery, detail
+	a.gallery, a.musicBrowse, a.detail = gallery, musicBrowse, detail
 	a.thumbs = make(map[string]image.Image, len(entries))
 	var jobs []catalogEntry
 	seen := make(map[string]bool, len(entries))
@@ -157,6 +161,9 @@ func readArt(ctx context.Context, entry catalogEntry) []byte {
 func (a *catalogArt) previewSize(entry catalogEntry) image.Point {
 	if a.detail {
 		return mediaArtSize(entry)
+	}
+	if a.musicBrowse && entry.artSize.X == entry.artSize.Y {
+		return image.Pt(theme.MusicBrowseCoverHeight, theme.MusicBrowseCoverHeight)
 	}
 	return thumbnailSize(entry, a.gallery)
 }
