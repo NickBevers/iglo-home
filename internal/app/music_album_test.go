@@ -66,6 +66,18 @@ func TestMusicHomeSurfacesArtworkAndAlbumShowsItsCover(t *testing.T) {
 	if err != nil || home.entries[home.initialFocus].artID != album.ID {
 		t.Fatal("Music Home hid the only song with artwork")
 	}
+	albumShortcut := home.entries[2]
+	if albumShortcut.row.Title != "All albums" || albumShortcut.open == nil {
+		t.Fatal("Music Home did not expose a link to the complete album grid")
+	}
+	allAlbums, err := albumShortcut.open(t.Context())
+	if err != nil || len(allAlbums.entries) != 2 || !allAlbums.musicBrowse.Shelves[0].Cards {
+		t.Fatal("All albums did not open the complete album grid")
+	}
+	search := home.entries[home.musicBrowse.SearchIndex()]
+	if search.row.Title != "Search" || search.open == nil {
+		t.Fatal("Music Home has no header search action")
+	}
 	albums := home.musicBrowse.Shelves[1]
 	if home.entries[albums.Start].artID != album.ID {
 		t.Fatal("Music Home hid the only album with artwork")

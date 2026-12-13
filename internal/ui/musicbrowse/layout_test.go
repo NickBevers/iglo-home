@@ -27,3 +27,25 @@ func TestHorizontalSongColumns(t *testing.T) {
 		t.Fatalf("the third column should scroll into view, got visible rows %d to %d", first, end)
 	}
 }
+
+func TestHeaderSearchKeepsTheSongSelection(t *testing.T) {
+	layout := Layout{
+		Nav: 4, HeaderSearch: true, BodyFocus: 5,
+		Shelves: []Shelf{{Start: 4, End: 10, Columns: 2, RowsPerColumn: 4}},
+	}
+	for _, test := range []struct {
+		focus int
+		key   input.Kind
+		want  int
+	}{
+		{4, input.Up, layout.SearchIndex()},
+		{2, input.Up, layout.SearchIndex()},
+		{2, input.Right, layout.SearchIndex()},
+		{layout.SearchIndex(), input.Down, 5},
+		{layout.SearchIndex(), input.Left, 2},
+	} {
+		if got := layout.Move(10, test.focus, test.key); got != test.want {
+			t.Errorf("from %d with %s got %d, want %d", test.focus, test.key, got, test.want)
+		}
+	}
+}

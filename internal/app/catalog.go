@@ -514,10 +514,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			route := current()
 			if gear != nil {
 				layout := route.page.gallery
-				searchFocused := layout != nil && layout.SideRail && route.focus == layout.SearchIndex()
+				musicLayout := route.page.musicBrowse
+				filmSearchFocused := layout != nil && layout.SideRail && route.focus == layout.SearchIndex()
+				musicSearchFocused := musicLayout != nil && musicLayout.HeaderSearch && route.focus == musicLayout.SearchIndex()
 				drawGearFocus := func() error {
-					if searchFocused {
+					if filmSearchFocused {
 						return present(settingsgear.Bounds(), galleryScreen.DrawSearch(c.frame, view(), *layout, route.focus))
+					}
+					if musicSearchFocused {
+						return present(settingsgear.Bounds(), musicScreen.DrawSearch(c.frame, view(), *musicLayout, route.focus))
 					}
 					return present(settingsgear.Bounds())
 				}
@@ -538,7 +543,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					}
 					continue
 				}
-				fromSearch := searchFocused && action.Kind == input.Right
+				fromSearch := (filmSearchFocused || musicSearchFocused) && action.Kind == input.Right
 				if !gearFocused && !action.Repeat && pending == nil && (fromSearch || action.Kind == input.Up && route.atHeader()) {
 					gearFocused = true
 					if err := drawGearFocus(); err != nil {

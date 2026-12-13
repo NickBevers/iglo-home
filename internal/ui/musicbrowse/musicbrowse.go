@@ -7,6 +7,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/headersearch"
 	"github.com/NickBevers/iglo-home/internal/ui/musicalbum"
 	"github.com/NickBevers/iglo-home/internal/ui/musiccover"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
@@ -31,6 +32,9 @@ func (s *Screen) Draw(dst *image.RGBA, page browser.Page, l Layout, focus int, n
 	paint.Fill(dst, dst.Bounds(), theme.MusicBackground)
 	s.bold.Draw(dst, image.Pt(theme.Left, theme.HeaderBaseline), theme.HeaderSize, theme.MusicText, page.Title)
 	s.DrawTime(dst, now)
+	if l.HeaderSearch {
+		s.DrawSearch(dst, page, l, focus)
+	}
 	if l.Album != nil {
 		musicalbum.Draw(dst, *l.Album, page.Thumbnails[l.Album.ArtKey], s.regular, s.bold)
 	}
@@ -58,7 +62,11 @@ func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, l Layout, focus int
 	area := image.Rect(l.left(), theme.MusicBrowseTabsTop, theme.Right, theme.MusicBrowseTabsTop+theme.MusicBrowseTabsHeight)
 	paint.Fill(dst, area, theme.MusicBackground)
 	x := area.Min.X
-	for i, row := range page.Rows[:l.Nav] {
+	end := l.Nav
+	if l.HeaderSearch {
+		end = l.SearchIndex()
+	}
+	for i, row := range page.Rows[:end] {
 		width := s.bold.Width(theme.MinText, row.Title) + 4*theme.MusicBrowseInset
 		box := image.Rect(x, area.Min.Y, x+width, area.Max.Y)
 		browseSurface(dst, box, i == focus)
@@ -102,8 +110,15 @@ func (s *Screen) drawBrowse(dst *image.RGBA, page browser.Page, l Layout, focus 
 	return area
 }
 
+func (s *Screen) DrawSearch(dst *image.RGBA, page browser.Page, l Layout, focus int) image.Rectangle {
+	return headersearch.Draw(dst, focus == l.SearchIndex() && !page.HeaderFocused)
+}
+
 func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, l Layout, previous, focus int) []image.Rectangle {
 	var damage []image.Rectangle
+	if l.HeaderSearch && (previous == l.SearchIndex() || focus == l.SearchIndex()) {
+		damage = append(damage, s.DrawSearch(dst, page, l, focus))
+	}
 	if previous < l.Nav || focus < l.Nav {
 		damage = append(damage, s.drawNav(dst, page, l, focus))
 	}

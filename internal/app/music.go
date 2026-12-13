@@ -40,13 +40,14 @@ func (m musicScreen) library(ctx context.Context) (catalogPage, error) {
 	group.Go(func() { playlists, playlistsErr = m.client.Playlists(ctx) })
 	group.Wait()
 
-	layout := &musicbrowse.Layout{}
+	layout := &musicbrowse.Layout{HeaderSearch: true}
 	page := catalogPage{title: "Iglo Music", musicBrowse: layout, entries: []catalogEntry{
 		link("Now playing", "", m.nowPlaying),
 		link("Queue", "", m.queue),
-		link("Search", "", searchPage(m.search)),
+		link("All albums", "", m.albums),
 		link("Artists", "", m.artists),
 		link("Genres", "", m.genres),
+		link("Search", "", searchPage(m.search)),
 	}}
 	layout.Nav = len(page.entries)
 	albumArt := make(map[string]bool, len(albums))
@@ -86,9 +87,6 @@ func (m musicScreen) library(ctx context.Context) (catalogPage, error) {
 		preview := selectArtworkPreview(albums, 12, func(album api.Album) bool { return album.Cover != "" })
 		for _, album := range preview {
 			entries = append(entries, m.albumLink(album))
-		}
-		if len(preview) < len(albums) {
-			entries = append(entries, link("All albums", "", m.albums))
 		}
 		addShelf("Albums", entries, true)
 	}

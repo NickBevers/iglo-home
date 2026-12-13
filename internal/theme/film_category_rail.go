@@ -25,8 +25,9 @@ const (
 	SectionGearRight     = SectionHeaderRight - SectionClockSlot - SettingsGearGap
 	SectionGearLeft      = SectionGearRight - SettingsGearSize
 	SectionMetadataRight = SectionGearLeft - SettingsGearGap
-	FilmSearchRight      = SectionMetadataRight
-	FilmSearchWidth      = 192
-	FilmSearchLeft       = FilmSearchRight - FilmSearchWidth
+	SectionSearchRight   = SectionMetadataRight
+	SectionSearchLeft    = SectionSearchRight - SettingsGearSize
+	SectionSearchRadius  = 9
+	SectionSearchStroke  = 3
 	FilmRailHeadingRight = Right - ClockWidth - SettingsGearGap*3
 )

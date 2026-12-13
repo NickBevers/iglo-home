@@ -15,10 +15,11 @@ type Shelf struct {
 }
 
 type Layout struct {
-	Nav       int
-	Shelves   []Shelf
-	BodyFocus int
-	Album     *musicalbum.Info
+	Nav          int
+	HeaderSearch bool
+	Shelves      []Shelf
+	BodyFocus    int
+	Album        *musicalbum.Info
 }
 
 func (s Shelf) height() int {
@@ -131,6 +132,13 @@ func (s Shelf) visible(y, scroll, focus int) (int, int) {
 	return min(s.End, s.Start+a*s.Columns), min(s.End, s.Start+max(0, b)*s.Columns)
 }
 
+func (l Layout) SearchIndex() int {
+	if !l.HeaderSearch {
+		return -1
+	}
+	return l.Nav - 1
+}
+
 func (l Layout) Move(count, focus int, kind input.Kind) int {
 	if focus < l.Nav {
 		switch kind {
@@ -138,6 +146,10 @@ func (l Layout) Move(count, focus int, kind input.Kind) int {
 			return max(0, focus-1)
 		case input.Right:
 			return min(l.Nav-1, focus+1)
+		case input.Up:
+			if l.HeaderSearch {
+				return l.SearchIndex()
+			}
 		case input.Down:
 			if count > l.Nav {
 				return min(count-1, max(l.Nav, l.BodyFocus))
@@ -163,6 +175,9 @@ func (l Layout) Move(count, focus int, kind input.Kind) int {
 			if i > 0 {
 				prev := l.Shelves[i-1]
 				return prev.edge(column, true)
+			}
+			if l.HeaderSearch {
+				return l.SearchIndex()
 			}
 			if l.Nav > 0 {
 				return 0
