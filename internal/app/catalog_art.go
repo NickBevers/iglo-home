@@ -44,11 +44,14 @@ func (a *catalogArt) reset() {
 
 func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 	a.poster = nil
-	if len(route.page.entries) == 0 {
+	album := route.page.musicAlbumArt
+	var focused catalogEntry
+	if len(route.page.entries) > 0 {
+		focused = route.page.entries[route.focus]
+	} else if album.art == nil {
 		a.reset()
 		return
 	}
-	focused := route.page.entries[route.focus]
 	musicBrowse := route.page.musicBrowse != nil
 	gallery := route.page.gallery != nil || musicBrowse
 	detail := route.page.detail != nil
@@ -68,6 +71,9 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 	entries := route.page.entries[first:end]
 	if detail {
 		entries = route.page.detailArt[:]
+	}
+	if album.art != nil {
+		entries = append([]catalogEntry{album}, entries...)
 	}
 	keys := make([]string, len(entries))
 	for i, entry := range entries {
@@ -159,6 +165,9 @@ func readArt(ctx context.Context, entry catalogEntry) []byte {
 }
 
 func (a *catalogArt) previewSize(entry catalogEntry) image.Point {
+	if entry.artPreview.X > 0 {
+		return entry.artPreview
+	}
 	if a.detail {
 		return mediaArtSize(entry)
 	}

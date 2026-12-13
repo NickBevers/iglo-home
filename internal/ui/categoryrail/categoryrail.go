@@ -24,12 +24,14 @@ func Draw(dst *image.RGBA, fonts, bold *text.Fonts, rows []browser.Row, first, a
 		if i == active || i == focus {
 			face = bold
 		}
-		DrawItem(dst, face, box, rows[i].Title, i == active, i == focus, false)
+		DrawItem(dst, face, box, rows[i].Title, i == active, i == focus)
 	}
 	return area
 }
 
-func DrawItem(dst *image.RGBA, face *text.Fonts, box image.Rectangle, label string, active, focused, search bool) {
+// DrawItem draws one category or settings item in a rail.
+
+func DrawItem(dst *image.RGBA, face *text.Fonts, box image.Rectangle, label string, active, focused bool) {
 	fill, ink, border, edge := theme.SelectedSurface, theme.Text, theme.DashboardBorder, theme.HintCapBorder
 	if focused {
 		fill, border, edge = theme.FocusSurface, theme.Focus, theme.FocusRing
@@ -43,12 +45,6 @@ func DrawItem(dst *image.RGBA, face *text.Fonts, box image.Rectangle, label stri
 	paint.Outlined(dst, box, theme.RowRadius, edge, border, fill)
 	inner := box.Inset(theme.FilmTileInset * 2)
 	mid := (box.Min.Y + box.Max.Y) / 2
-	if search {
-		center := image.Pt(inner.Min.X+8, mid-3)
-		paint.Outlined(dst, image.Rect(center.X-8, center.Y-8, center.X+8, center.Y+8), 8, 3, ink, fill)
-		paint.Stroke(dst, center.Add(image.Pt(5, 5)), center.Add(image.Pt(13, 13)), 3, ink)
-		inner.Min.X += 34
-	}
 	if active {
 		x := inner.Max.X - 8
 		paint.Stroke(dst, image.Pt(x-4, mid-6), image.Pt(x+2, mid), 2, ink)

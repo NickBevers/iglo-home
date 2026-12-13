@@ -12,3 +12,10 @@ const (
 	MusicBrowseTabsTop     = FilmRailTop
 	MusicBrowseTabsHeight  = 56
 )
+
+const (
+	MusicAlbumCoverSize  = 392
+	MusicAlbumPanelGap   = 42
+	MusicAlbumTracksLeft = Left + MusicAlbumCoverSize + MusicAlbumPanelGap
+	MusicAlbumTextGap    = 42
+)

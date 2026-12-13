@@ -6,6 +6,7 @@ import (
 	"image"
 	"io"
 	"math"
+	"slices"
 	"sync"
 	"time"
 
@@ -39,61 +40,68 @@ func (m musicScreen) library(ctx context.Context) (catalogPage, error) {
 	group.Go(func() { playlists, playlistsErr = m.client.Playlists(ctx) })
 	group.Wait()
 
-	layout := &musicbrowse.Layout{}
+	layout := &musicbrowse.Layout{HeaderSearch: true}
 	page := catalogPage{title: "Iglo Music", musicBrowse: layout, entries: []catalogEntry{
 		link("Now playing", "", m.nowPlaying),
 		link("Queue", "", m.queue),
-		link("Search", "", searchPage(m.search)),
+		link("All albums", "", m.albums),
 		link("Artists", "", m.artists),
 		link("Genres", "", m.genres),
+		link("Search", "", searchPage(m.search)),
 	}}
 	layout.Nav = len(page.entries)
+	albumArt := make(map[string]bool, len(albums))
+	for _, album := range albums {
+		albumArt[album.ID] = album.Cover != ""
+	}
 	addShelf := func(title string, entries []catalogEntry, cards bool) {
 		if len(entries) == 0 {
 			return
 		}
-		start := len(page.entries)
-		page.entries = append(page.entries, entries...)
-		columns := 2
+		shelf := musicbrowse.Shelf{Title: title, Start: len(page.entries), Columns: 2, RowsPerColumn: 4, Cards: cards}
 		if cards {
-			columns = 4
+			shelf.Columns, shelf.RowsPerColumn = 4, 1
 		}
-		layout.Shelves = append(layout.Shelves, musicbrowse.Shelf{Title: title, Start: start, End: len(page.entries), Columns: columns, Cards: cards})
+		page.entries = append(page.entries, entries...)
+		shelf.End = len(page.entries)
+		layout.Shelves = append(layout.Shelves, shelf)
+	}
+	songEntries := func(tracks []api.Track) []catalogEntry {
+		ids := trackIDs(tracks)
+		entries := make([]catalogEntry, 0, len(tracks))
+		for i, track := range tracks {
+			entries = append(entries, m.trackLink(track, ids, i))
+		}
+		return entries
 	}
 	if len(tracks) > 0 {
-		preview := tracks[:min(5, len(tracks))]
-		ids := trackIDs(preview)
-		var songs []catalogEntry
-		for i, track := range preview {
-			songs = append(songs, m.trackLink(track, ids, i))
-		}
+		preview := selectArtworkPreview(tracks, 16, func(track api.Track) bool { return albumArt[track.AlbumID] })
+		songs := songEntries(preview)
 		if len(tracks) > len(preview) {
 			songs = append(songs, link("All songs", "Browse the full library", m.trackPage("Songs", m.client.Tracks)))
 		}
-		addShelf("Songs", songs, false)
+		addShelf("Quick picks", songs, false)
 	}
 	if len(albums) > 0 {
 		var entries []catalogEntry
-		limit := musicPreviewLimit(len(albums))
-		for _, album := range albums[:limit] {
+		preview := selectArtworkPreview(albums, 12, func(album api.Album) bool { return album.Cover != "" })
+		for _, album := range preview {
 			entries = append(entries, m.albumLink(album))
-		}
-		if limit < len(albums) {
-			entries = append(entries, link("All albums", "", m.albums))
 		}
 		addShelf("Albums", entries, true)
 	}
 	if len(playlists) > 0 {
 		var entries []catalogEntry
-		limit := musicPreviewLimit(len(playlists))
+		limit := min(12, len(playlists))
 		for _, playlist := range playlists[:limit] {
 			entries = append(entries, m.playlistLink(playlist))
 		}
 		if limit < len(playlists) {
 			entries = append(entries, link("All playlists", "", m.playlists))
 		}
-		addShelf("Playlists", entries, true)
+		addShelf("Your playlists", entries, true)
 	}
+	addShelf("Recently added", songEntries(recentMusicTracks(tracks, 16)), false)
 	switch {
 	case len(page.entries) > layout.Nav:
 		page.initialFocus = layout.Nav
@@ -105,11 +113,39 @@ func (m musicScreen) library(ctx context.Context) (catalogPage, error) {
 	return page, nil
 }
 
-func musicPreviewLimit(count int) int {
-	if count <= 4 {
-		return count
+func selectArtworkPreview[T any](items []T, limit int, hasArtwork func(T) bool) []T {
+	preview := make([]T, 0, min(len(items), limit))
+	for _, covered := range []bool{true, false} {
+		for _, item := range items {
+			if len(preview) == limit {
+				return preview
+			}
+			if hasArtwork(item) == covered {
+				preview = append(preview, item)
+			}
+		}
 	}
-	return 3
+	return preview
+}
+
+func recentMusicTracks(tracks []api.Track, limit int) []api.Track {
+	type addition struct {
+		track api.Track
+		at    time.Time
+	}
+	var additions []addition
+	for _, track := range tracks {
+		if at, err := time.Parse(time.RFC3339, track.Added); err == nil {
+			additions = append(additions, addition{track, at})
+		}
+	}
+	slices.SortStableFunc(additions, func(a, b addition) int { return b.at.Compare(a.at) })
+	additions = additions[:min(len(additions), limit)]
+	recent := make([]api.Track, 0, len(additions))
+	for _, addition := range additions {
+		recent = append(recent, addition.track)
+	}
+	return recent
 }
 
 func trackIDs(tracks []api.Track) []string {
@@ -294,10 +330,7 @@ func (m musicScreen) albums(ctx context.Context) (catalogPage, error) {
 }
 
 func (m musicScreen) albumLink(album api.Album) catalogEntry {
-	entry := link(album.Name, album.Artist, m.trackPage(album.Name, func(ctx context.Context) ([]api.Track, error) {
-		value, err := m.client.Album(ctx, album.ID)
-		return value.TrackList, err
-	}))
+	entry := link(album.Name, album.Artist, m.albumDetail(album.ID))
 	if album.Cover != "" {
 		entry = m.cover(album.ID, entry)
 	}
@@ -385,17 +418,21 @@ func (m musicScreen) trackPage(title string, fetch func(context.Context) ([]api.
 			return musicPage(page, false), err
 		}
 		ids := trackIDs(tracks)
-		page.entries = []catalogEntry{
-			m.playAction("Play all", func(ctx context.Context) error { return m.client.Play(ctx, api.PlayRequest{Tracks: ids}) }),
-			m.playAction("Shuffle all", func(ctx context.Context) error {
-				return m.client.Play(ctx, api.PlayRequest{Tracks: ids, Shuffle: true})
-			}),
-			m.act("Add all to queue", func(ctx context.Context) error { return m.client.Add(ctx, api.AddRequest{Tracks: ids}) }),
-		}
+		page.entries = m.collectionActions(ids)
 		for i, track := range tracks {
 			page.entries = append(page.entries, m.trackLink(track, ids, i))
 		}
 		return musicPage(page, false), nil
+	}
+}
+
+func (m musicScreen) collectionActions(ids []string) []catalogEntry {
+	return []catalogEntry{
+		m.playAction("Play all", func(ctx context.Context) error { return m.client.Play(ctx, api.PlayRequest{Tracks: ids}) }),
+		m.playAction("Shuffle", func(ctx context.Context) error {
+			return m.client.Play(ctx, api.PlayRequest{Tracks: ids, Shuffle: true})
+		}),
+		m.act("Add to queue", func(ctx context.Context) error { return m.client.Add(ctx, api.AddRequest{Tracks: ids}) }),
 	}
 }
 

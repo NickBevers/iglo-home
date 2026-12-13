@@ -11,6 +11,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/categoryrail"
 	"github.com/NickBevers/iglo-home/internal/ui/filmempty"
+	"github.com/NickBevers/iglo-home/internal/ui/headersearch"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
@@ -75,7 +76,7 @@ func (s *Screen) DrawContents(dst *image.RGBA, page browser.Page, layout Layout,
 			page.Section = parent
 			s.drawHeading(dst.SubImage(header).(*image.RGBA), page)
 		}
-		countArea = image.Rect(header.Max.X, theme.SafeY, theme.FilmSearchLeft-theme.SettingsGearGap, theme.FilmNavTop)
+		countArea = image.Rect(header.Max.X, theme.SafeY, theme.SectionSearchLeft-theme.SettingsGearGap, theme.FilmNavTop)
 		paint.Fill(dst, countArea, theme.Background)
 		first, end := layout.Visible(len(page.Rows), focus)
 		s.drawCount(dst, countArea, theme.HeaderBaseline, layout, first, end)
@@ -106,7 +107,7 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, pr
 	first, end := layout.Visible(len(page.Rows), focus)
 	if before != first {
 		if layout.SideRail {
-			area := image.Rect(theme.FilmRailHeadingRight, theme.SafeY, theme.FilmSearchLeft-theme.SettingsGearGap, theme.FilmNavTop)
+			area := image.Rect(theme.FilmRailHeadingRight, theme.SafeY, theme.SectionSearchLeft-theme.SettingsGearGap, theme.FilmNavTop)
 			paint.Fill(dst, area, theme.Background)
 			s.drawCount(dst, area, theme.HeaderBaseline, layout, first, end)
 			damage = append(damage, area)
@@ -184,10 +185,7 @@ func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, layout Layout, focu
 
 func (s *Screen) DrawSearch(dst *image.RGBA, page browser.Page, layout Layout, focus int) image.Rectangle {
 	search := layout.SearchIndex()
-	top := theme.SectionHeaderCenterY - theme.SettingsGearSize/2
-	box := image.Rect(theme.FilmSearchLeft, top, theme.FilmSearchRight, top+theme.SettingsGearSize)
-	categoryrail.DrawItem(dst, s.bold, box, page.Rows[search].Title, false, focus == search && !page.HeaderFocused, true)
-	return box
+	return headersearch.Draw(dst, focus == search && !page.HeaderFocused)
 }
 
 func (s *Screen) navButton(dst *image.RGBA, box image.Rectangle, label string, focused, selected bool) {
