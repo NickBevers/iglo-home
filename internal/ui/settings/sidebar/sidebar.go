@@ -31,7 +31,7 @@ func (s Screen) Draw(dst *image.RGBA, labels []string, active, focus int) image.
 		if i == active || i == focus {
 			font = s.bold
 		}
-		categoryrail.DrawItem(dst, font, box, label, i == active, i == focus, false)
+		categoryrail.DrawItem(dst, font, box, label, i == active, i == focus)
 	}
 	return area
 }

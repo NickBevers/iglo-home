@@ -24,12 +24,14 @@ func Draw(dst *image.RGBA, fonts, bold *text.Fonts, rows []browser.Row, first, a
 		if i == active || i == focus {
 			face = bold
 		}
-		drawItem(dst, face, box, rows[i].Title, i == active, i == focus)
+		DrawItem(dst, face, box, rows[i].Title, i == active, i == focus)
 	}
 	return area
 }
 
-func drawItem(dst *image.RGBA, face *text.Fonts, box image.Rectangle, label string, active, focused bool) {
+// DrawItem draws one category or settings item in a rail.
+
+func DrawItem(dst *image.RGBA, face *text.Fonts, box image.Rectangle, label string, active, focused bool) {
 	fill, ink, border, edge := theme.SelectedSurface, theme.Text, theme.DashboardBorder, theme.HintCapBorder
 	if focused {
 		fill, border, edge = theme.FocusSurface, theme.Focus, theme.FocusRing
