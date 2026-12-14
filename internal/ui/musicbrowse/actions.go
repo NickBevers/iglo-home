@@ -20,7 +20,7 @@ func actionIcon(kind string) func(*image.RGBA, image.Point, color.RGBA) {
 	case PlayAll:
 		return playIcon
 	case Shuffle:
-		return musicqueue.DrawShuffle
+		return shuffleIcon
 	case AddToQueue:
 		return addIcon
 	}
@@ -28,23 +28,28 @@ func actionIcon(kind string) func(*image.RGBA, image.Point, color.RGBA) {
 }
 
 func playIcon(dst *image.RGBA, center image.Point, ink color.RGBA) {
-	r := theme.MusicIconSize/2 - theme.MusicQueueStroke/2
+	r := theme.MusicActionIconSize/2 - 1
 	for y := -r; y <= r; y++ {
 		width := 2 * (r - max(y, -y))
-		x := center.X - r*2/3
+		x := center.X - r
 		paint.Fill(dst, image.Rect(x, center.Y+y, x+width+1, center.Y+y+1), ink)
 	}
 }
 
+func shuffleIcon(dst *image.RGBA, center image.Point, ink color.RGBA) {
+	r := (theme.MusicActionIconSize - theme.MusicActionIconStroke) / 2
+	musicqueue.DrawShuffle(dst, center, ink, r, theme.MusicActionIconStroke)
+}
+
 func addIcon(dst *image.RGBA, center image.Point, ink color.RGBA) {
-	r := theme.MusicIconSize / 2
-	stroke := theme.MusicQueueStroke
-	line := func(x, y, x2, y2 int) {
-		paint.Stroke(dst, center.Add(image.Pt(x, y)), center.Add(image.Pt(x2, y2)), stroke, ink)
+	stroke := theme.MusicActionIconStroke
+	r := (theme.MusicActionIconSize - stroke) / 2
+	line := func(from, to image.Point) {
+		paint.Stroke(dst, center.Add(from), center.Add(to), stroke, ink)
 	}
-	line(-r, -r*2/3, r/2, -r*2/3)
-	line(-r, 0, 0, 0)
-	line(-r, r*2/3, -r/3, r*2/3)
-	line(r/4, r/2, r, r/2)
-	line(r*2/3, 0, r*2/3, r)
+	line(image.Pt(-r, -r), image.Pt(r/2, -r))
+	line(image.Pt(-r, 0), image.Pt(0, 0))
+	line(image.Pt(-r, r), image.Pt(-r/3, r))
+	line(image.Pt(r/4, r/2), image.Pt(r, r/2))
+	line(image.Pt(r*2/3, 0), image.Pt(r*2/3, r))
 }
