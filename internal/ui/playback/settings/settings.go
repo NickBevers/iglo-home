@@ -20,6 +20,7 @@ type Panel struct {
 	Audio   bool
 	Options []Option
 	Focus   int
+	First   int
 	Status  string
 }
 
@@ -33,7 +34,7 @@ func Scrim() string { return scrim }
 
 func (p Panel) ASS() string {
 	var out strings.Builder
-	start := max(0, p.Focus-theme.PlaybackSettingsRows+1)
+	start := min(max(0, p.First), max(0, len(p.Options)-theme.PlaybackSettingsRows))
 	end := min(len(p.Options), start+theme.PlaybackSettingsRows)
 	pad := theme.PlaybackSettingsPadding
 	left := (theme.Width - theme.PlaybackSettingsWidth) / 2

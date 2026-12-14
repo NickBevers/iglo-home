@@ -5,6 +5,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/viewport"
 )
 
 // ResultGroup identifies a contiguous block of real search entries in the
@@ -55,9 +56,9 @@ func (g *ResultGroups) rowAt(index int) int {
 	return len(g.rows) - 1
 }
 
-func (g *ResultGroups) visible(focus int) (start, end int) {
+func (g *ResultGroups) visible(previous, focus int) (start, end int) {
 	row := g.rowAt(focus)
-	first := max(0, row-theme.FilmResultRowsPerView+1)
+	first := viewport.Reveal(g.rowAt(previous), row, row+1, theme.FilmResultRowsPerView, len(g.rows))
 	last := min(len(g.rows)-1, first+theme.FilmResultRowsPerView-1)
 	return g.rows[first].first, g.rows[last].end
 }

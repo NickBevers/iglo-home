@@ -66,13 +66,40 @@ type catalogEntry struct {
 }
 
 type catalogRoute struct {
-	loader     catalogLoader
-	page       catalogPage
-	rows       []browser.Row
-	focus      int
-	resumeGrid int
-	query      string
-	search     *catalogSearch
+	loader      catalogLoader
+	page        catalogPage
+	rows        []browser.Row
+	focus       int
+	resumeGrid  int
+	resumeFirst int
+	first       int
+	query       string
+	search      *catalogSearch
+}
+
+// Keep the current viewport as the starting point for the next focus.
+// The renderer can then compare both positions against the same window.
+func (r *catalogRoute) moveFocus(next int) int {
+	previous := r.focus
+	switch {
+	case r.search != nil:
+		layout := &r.search.layout
+		layout.ScrollY = layout.Scroll(previous)
+	case r.page.gallery != nil:
+		layout := r.page.gallery
+		layout.GridFirst, _ = layout.Visible(len(r.rows), previous)
+		layout.FollowNav(next)
+	case r.page.musicBrowse != nil:
+		layout := r.page.musicBrowse
+		layout.ScrollY = layout.Scroll(previous)
+		if next >= layout.Nav {
+			layout.BodyFocus = next
+		}
+	default:
+		r.first = browser.FirstVisible(r.first, len(r.rows), previous)
+	}
+	r.focus = next
+	return previous
 }
 
 type catalogResult struct {
@@ -153,8 +180,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	var refreshing bool
 	var switchingTab bool
 	type categoryPosition struct {
-		loader catalogLoader
-		focus  int
+		loader       catalogLoader
+		focus, first int
 	}
 	categories := make(map[int]categoryPosition)
 	defer clock.Stop()
@@ -182,7 +209,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		if pending != nil && !refreshing {
 			notice = "Loading"
 		}
-		return browser.Page{Section: section, Title: page.title, Notice: notice, Setup: page.setup, Rows: route.rows, Thumbnails: art.thumbs, HeaderFocused: gearFocused}
+		return browser.Page{Section: section, Title: page.title, Notice: notice, Setup: page.setup, Rows: route.rows, First: route.first, Thumbnails: art.thumbs, HeaderFocused: gearFocused}
 	}
 	playerView := func() musicplayer.State {
 		state := *current().page.player
@@ -467,18 +494,25 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					route.clearSearch()
 				}
 				route.focus = clamp(route.focus, len(route.page.entries))
-				if layout := route.page.musicBrowse; layout != nil && route.focus >= layout.Nav {
-					layout.BodyFocus = route.focus
-				}
-				if layout := route.page.gallery; layout != nil && layout.SideRail {
-					switch {
-					case wasSwitchingTab:
-						route.focus = layout.Active
-						layout.GridFocus = route.resumeGrid
-					case previousLayout != nil && previousLayout.SideRail && previousLayout.Active == layout.Active:
-						layout.GridFocus, layout.NavFirst = previousLayout.GridFocus, previousLayout.NavFirst
+				if layout := route.page.musicBrowse; layout != nil {
+					if previousMusic != nil {
+						layout.ScrollY = previousMusic.Scroll(beforeFocus)
+						layout.BodyFocus = clamp(previousMusic.BodyFocus, len(route.page.entries))
 					}
-					route.resumeGrid = 0
+					if route.focus >= layout.Nav {
+						layout.BodyFocus = route.focus
+					}
+				}
+				if layout := route.page.gallery; layout != nil {
+					switch {
+					case wasSwitchingTab && layout.SideRail:
+						route.focus = layout.Active
+						layout.GridFocus, layout.GridFirst = route.resumeGrid, route.resumeFirst
+					case previousLayout != nil && previousLayout.Active == layout.Active:
+						layout.GridFocus, layout.NavFirst = previousLayout.GridFocus, previousLayout.NavFirst
+						layout.GridFirst, _ = previousLayout.Visible(len(route.rows), beforeFocus)
+					}
+					route.resumeGrid, route.resumeFirst = 0, 0
 					layout.FollowNav(route.focus)
 				}
 			}
@@ -676,10 +710,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if pending == nil {
 					next := layout.Move(len(route.rows), route.focus, action.Kind)
 					if next != route.focus {
-						previous := route.focus
-						route.focus = next
 						previousNavFirst := layout.NavFirst
-						layout.FollowNav(next)
+						previous := route.moveFocus(next)
 						art.sync(ctx, route)
 						area, shift := layout.ScrollRegion(len(route.rows), previous, next, previousNavFirst)
 						if scrollAt != nil && shift == (image.Point{}) {
@@ -708,11 +740,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if pending == nil || refreshing {
 					next := layout.Move(len(route.rows), route.focus, action.Kind)
 					if next != route.focus {
-						previous := route.focus
-						route.focus = next
-						if next >= layout.Nav {
-							layout.BodyFocus = next
-						}
+						previous := route.moveFocus(next)
 						art.sync(ctx, route)
 						damage := musicScreen.DrawFocus(c.frame, view(), *layout, previous, next)
 						if err := present(damage...); err != nil {
@@ -734,7 +762,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						if next < 0 {
 							state.inResults = false
 						} else {
-							route.focus = next
+							route.moveFocus(next)
 						}
 						changed = true
 					case input.Back:
@@ -839,8 +867,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if next == route.focus {
 					continue
 				}
-				previous := route.focus
-				route.focus = next
+				previous := route.moveFocus(next)
 				if route.page.pairing != nil {
 					damage := pairingScreen.DrawFocus(c.frame, c.frame.Bounds(), next)
 					if err := present(damage); err != nil {
@@ -899,18 +926,18 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 									if target == layout.Active {
 										continue
 									}
-									categories[layout.Active] = categoryPosition{loader: route.loader, focus: layout.GridFocus}
+									categories[layout.Active] = categoryPosition{loader: route.loader, focus: layout.GridFocus, first: layout.GridFirst}
 								}
-								loader, resumeGrid := entry.open, 0
-								if saved, ok := categories[target]; ok {
-									loader, resumeGrid = saved.loader, saved.focus
+								saved, ok := categories[target]
+								if !ok {
+									saved.loader = entry.open
 								}
 								if len(routes) == 1 {
-									push(loader, entry.row.Title)
-									current().resumeGrid = resumeGrid
+									push(saved.loader, entry.row.Title)
+									current().resumeGrid, current().resumeFirst = saved.focus, saved.first
 								} else {
 									routes = routes[:2]
-									*current() = catalogRoute{loader: loader, page: catalogPage{title: entry.row.Title}, resumeGrid: resumeGrid}
+									*current() = catalogRoute{loader: saved.loader, page: catalogPage{title: entry.row.Title}, resumeGrid: saved.focus, resumeFirst: saved.first}
 									load()
 								}
 							} else if len(routes) == 1 {

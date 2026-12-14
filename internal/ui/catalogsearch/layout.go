@@ -6,6 +6,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/viewport"
 )
 
 var resultsBounds = image.Rect(theme.SearchResultsLeft, theme.SearchResultsTop, theme.Right, theme.SearchResultsEnd)
@@ -22,6 +23,7 @@ type heading struct {
 }
 
 type Layout struct {
+	ScrollY  int
 	cards    []image.Rectangle
 	headings []heading
 	lines    [][]int
@@ -87,16 +89,26 @@ func (l Layout) Move(index int, kind input.Kind) int {
 	return index
 }
 
-func (l Layout) scroll(focus int) int {
+func (l Layout) Scroll(focus int) int {
 	if len(l.cards) == 0 {
 		return 0
 	}
-	focus = max(focus, 0)
-	return max(0, l.cards[focus].Max.Y-resultsBounds.Max.Y)
+	card := l.cards[max(0, focus)]
+	top := card.Min.Y - resultsBounds.Min.Y
+	if top < l.ScrollY {
+		for _, heading := range l.headings {
+			if heading.y+theme.SearchGroupHeight == card.Min.Y {
+				top -= theme.SearchGroupHeight
+				break
+			}
+		}
+	}
+	total := l.cards[len(l.cards)-1].Max.Y - resultsBounds.Min.Y
+	return viewport.Reveal(l.ScrollY, top, card.Max.Y-resultsBounds.Min.Y, resultsBounds.Dy(), total)
 }
 
 func (l Layout) Visible(focus int) (start, end int) {
-	scroll := l.scroll(focus)
+	scroll := l.Scroll(focus)
 	for i, card := range l.cards {
 		if card.Max.Y > resultsBounds.Min.Y+scroll {
 			start = i

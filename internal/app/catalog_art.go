@@ -61,7 +61,7 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 	if focused.art != nil && !gallery {
 		a.poster = a.load(focused.artID, mediaArtSize(focused), nil)
 	}
-	first := browser.FirstVisible(len(route.page.entries), route.focus)
+	first := browser.FirstVisible(route.first, len(route.page.entries), route.focus)
 	end := min(first+theme.BrowserRows, len(route.page.entries))
 	if layout := route.page.gallery; layout != nil {
 		first, end = layout.Visible(len(route.page.entries), route.focus)

@@ -7,6 +7,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/musicalbum"
 	"github.com/NickBevers/iglo-home/internal/ui/musicdiscovery"
 	"github.com/NickBevers/iglo-home/internal/ui/musicqueue"
+	"github.com/NickBevers/iglo-home/internal/ui/viewport"
 )
 
 type Shelf struct {
@@ -22,6 +23,7 @@ type Layout struct {
 	HeaderSearch bool
 	Shelves      []Shelf
 	BodyFocus    int
+	ScrollY      int
 	Album        *musicalbum.Info
 	Discovery    *musicdiscovery.Info
 	Queue        *musicqueue.Info
@@ -127,15 +129,19 @@ func (l Layout) Walk(visit func(Shelf, int)) {
 
 func (l Layout) Scroll(focus int) int {
 	focus = l.bodyFocus(focus)
-	scroll := 0
+	var top, bottom, total int
 	l.Walk(func(s Shelf, y int) {
+		total = y + s.heading() + s.rows()*s.pitch() - theme.MusicBrowseGap
 		if focus >= s.Start && focus < s.End {
 			row, _ := s.position(focus, focus)
-			bottom := y + s.heading() + row*s.pitch() + s.height()
-			scroll = max(0, bottom-(theme.Bottom-l.top()))
+			top = y + s.heading() + row*s.pitch()
+			bottom = top + s.height()
+			if row == 0 && top < l.ScrollY {
+				top = y
+			}
 		}
 	})
-	return scroll
+	return viewport.Reveal(l.ScrollY, top, bottom, theme.Bottom-l.top(), total)
 }
 
 func (l Layout) Visible(count, focus int) (int, int) {
