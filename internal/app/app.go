@@ -17,9 +17,11 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/music"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 	"github.com/NickBevers/iglo-home/internal/ui/homecards"
 	"github.com/NickBevers/iglo-home/internal/ui/settings"
+	"github.com/NickBevers/iglo-home/internal/ui/setupcard"
 )
 
 type Options struct {
@@ -45,8 +47,8 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		Go:       runtime.Version(),
 		TV:       options.TV,
 	})
-	setSetup(sections, home.Films, "Set jellyfin.url in the settings file to connect to your library.")
-	setSetup(sections, home.Music, "Set music.url in the settings file to connect to iglo-music-player.")
+	setSetup(sections, home.Films, "Connect Iglo Video or Jellyfin in your Iglo Home config.")
+	setSetup(sections, home.Music, "Set the Iglo Music player address in your Iglo Home config.")
 	setSetup(sections, home.Games, "Install Moonlight and set games.host in the settings file to connect to Wolf.")
 	var media [home.SectionCount]catalogLoader
 	sources := dashboardSources{music: options.Music}
@@ -70,11 +72,17 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		media[home.Games] = (gamesScreen{options.Games}).root
 		enableSection(sections, home.Games, "Wolf", "Pair Moonlight and launch games offered by Wolf.")
 	}
+	setup := [home.SectionCount]*setupcard.State{
+		home.Films: {Icon: brandicon.Films, Title: "Connect a video library", Detail: sections[home.Films].Summary,
+			Next: "After configuring a provider, return here to pair or sign in."},
+		home.Music: {Icon: brandicon.Music, Title: "Connect Iglo Music", Detail: sections[home.Music].Summary,
+			Next: "Once connected, use Settings › Music to pair a phone."},
+	}
 	for _, index := range []int{home.Films, home.Music, home.Games} {
 		if media[index] == nil {
 			section := sections[index]
 			media[index] = func(context.Context) (catalogPage, error) {
-				return catalogPage{title: section.Label, notice: section.Summary}, nil
+				return catalogPage{title: section.Label, notice: section.Summary, setup: setup[index]}, nil
 			}
 		}
 	}
@@ -208,7 +216,10 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			view.Section = focus
 			return screen.Present(frame, draw())
 		}
-		return screen.Present(frame, update()...)
+		if damage := update(); len(damage) > 0 {
+			return screen.Present(frame, damage...)
+		}
+		return nil
 	}
 	// A catalog can stay open longer than a pending Dashboard request.
 	// Keep its previous art and start a fresh read on return.
@@ -255,9 +266,10 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if content.Music == data.item {
 				continue
 			}
+			hadTrack := content.Music.Title != ""
 			content.Music = data.item
 			if err := presentDashboardChange(func() []image.Rectangle {
-				return []image.Rectangle{launcher.DrawMusic(frame, content.Music, view.Section)}
+				return launcher.DrawMusicChange(frame, content, view.Section, hadTrack)
 			}); err != nil {
 				return err
 			}

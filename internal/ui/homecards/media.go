@@ -10,11 +10,10 @@ import (
 )
 
 func (s *Screen) DrawMusic(dst *image.RGBA, music Music, focus int) image.Rectangle {
-	area := image.Rect(theme.Left, theme.DashboardMusicTop, theme.Right, theme.DashboardMusicBottom)
-	paint.Fill(dst, area, theme.Background)
 	if music.Title == "" {
-		return area
+		return image.Rectangle{}
 	}
+	area := image.Rect(theme.Left, theme.DashboardMusicTop, theme.Right, theme.DashboardMusicBottom)
 	surface(dst, area, focus == NowPlaying, theme.MusicSurface)
 	inner := area.Inset(theme.DashboardPaneInset)
 	top := (area.Min.Y + area.Max.Y - theme.DashboardMusicCover) / 2
@@ -49,22 +48,45 @@ func (s *Screen) DrawMusic(dst *image.RGBA, music Music, focus int) image.Rectan
 	return area
 }
 
-func (s *Screen) DrawShelf(dst *image.RGBA, content Content, focus int) image.Rectangle {
-	area := image.Rect(theme.Left, theme.DashboardShelfTitle-theme.RailLabelSize, theme.Right, theme.DashboardShelfBottom)
+func (s *Screen) DrawMusicChange(dst *image.RGBA, content Content, focus int, hadTrack bool) []image.Rectangle {
+	if hadTrack == (content.Music.Title != "") {
+		if !hadTrack {
+			return nil
+		}
+		return []image.Rectangle{s.DrawMusic(dst, content.Music, focus)}
+	}
+	top := min(theme.DashboardMusicTop, theme.DashboardShelfTitle-theme.RailLabelSize+theme.DashboardShelfWithoutMusicOffset)
+	area := image.Rect(theme.Left, top, theme.Right, theme.DashboardShelfBottom)
 	paint.Fill(dst, area, theme.Background)
-	s.fonts.Draw(dst, image.Pt(area.Min.X, theme.DashboardShelfTitle), theme.RailLabelSize, theme.Text, "Continue watching")
+	s.DrawMusic(dst, content.Music, focus)
+	s.DrawShelf(dst, content, focus)
+	return []image.Rectangle{area}
+}
+
+func shelfOffset(content Content) int {
+	if content.Music.Title != "" {
+		return 0
+	}
+	return theme.DashboardShelfWithoutMusicOffset
+}
+
+func (s *Screen) DrawShelf(dst *image.RGBA, content Content, focus int) image.Rectangle {
+	offset := shelfOffset(content)
+	area := image.Rect(theme.Left, theme.DashboardShelfTitle-theme.RailLabelSize, theme.Right, theme.DashboardShelfBottom).Add(image.Pt(0, offset))
+	paint.Fill(dst, area, theme.Background)
+	s.fonts.Draw(dst, image.Pt(area.Min.X, theme.DashboardShelfTitle+offset), theme.RailLabelSize, theme.Text, "Continue watching")
 	for i, item := range content.Resume {
-		s.drawResume(dst, item, i, focus == FirstResume+i)
+		s.drawResume(dst, item, i, offset, focus == FirstResume+i)
 	}
 	if len(content.Resume) == 0 {
-		s.drawEmpty(dst, content, focus == FirstResume)
+		s.drawEmpty(dst, content, offset, focus == FirstResume)
 	}
 	return area
 }
 
-func (s *Screen) drawResume(dst *image.RGBA, item Resume, index int, focused bool) image.Rectangle {
+func (s *Screen) drawResume(dst *image.RGBA, item Resume, index, offset int, focused bool) image.Rectangle {
 	x := theme.Left + index*(theme.DashboardTileWidth+theme.DashboardTileGap)
-	box := image.Rect(x, theme.DashboardShelfTop, x+theme.DashboardTileWidth, theme.DashboardShelfBottom)
+	box := image.Rect(x, theme.DashboardShelfTop, x+theme.DashboardTileWidth, theme.DashboardShelfBottom).Add(image.Pt(0, offset))
 	surface(dst, box, focused, theme.SelectedSurface)
 	art := image.Rect(box.Min.X+theme.FocusRing, box.Min.Y+theme.FocusRing, box.Max.X-theme.FocusRing, box.Min.Y+theme.DashboardArtHeight)
 	drawCover(dst, art, item.Artwork)
@@ -80,9 +102,9 @@ func (s *Screen) drawResume(dst *image.RGBA, item Resume, index int, focused boo
 	return box
 }
 
-func (s *Screen) drawEmpty(dst *image.RGBA, content Content, focused bool) {
+func (s *Screen) drawEmpty(dst *image.RGBA, content Content, offset int, focused bool) {
 	state := content.Library
-	area := image.Rect(theme.Left, theme.DashboardShelfTop, theme.Right, theme.DashboardShelfTop+theme.DashboardArtHeight)
+	area := image.Rect(theme.Left, theme.DashboardShelfTop, theme.Right, theme.DashboardShelfTop+theme.DashboardArtHeight).Add(image.Pt(0, offset))
 	surface(dst, area, false, theme.SelectedSurface)
 	title, detail, action := "Nothing to continue yet", "Start a film or episode to pick it up here.", "Browse films"
 	ink := theme.Text
@@ -90,7 +112,7 @@ func (s *Screen) drawEmpty(dst *image.RGBA, content Content, focused bool) {
 	case Loading:
 		title, detail, action = "Loading your library", "", ""
 	case NotConfigured:
-		title, detail, action = "Video library setup needed", "Set up Jellyfin to see your titles here.", ""
+		title, detail, action = "Video library setup needed", "Connect Iglo Video or Jellyfin to see your titles here.", ""
 	case SignIn:
 		title, detail, action = "Sign in to Jellyfin", "Approve the TV on a signed-in device.", "Sign in"
 		if !content.jellyfin() {

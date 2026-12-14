@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/list"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
+	"github.com/NickBevers/iglo-home/internal/ui/setupcard"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
 )
@@ -29,6 +31,7 @@ type Page struct {
 	Section       string
 	Title         string
 	Notice        string
+	Setup         *setupcard.State
 	HeaderFocused bool
 	Rows          []Row
 	Thumbnails    map[string]image.Image
@@ -36,6 +39,7 @@ type Page struct {
 
 type Screen struct {
 	fonts *text.Fonts
+	icons *brandicon.Set
 }
 
 func New() (*Screen, error) {
@@ -43,13 +47,22 @@ func New() (*Screen, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Screen{fonts: fonts}, nil
+	icons, err := brandicon.Load()
+	if err != nil {
+		return nil, err
+	}
+	return &Screen{fonts: fonts, icons: icons}, nil
 }
 
 func (s *Screen) Draw(dst *image.RGBA, page Page, focus int, poster image.Image, now time.Time) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.Background)
 	topbar.DrawLocation(dst, s.fonts, page.Section)
 	topbar.DrawSectionTime(dst, s.fonts, now)
+	if page.Setup != nil {
+		setupcard.Draw(dst, s.fonts, s.icons, *page.Setup)
+		hints.Draw(dst, s.fonts, []hints.Hint{{Key: "Back", Action: "Return"}})
+		return dst.Bounds()
+	}
 	s.fonts.Draw(dst.SubImage(titleBounds()).(*image.RGBA), image.Pt(theme.Left, theme.BrowserTitleY), theme.TitleSize, theme.Text, page.Title)
 	if page.Notice != "" {
 		s.fonts.Draw(dst.SubImage(noticeBounds()).(*image.RGBA), image.Pt(theme.Left, theme.BrowserNoticeY), theme.StatusSize, theme.Secondary, page.Notice)
