@@ -114,26 +114,26 @@ func TestCECAddressAndKeyRepeat(t *testing.T) {
 	for _, step := range []struct {
 		payload []byte
 		offset  time.Duration
-		want    Kind
+		want    Action
 	}{
-		{[]byte{0x08, cecKeyPressed, 0x01}, 0, ""},
-		{[]byte{0x0f, cecKeyPressed, 0x01}, 0, ""},
-		{[]byte{0x04, cecKeyPressed}, 0, ""},
-		{[]byte{0x04, cecKeyPressed, 0x01}, 0, Up},
-		{[]byte{0x04, cecKeyPressed, 0x01}, 200 * time.Millisecond, ""},
-		{[]byte{0x04, cecKeyPressed, 0x01}, 320 * time.Millisecond, Up},
-		{[]byte{0x04, cecKeyPressed, 0x01}, 420 * time.Millisecond, ""},
-		{[]byte{0x04, cecKeyPressed, 0x01}, 450 * time.Millisecond, Up},
-		{[]byte{0x04, cecKeyReleased}, 500 * time.Millisecond, ""},
-		{[]byte{0x04, cecKeyPressed, 0x00}, 520 * time.Millisecond, OK},
-		{[]byte{0x04, cecKeyPressed, 0x00}, 900 * time.Millisecond, ""},
-		{[]byte{0x04, cecKeyPressed, 0x00}, 2 * time.Second, OK},
-		{[]byte{0x04, cecKeyPressed, 0x0d}, 2 * time.Second, Back},
+		{[]byte{0x08, cecKeyPressed, 0x01}, 0, Action{}},
+		{[]byte{0x0f, cecKeyPressed, 0x01}, 0, Action{}},
+		{[]byte{0x04, cecKeyPressed}, 0, Action{}},
+		{[]byte{0x04, cecKeyPressed, 0x01}, 0, Action{Kind: Up}},
+		{[]byte{0x04, cecKeyPressed, 0x01}, 55 * time.Millisecond, Action{Kind: Up, Repeat: true}},
+		{[]byte{0x04, cecKeyPressed, 0x01}, 110 * time.Millisecond, Action{Kind: Up, Repeat: true}},
+		{[]byte{0x04, cecKeyPressed, 0x01}, 165 * time.Millisecond, Action{Kind: Up, Repeat: true}},
+		{[]byte{0x04, cecKeyReleased}, 210 * time.Millisecond, Action{}},
+		{[]byte{0x04, cecKeyPressed, 0x01}, 265 * time.Millisecond, Action{Kind: Up}},
+		{[]byte{0x04, cecKeyPressed, 0x02}, 320 * time.Millisecond, Action{Kind: Down}},
+		{[]byte{0x04, cecKeyPressed, 0x00}, 375 * time.Millisecond, Action{Kind: OK}},
+		{[]byte{0x04, cecKeyPressed, 0x00}, 430 * time.Millisecond, Action{}},
+		{[]byte{0x04, cecKeyPressed, 0x00}, 2 * time.Second, Action{Kind: OK}},
+		{[]byte{0x04, cecKeyPressed, 0x0d}, 2 * time.Second, Action{Kind: Back}},
 	} {
-		stepAction := c.message(step.payload, start+uint64(step.offset))
-		wantRepeat := step.offset == 320*time.Millisecond || step.offset == 450*time.Millisecond
-		if stepAction.Kind != step.want || stepAction.Repeat != wantRepeat {
-			t.Errorf("message % x at %s = %+v, want %q with repeat %t", step.payload, step.offset, stepAction, step.want, wantRepeat)
+		got := c.message(step.payload, start+uint64(step.offset))
+		if got != step.want {
+			t.Errorf("message % x at %s = %+v, want %+v", step.payload, step.offset, got, step.want)
 		}
 	}
 }

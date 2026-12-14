@@ -34,8 +34,6 @@ const (
 	cecSetStreamPath = 0x86
 	cecActiveSource  = 0x82
 
-	cecRepeatDelay = 300 * time.Millisecond
-	cecRepeatRate  = 120 * time.Millisecond
 	cecReleaseWait = 650 * time.Millisecond
 )
 
@@ -91,9 +89,7 @@ type cecEvent struct {
 type cecPress struct {
 	code    byte
 	pressed bool
-	start   uint64
 	seen    uint64
-	emitted uint64
 }
 
 type cecInput struct {
@@ -323,14 +319,14 @@ func (held *cecPress) press(code byte, timestamp uint64) Action {
 	kind := cecBindings[code]
 	if held.pressed && held.code == code && timestamp >= held.seen && timestamp-held.seen <= uint64(cecReleaseWait) {
 		held.seen = timestamp
-		// Some remotes repeat Pressed without a Release. A button like OK
-		// or Play/Pause fires once; direction starts repeating after a hold.
-		if !repeatable(kind) || timestamp-held.start < uint64(cecRepeatDelay) || timestamp-held.emitted < uint64(cecRepeatRate) {
+		// A repeated Pressed frame can be a held arrow or a quick press
+		// whose Release did not arrive. Let menus move on each direction
+		// frame while keeping it marked as a repeat for playback.
+		if !repeatable(kind) {
 			return Action{}
 		}
-		held.emitted = timestamp
 		return Action{Kind: kind, Repeat: true}
 	}
-	*held = cecPress{code: code, pressed: true, start: timestamp, seen: timestamp, emitted: timestamp}
+	*held = cecPress{code: code, pressed: true, seen: timestamp}
 	return Action{Kind: kind}
 }
