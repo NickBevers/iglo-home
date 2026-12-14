@@ -187,3 +187,32 @@ func TestCECIOCTLABI(t *testing.T) {
 		}
 	}
 }
+
+func TestCECAcceleratesOnlySustainedVerticalHolds(t *testing.T) {
+	c := &cecInput{state: CECState{LogicalMask: 1 << 4}}
+	const start = uint64(time.Second)
+	for _, test := range []struct {
+		at    time.Duration
+		frame []byte
+		want  Action
+	}{
+		{0, []byte{0x04, cecKeyPressed, 0x02}, Action{Kind: Down}},
+		{480 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x02}, Action{Kind: Down, Repeat: true}},
+		{600 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x02}, Action{Kind: Down, Repeat: true, VerticalSteps: 2}},
+		{1100 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x02}, Action{Kind: Down, Repeat: true, VerticalSteps: 2}},
+		{1220 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x02}, Action{Kind: Down, Repeat: true, VerticalSteps: 3}},
+		{1250 * time.Millisecond, []byte{0x04, cecKeyReleased}, Action{}},
+		{1300 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x02}, Action{Kind: Down}},
+		{1400 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x01}, Action{Kind: Up}},
+		{1900 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x01}, Action{Kind: Up, Repeat: true}},
+		{2000 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x01}, Action{Kind: Up, Repeat: true, VerticalSteps: 2}},
+		{2700 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x01}, Action{Kind: Up}},
+		{2800 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x03}, Action{Kind: Left}},
+		{3300 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x03}, Action{Kind: Left, Repeat: true}},
+		{3400 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x03}, Action{Kind: Left, Repeat: true}},
+	} {
+		if got := c.message(test.frame, start+uint64(test.at)); got != test.want {
+			t.Errorf("at %s, got %+v, want %+v", test.at, got, test.want)
+		}
+	}
+}
