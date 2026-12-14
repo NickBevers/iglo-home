@@ -45,7 +45,7 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 		return page
 	}
 	appearance := func() settings.AppearanceOptions {
-		return settings.AppearanceOptions{Animated: p.look.animated, Idle: p.look.idle}
+		return settings.AppearanceOptions{Animated: p.look.animated, Idle: p.look.idle, Deep: p.look.deep}
 	}
 	draw := func() image.Rectangle {
 		shown := view
@@ -172,15 +172,18 @@ func (p *settingsPane) apply(ctx context.Context, view settings.View, action inp
 		}
 		return false, ""
 	}
-	if view.InContent && view.Page == settings.Appearance && action.Kind == input.OK {
+	if view.InContent && view.Page == settings.Appearance && action.Kind == input.OK && !action.Repeat {
 		var err error
-		if view.ContentRow == settings.IdleDimming {
+		switch view.ContentRow {
+		case settings.IdleDimming:
 			err = p.look.adjustIdle()
-			if err == nil && p.idle != nil {
-				err = p.idle.SetLevel(*p.look.idle)
-			}
-		} else {
+		case settings.IdleScreen:
+			err = togglePreference(p.look.deepPath(), &p.look.deep)
+		case settings.AnimatedBackground:
 			err = p.look.toggle()
+		}
+		if err == nil && view.ContentRow != settings.AnimatedBackground && p.idle != nil {
+			err = p.idle.SetOLEDSettings(*p.look.idle, p.look.deep)
 		}
 		if err != nil {
 			return true, "Could not save appearance settings."

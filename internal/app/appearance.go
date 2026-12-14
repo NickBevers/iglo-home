@@ -14,42 +14,51 @@ type appearance struct {
 	animated bool
 	idlePath string
 	idle     *oledcare.Level
+	deep     bool
 }
 
 func readAppearance(path string) (appearance, error) {
-	settings := appearance{path: path}
+	animated, err := readToggle(path)
+	return appearance{path: path, animated: animated}, err
+}
+
+func readToggle(path string) (bool, error) {
 	if path == "" {
-		return settings, nil
+		return false, nil
 	}
 	value, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return settings, nil
+		return false, nil
 	}
 	if err != nil {
-		return settings, err
+		return false, err
 	}
 	switch string(value) {
 	case "on\n":
-		settings.animated = true
+		return true, nil
 	case "off\n":
 	default:
-		return settings, errors.New("invalid animated background setting")
+		return false, errors.New("invalid on or off setting")
 	}
-	return settings, nil
+	return false, nil
 }
 
 func (a *appearance) toggle() error {
-	next := !a.animated
-	if a.path != "" {
+	return togglePreference(a.path, &a.animated)
+}
+
+func togglePreference(path string, current *bool) error {
+	next := !*current
+	if path != "" {
 		value := "off"
 		if next {
 			value = "on"
 		}
-		if err := writePreference(a.path, value); err != nil {
+		if err := writePreference(path, value); err != nil {
 			return err
 		}
 	}
-	a.animated = next
+	*current = next
 	return nil
 }
 
@@ -68,7 +77,16 @@ func (a *appearance) loadIdle(path string) error {
 		}
 	}
 	a.idle, a.idlePath = &level, path
-	return nil
+	deep, err := readToggle(a.deepPath())
+	a.deep = deep
+	return err
+}
+
+func (a *appearance) deepPath() string {
+	if a.idlePath == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(a.idlePath), "idle-screen")
 }
 
 func (a *appearance) adjustIdle() error {

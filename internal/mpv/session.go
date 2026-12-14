@@ -59,6 +59,7 @@ type session struct {
 	ended      bool
 	endReason  string
 	timeline   timelineOverlay
+	idle       pausedIdle
 	tracks     *Tracks
 	from, end  float64
 }
@@ -376,6 +377,7 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 	defer seekTimer.Stop()
 	var seekAt <-chan time.Time
 	var burst tapSeek
+	defer s.clearIdle(ctx)
 	for !s.ended {
 		if s.started && s.validateStart != nil {
 			if err := s.validateStart(ctx); err != nil {
@@ -386,6 +388,7 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 				s.notify(Event{Kind: PlaybackStarted})
 			}
 		}
+		s.syncIdle(ctx)
 		if (s.started || (s.loaded && !s.cancelOnOK)) && loadAlarm != nil {
 			load.Stop()
 			loadAlarm = nil
@@ -393,6 +396,8 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-s.idle.tick:
+			s.drawIdle(ctx)
 		case <-hideAt:
 			hide()
 		case <-feedbackAt:
@@ -431,6 +436,9 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 		case action, ok := <-actions:
 			if !ok {
 				actions = nil
+				continue
+			}
+			if s.wakeIdle(ctx, action) {
 				continue
 			}
 			if action.Kind == input.Home {

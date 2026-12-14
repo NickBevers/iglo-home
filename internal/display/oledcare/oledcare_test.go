@@ -16,7 +16,7 @@ import (
 func TestDimPreservesChangesAndRestoresOriginal(t *testing.T) {
 	backend := imagedisplay.New()
 	screen := New(backend)
-	if err := screen.SetLevel(Strong); err != nil {
+	if err := screen.SetOLEDSettings(Strong, false); err != nil {
 		t.Fatal(err)
 	}
 	frame := image.NewRGBA(display.Bounds())
@@ -47,7 +47,7 @@ func TestDimPreservesChangesAndRestoresOriginal(t *testing.T) {
 func TestWakeConsumesNavigationAndRepeats(t *testing.T) {
 	backend := imagedisplay.New()
 	screen := New(backend)
-	if err := screen.SetLevel(Medium); err != nil {
+	if err := screen.SetOLEDSettings(Medium, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := screen.Present(image.NewRGBA(display.Bounds())); err != nil {
@@ -74,7 +74,7 @@ func TestWakeConsumesNavigationAndRepeats(t *testing.T) {
 
 func TestDimSuspendsWhileDisplayIsReleased(t *testing.T) {
 	screen := New(imagedisplay.New())
-	if err := screen.SetLevel(Strong); err != nil {
+	if err := screen.SetOLEDSettings(Strong, false); err != nil {
 		t.Fatal(err)
 	}
 	frame := image.NewRGBA(display.Bounds())
@@ -129,5 +129,47 @@ func TestDecoratorMaintainsHDRPlaybackInterfaces(t *testing.T) {
 	}
 	if err := output.Acquire(); err != nil || screen.released {
 		t.Fatalf("could not restore the menu display: %v", err)
+	}
+}
+
+func TestDarkIdleScreen(t *testing.T) {
+	for _, level := range []Level{Strong, Off} {
+		t.Run(level.String(), func(t *testing.T) {
+			backend := imagedisplay.New()
+			screen := New(backend)
+			if err := screen.SetOLEDSettings(level, true); err != nil {
+				t.Fatal(err)
+			}
+			frame := image.NewRGBA(display.Bounds())
+			frame.SetRGBA(0, 0, theme.Text)
+			if err := screen.Present(frame); err != nil {
+				t.Fatal(err)
+			}
+			at := func(x, y int) color.RGBA { return backend.Snapshot(image.Rect(x, y, x+1, y+1)).RGBAAt(x, y) }
+			start := screen.lastInput.Add(5 * time.Minute)
+			if after, err := screen.advance(start.Add(-time.Second)); err != nil || after != time.Second || at(0, 0) == theme.OLEDBlack {
+				t.Fatalf("before idle: %v, %v, %v", after, err, at(0, 0))
+			}
+			if after, err := screen.advance(start); err != nil || after != 30*time.Second || at(0, 0) != theme.OLEDBlack {
+				t.Fatalf("idle: %v, %v, %v", after, err, at(0, 0))
+			}
+			x, y := theme.Width/2, theme.Height/2
+			if at(x, y) != theme.OLEDMark {
+				t.Fatal("missing center mark")
+			}
+			frame.SetRGBA(0, 0, theme.Focus)
+			if err := screen.Present(frame, image.Rect(0, 0, 1, 1)); err != nil || at(0, 0) != theme.OLEDBlack {
+				t.Fatalf("background update leaked: %v", err)
+			}
+			if _, err := screen.advance(start.Add(30 * time.Second)); err != nil || at(x, y) != theme.OLEDBlack {
+				t.Fatalf("old mark still visible: %v", err)
+			}
+			if at(screen.mark.Min.X+theme.OLEDMarkWidth/2, screen.mark.Min.Y+theme.OLEDMarkHeight/2) != theme.OLEDMark {
+				t.Fatal("missing new mark")
+			}
+			if woke, err := screen.activity(start.Add(time.Minute)); !woke || err != nil || at(0, 0) != theme.Focus {
+				t.Fatalf("wake did not restore latest frame: %v, %v", woke, err)
+			}
+		})
 	}
 }

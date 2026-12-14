@@ -193,3 +193,31 @@ func TestPlaybackDefaultsConfirmAndCancel(t *testing.T) {
 		})
 	}
 }
+
+func TestIdleScreenSettingSavesAcrossRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "idle-dimming")
+	for _, want := range []bool{false, true, true, false} {
+		idle := oledcare.New(imagedisplay.New())
+		actions := make(chan input.Action, 10)
+		var look appearance
+		if err := look.loadIdle(path); err != nil {
+			t.Fatal(err)
+		}
+		if look.deep != want {
+			for _, kind := range []input.Kind{input.Up, input.OK, input.Right, input.OK, input.Down, input.Down, input.OK} {
+				actions <- input.Action{Kind: kind}
+			}
+			actions <- input.Action{Kind: input.OK, Repeat: true}
+		}
+		close(actions)
+		if err := Run(t.Context(), idle.Output(), actions, Options{IdleDisplay: idle, IdlePath: path}); err != nil {
+			t.Fatal(err)
+		}
+		if level, deep := idle.OLEDSettings(); level != oledcare.Strong || deep != want {
+			t.Fatalf("wanted Strong and dark screen %v, got %v and %v", want, level, deep)
+		}
+		if err := look.loadIdle(path); err != nil || look.deep != want {
+			t.Fatalf("saved dark idle screen: %v, %v", look.deep, err)
+		}
+	}
+}

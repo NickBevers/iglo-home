@@ -12,6 +12,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/idlemark"
 )
 
 type Level uint8
@@ -27,6 +28,8 @@ var labels = [...]string{"Off", "Light", "Medium", "Strong"}
 var brightness = [...]int{100, 72, 48, 25}
 
 func (l Level) String() string { return labels[l] }
+
+func (l Level) Brightness() int { return brightness[l] }
 
 func (l Level) Next() Level { return (l + 1) % Level(len(labels)) }
 
@@ -45,6 +48,8 @@ type Screen struct {
 	mu         sync.Mutex
 	changed    chan struct{}
 	level      Level
+	deep       bool
+	mark       image.Rectangle
 	lastInput  time.Time
 	released   bool
 	step       int
@@ -55,18 +60,25 @@ func New(output display.Display) *Screen {
 	return &Screen{output: output, changed: make(chan struct{}, 1)}
 }
 
-func (s *Screen) SetLevel(level Level) error {
+func (s *Screen) OLEDSettings() (Level, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.step != 0 {
+	return s.level, s.deep
+}
+
+func (s *Screen) SetOLEDSettings(level Level, deep bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.step != 0 || !s.mark.Empty() {
 		if err := s.output.Present(s.last); err != nil {
 			return err
 		}
 		s.step = 0
+		s.mark = image.Rectangle{}
 	}
-	s.level = level
+	s.level, s.deep = level, deep
 	s.lastInput = time.Now()
-	if level == Off {
+	if level == Off && !deep {
 		s.last, s.dark = nil, nil
 	}
 	s.notify()
@@ -86,7 +98,7 @@ func (s *Screen) Present(frame *image.RGBA, regions ...image.Rectangle) error {
 	if s.released {
 		return nil
 	}
-	if s.level == Off || frame == nil || frame.Bounds() != display.Bounds() {
+	if (s.level == Off && !s.deep) || frame == nil || frame.Bounds() != display.Bounds() {
 		return s.output.Present(frame, regions...)
 	}
 	if s.last == nil {
@@ -98,6 +110,9 @@ func (s *Screen) Present(frame *image.RGBA, regions ...image.Rectangle) error {
 		for _, region := range damage(frame, regions) {
 			draw.Draw(s.last, region, frame, region.Min, draw.Src)
 		}
+	}
+	if !s.mark.Empty() {
+		return nil
 	}
 	if s.step == 0 {
 		return s.output.Present(frame, regions...)
@@ -116,7 +131,7 @@ func (s *Screen) presentDimmed(step int, regions []image.Rectangle) error {
 	if s.dark == nil {
 		s.dark = image.NewRGBA(s.last.Bounds())
 	}
-	percent := 100 - (100-brightness[s.level])*step/theme.OLEDFadeSteps
+	percent := 100 - (100-s.level.Brightness())*step/theme.OLEDFadeSteps
 	var scales [256]uint8
 	for value := range scales {
 		scales[value] = uint8(value * percent / 100)
@@ -198,18 +213,30 @@ func (s *Screen) activity(now time.Time) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.lastInput = now
-	if s.step == 0 {
+	if s.step == 0 && s.mark.Empty() {
 		return false, nil
 	}
 	s.step = 0
+	s.mark = image.Rectangle{}
 	return true, s.output.Present(s.last)
 }
 
 func (s *Screen) advance(now time.Time) (time.Duration, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.level == Off || s.released || s.last == nil {
+	if (s.level == Off && !s.deep) || s.released || s.last == nil {
 		return 0, nil
+	}
+	var untilDeep time.Duration
+	if s.deep {
+		untilDeep = s.lastInput.Add(theme.OLEDDeepDelay).Sub(now)
+		if untilDeep <= 0 {
+			elapsed := -untilDeep
+			return theme.OLEDMoveInterval - elapsed%theme.OLEDMoveInterval, s.presentMark(int(elapsed / theme.OLEDMoveInterval))
+		}
+		if s.level == Off {
+			return untilDeep, nil
+		}
 	}
 	begin := s.lastInput.Add(theme.OLEDIdleDelay)
 	elapsed := now.Sub(begin)
@@ -224,7 +251,30 @@ func (s *Screen) advance(now time.Time) (time.Duration, error) {
 		s.step = step
 	}
 	if step == theme.OLEDFadeSteps {
-		return 0, nil
+		return untilDeep, nil
 	}
 	return begin.Add(time.Duration(step) * theme.OLEDFadeInterval).Sub(now), nil
+}
+
+// Reuse the dimmed frame. Only the two mark regions change after entry.
+func (s *Screen) presentMark(position int) error {
+	next := idlemark.Bounds(position)
+	if s.mark == next {
+		return nil
+	}
+	if s.dark == nil {
+		s.dark = image.NewRGBA(s.last.Bounds())
+	}
+	previous := s.mark
+	clearArea := previous
+	if previous.Empty() {
+		clearArea = s.dark.Bounds()
+	}
+	draw.Draw(s.dark, clearArea, image.NewUniform(theme.OLEDBlack), image.Point{}, draw.Src)
+	idlemark.Draw(s.dark, next)
+	s.mark = next
+	if previous.Empty() {
+		return s.output.Present(s.dark)
+	}
+	return s.output.Present(s.dark, previous, next)
 }

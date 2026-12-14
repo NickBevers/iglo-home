@@ -185,6 +185,9 @@ func (p *Player) playAttempt(ctx context.Context, request Request, actions <-cha
 		})
 		defer session.close()
 		session.cancelOnOK = ready != nil
+		if screen, ok := p.Display.(idleSettings); ok {
+			session.idle.level, session.idle.deep = screen.OLEDSettings()
+		}
 		if scanout {
 			session.validateStart = func(ctx context.Context) error {
 				if err := session.validateHDRDecoder(ctx, signal); err != nil {
