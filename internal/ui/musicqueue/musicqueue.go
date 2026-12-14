@@ -4,6 +4,7 @@ package musicqueue
 import (
 	"image"
 	"image/color"
+	"image/draw"
 	"strconv"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
@@ -11,20 +12,34 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
-const ControlCount = 2
-
 type Info struct {
 	Shuffle, Repeat, RepeatOne bool
 	Current, Count             int
-	Playing                    bool
+	Playing, Actions, Opening  bool
+	Artist                     string
+}
+
+// Shade darkens the uncovered part of the parent frame once when the drawer opens.
+func Shade(dst *image.RGBA) {
+	area := dst.Bounds()
+	area.Max.X = theme.MusicQueueLeft
+	draw.Draw(dst, area, image.NewUniform(color.RGBA{A: theme.MusicQueueScrim}), image.Point{}, draw.Over)
+}
+
+func Panel(dst *image.RGBA) image.Rectangle {
+	panel := dst.Bounds()
+	panel.Min.X = theme.MusicQueueLeft
+	paint.Fill(dst, panel, theme.MusicBackground)
+	paint.Fill(dst, image.Rect(panel.Min.X, panel.Min.Y, panel.Min.X+theme.HintCapBorder, panel.Max.Y), theme.MusicRangeTrack)
+	return panel
 }
 
 func Draw(dst *image.RGBA, info Info, focus int, regular, bold *text.Fonts) image.Rectangle {
 	right := theme.Right
-	top := theme.MusicBrowseTop
-	area := image.Rect(theme.Left, top, right, top+theme.MusicQueueHeading)
+	top := theme.SafeY
+	area := image.Rect(theme.MusicQueueLeft+theme.MusicQueueInset, top, right, top+theme.MusicQueueHeading)
 	paint.Fill(dst, area, theme.MusicBackground)
-	shuffle := button(right-2*theme.MusicQueueControl-theme.MusicBrowseGap, top)
+	shuffle := button(right-2*theme.MusicQueueControl-theme.MusicQueueGap, top)
 	repeat := button(right-theme.MusicQueueControl, top)
 
 	count := strconv.Itoa(info.Count) + " tracks"
@@ -46,11 +61,12 @@ func Draw(dst *image.RGBA, info Info, focus int, regular, bold *text.Fonts) imag
 		}
 	}
 	centerY := top + theme.MusicQueueControl/2
-	countX := shuffle.Min.X - theme.MusicBrowseGap - regular.Width(theme.MinText, count)
+	countX := shuffle.Min.X - theme.MusicQueueGap - regular.Width(theme.MinText, count)
 	regular.Draw(dst, image.Pt(countX, regular.CenteredBaseline(theme.MinText, centerY, count)), theme.MinText, theme.MusicMuted, count)
-	bold.Draw(dst, image.Pt(area.Min.X, bold.CenteredBaseline(theme.StatusSize, centerY, "Up next")), theme.StatusSize, theme.MusicText, "Up next")
+	bold.Draw(dst, image.Pt(area.Min.X, bold.CenteredBaseline(theme.HeaderSize, centerY, "Queue")), theme.HeaderSize, theme.MusicText, "Queue")
 	DrawShuffle(dst, shuffle.Min.Add(shuffle.Size().Div(2)), control(dst, shuffle, focus == 0, info.Shuffle))
 	repeatIcon(dst, repeat.Min.Add(repeat.Size().Div(2)), control(dst, repeat, focus == 1, info.Repeat), info.RepeatOne)
+
 	return area
 }
 

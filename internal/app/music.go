@@ -13,7 +13,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/music"
 	"github.com/NickBevers/iglo-home/internal/theme"
-	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/musicbrowse"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-music/api"
@@ -24,7 +23,10 @@ type musicScreen struct{ client *music.Client }
 func (m musicScreen) entry(ctx context.Context) (catalogPage, error) {
 	state, err := m.client.State(ctx)
 	if err == nil && (state.State == api.Playing || state.State == api.Loading) {
-		return m.nowPlaying(ctx)
+		// Only choose the opening screen once. A pause must leave the player visible.
+		page, err := m.nowPlaying(ctx)
+		page.refreshLoader = m.nowPlaying
+		return page, err
 	}
 	return m.library(ctx)
 }
@@ -43,7 +45,7 @@ func (m musicScreen) library(ctx context.Context) (catalogPage, error) {
 	layout := &musicbrowse.Layout{HeaderSearch: true}
 	page := catalogPage{title: "Iglo Music", musicBrowse: layout, entries: []catalogEntry{
 		link("Now playing", "", m.nowPlaying),
-		link("Queue", "", m.queue),
+		m.queueLink(),
 		link("All albums", "", m.albums),
 		link("Songs", "", m.trackPage("Songs", m.client.Tracks)),
 		link("Artists", "", m.artists),
@@ -170,8 +172,7 @@ func musicPage(page catalogPage, columns int) catalogPage {
 func (m musicScreen) nowPlaying(ctx context.Context) (catalogPage, error) {
 	player := &musicplayer.State{}
 	page := catalogPage{title: "Now playing", refresh: 2 * time.Second, player: player, entries: []catalogEntry{
-		{row: browser.Row{Title: "Now playing"}, reload: true},
-		link("Queue", "", m.queue),
+		m.queueLink(),
 		link("Library", "", m.library),
 	}}
 	state, err := m.client.State(ctx)
@@ -225,7 +226,7 @@ func (m musicScreen) queueTrack(track api.Track, index int) catalogLoader {
 		if err != nil {
 			return catalogPage{}, err
 		}
-		page := catalogPage{title: track.Title}
+		page := queueActions(track.Title, track.Artist)
 		if index >= len(state.Queue) || state.Queue[index].ID != track.ID {
 			page.notice = "The queue changed. Return to the queue to select a track."
 			return page, nil
@@ -243,7 +244,7 @@ func (m musicScreen) queueTrack(track api.Track, index int) catalogLoader {
 				return action(ctx)
 			}
 		}
-		page.entries = append(page.entries, m.cover(track.AlbumID, m.playAction("Play this track", guard(func(ctx context.Context) error { return m.client.Jump(ctx, index) }))))
+		page.entries = append(page.entries, m.playAction("Play this track", guard(func(ctx context.Context) error { return m.client.Jump(ctx, index) })))
 		if index > 0 {
 			page.entries = append(page.entries, m.act("Move up", guard(func(ctx context.Context) error { return m.client.Move(ctx, index, index-1) })))
 		}
@@ -251,6 +252,7 @@ func (m musicScreen) queueTrack(track api.Track, index int) catalogLoader {
 			page.entries = append(page.entries, m.act("Move down", guard(func(ctx context.Context) error { return m.client.Move(ctx, index, index+1) })))
 		}
 		page.entries = append(page.entries, m.act("Remove from queue", guard(func(ctx context.Context) error { return m.client.Remove(ctx, index) })))
+		page.musicBrowse.Shelves = queueRows(0, len(page.entries))
 		return page, nil
 	}
 }

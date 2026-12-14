@@ -27,8 +27,12 @@ const (
 )
 
 const (
-	MusicQueueHeading = 70
-	MusicQueueControl = 54
+	MusicQueueLeft    = MusicPanelLeft - MusicControlGap
+	MusicQueueInset   = 40
+	MusicQueueHeading = 140
+	MusicQueueControl = 76
+	MusicQueueGap     = 28
+	MusicQueueScrim   = 150
 	MusicQueueGlyph   = 14
 	MusicQueueStroke  = 4
 

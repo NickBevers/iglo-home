@@ -187,28 +187,27 @@ var (
 
 // Music uses the dark palette of the dedicated Iglo Music web player.
 const (
-	MusicTabsTop       = 156
-	MusicTabsWidth     = 780
-	MusicTabHeight     = 72
-	MusicTabGap        = 12
-	MusicCoverTop      = 294
-	MusicCoverSize     = 580
-	MusicPanelLeft     = Left + MusicCoverSize + 104
-	MusicTitleTop      = 385
-	MusicTitleSize     = 72
-	MusicMetaSize      = 36
-	MusicArtistY       = 462
-	MusicAlbumY        = 510
-	MusicProgressY     = 576
-	MusicProgressH     = 10
-	MusicTimeY         = 632
-	MusicControlsY     = 690
-	MusicControlSize   = 100
-	MusicControlGap    = 32
-	MusicControlLabelY = 846
-	MusicNoticeY       = 932
-	MusicIconSize      = 30
-	MusicIconStroke    = 6
+	MusicShortcutTop    = 890
+	MusicShortcutHeight = 76
+	MusicLibraryWidth   = 210
+	MusicCoverTop       = 294
+	MusicCoverSize      = 580
+	MusicPanelLeft      = Left + MusicCoverSize + 104
+	MusicTitleTop       = 385
+	MusicTitleSize      = 72
+	MusicMetaSize       = 36
+	MusicArtistY        = 462
+	MusicAlbumY         = 510
+	MusicProgressY      = 576
+	MusicProgressH      = 10
+	MusicTimeY          = 632
+	MusicControlsY      = 690
+	MusicControlSize    = 100
+	MusicControlGap     = 32
+	MusicControlLabelY  = 846
+	MusicNoticeY        = 1012
+	MusicIconSize       = 30
+	MusicIconStroke     = 6
 )
 
 var (
