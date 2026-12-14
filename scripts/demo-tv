@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+revision=${IGLO_TV_REVISION:-a402b881ac2fe6791737cd46b0d8b6145f8a1f54}
+config=
+clip=
+open_browser=true
+while (( $# )); do
+    case $1 in
+        --config) (( $# > 1 )) || { echo 'Provide a path after --config.' >&2; exit 2; }; config=$2; shift ;;
+        --clip) (( $# > 1 )) || { echo 'Provide a local file after --clip.' >&2; exit 2; }; clip=$2; shift ;;
+        --no-open) open_browser=false ;;
+        -h|--help)
+            echo 'Usage: ./scripts/demo-tv [--config FILE] [--clip FILE] [--no-open]'
+            echo 'Sample libraries and a separate temporary state directory are used by default.'
+            exit 0 ;;
+        *) printf 'Unknown option %s\n' "$1" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+if [[ -n $clip ]]; then
+    [[ -f $clip ]] || { echo 'The clip must be a readable local file.' >&2; exit 2; }
+    command -v mpv >/dev/null || { echo 'Install mpv to use --clip.' >&2; exit 2; }
+fi
+
+umask 077
+revision=$(git -C "$root" rev-parse --verify "$revision^{commit}")
+cache=${IGLO_DEMO_CACHE:-${TMPDIR:-/tmp}/iglo-home-desktop-$UID}
+mkdir -p "$cache"
+[[ -O $cache && ! -L $cache ]] || { echo "Use a demo cache directory that you own." >&2; exit 1; }
+scratch=$(mktemp -d "$cache/run.XXXXXXXX")
+app_pid=
+fixture_pid=
+cleanup() {
+    [[ -z $app_pid ]] || kill "$app_pid" 2>/dev/null || true
+    [[ -z $fixture_pid ]] || kill "$fixture_pid" 2>/dev/null || true
+    [[ -z $app_pid ]] || wait "$app_pid" 2>/dev/null || true
+    [[ -z $fixture_pid ]] || wait "$fixture_pid" 2>/dev/null || true
+    rm -rf -- "$scratch"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+binary="$cache/iglo-home-$revision-$(uname -s)-$(uname -m)"
+if [[ ! -x $binary ]]; then
+    echo "Building TV revision ${revision:0:8} for this computer…"
+    git clone --quiet --shared --no-checkout "$root" "$scratch/source"
+    git -C "$scratch/source" checkout --quiet --detach "$revision"
+    (
+        cd "$scratch/source"
+        unset GOOS GOARCH
+        export GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/NickBevers/iglo-music" CGO_ENABLED=0
+        go build -o "$scratch/iglo-home" ./cmd/iglo-home
+    )
+    mv -f -- "$scratch/iglo-home" "$binary"
+fi
+
+wait_for_file() {
+    local file=$1 pid=$2 logfile=$3
+    for ((attempt=0; attempt<150; attempt++)); do
+        [[ ! -s $file ]] || return 0
+        if ! kill -0 "$pid" 2>/dev/null; then break; fi
+        sleep 0.1
+    done
+    cat "$logfile" >&2
+    return 1
+}
+
+if [[ -z $config ]]; then
+    config="$scratch/demo.json"
+    PYTHONDONTWRITEBYTECODE=1 python3 "$root/scripts/desktop-demo/server.py" "$scratch" "$root/internal/ui/homecards/forest.jpg" >"$scratch/fixture.log" 2>&1 &
+    fixture_pid=$!
+    wait_for_file "$config" "$fixture_pid" "$scratch/fixture.log"
+fi
+
+"$binary" -display web -listen 127.0.0.1:0 -config "$config" -play "$clip" >"$scratch/app.log" 2>&1 &
+app_pid=$!
+url=
+for ((attempt=0; attempt<150; attempt++)); do
+    url=$(sed -n 's/.*Web display at //p' "$scratch/app.log")
+    if [[ -n $url ]] && curl --silent --fail --max-time 1 "$url" >/dev/null; then break; fi
+    url=
+    if ! kill -0 "$app_pid" 2>/dev/null; then cat "$scratch/app.log" >&2; exit 1; fi
+    sleep 0.1
+done
+[[ -n $url ]] || { cat "$scratch/app.log" >&2; exit 1; }
+
+printf 'Iglo Home TV build %s\n%s\n' "${revision:0:8}" "$url"
+printf '%s\n' 'Arrows move. Enter opens. Esc goes back. Home returns to the dashboard.' 'Keep this Terminal open. Press Ctrl-C to stop.'
+if [[ -n $clip ]]; then
+    echo 'Press F10 from the dashboard to play the local clip.'
+fi
+if "$open_browser"; then
+    if command -v open >/dev/null 2>&1; then
+        open -a Firefox "$url" 2>/dev/null || open "$url" || true
+    elif command -v xdg-open >/dev/null 2>&1; then
+        xdg-open "$url" >/dev/null 2>&1 || true
+    fi
+fi
+wait "$app_pid"
