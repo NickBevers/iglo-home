@@ -74,6 +74,9 @@ func TestMusicHomeSurfacesArtworkAndAlbumShowsItsCover(t *testing.T) {
 	if err != nil || len(allAlbums.entries) != 2 || !allAlbums.musicBrowse.Shelves[0].Cards {
 		t.Fatal("All albums did not open the complete album grid")
 	}
+	if got := allAlbums.musicBrowse.Shelves[0].Columns; got != 5 {
+		t.Fatalf("All albums has %d columns, want 5", got)
+	}
 	search := home.entries[home.musicBrowse.SearchIndex()]
 	if search.row.Title != "Search" || search.open == nil {
 		t.Fatal("Music Home has no header search action")

@@ -3,16 +3,20 @@ package theme
 import "image/color"
 
 const (
-	MusicBrowseTop         = 218
-	MusicBrowseHeading     = 48
-	MusicBrowseSongHeight  = 99
-	MusicBrowseCardHeight  = 372
-	MusicBrowseCoverHeight = 284
-	MusicBrowseGap         = 18
-	MusicBrowseDot         = 5
-	MusicBrowseInset       = 12
-	MusicBrowseTabsTop     = FilmRailTop
-	MusicBrowseTabsHeight  = 56
+	MusicBrowseTop           = 218
+	MusicBrowseHeading       = 48
+	MusicBrowseSongHeight    = 99
+	MusicBrowseCardHeight    = (Bottom - MusicBrowseTop - MusicBrowseGap) / 2
+	MusicBrowseCoverHeight   = 284
+	MusicBrowseGap           = 18
+	MusicBrowseDot           = 5
+	MusicBrowseInset         = 12
+	MusicBrowseEmptyMark     = 320
+	MusicBrowseEmptyOpacity  = 96
+	MusicBrowsePlaylistMark  = 190
+	MusicBrowseDurationInset = 20
+	MusicBrowseTabsTop       = FilmRailTop
+	MusicBrowseTabsHeight    = 56
 )
 
 const (
@@ -28,7 +32,8 @@ const (
 	MusicQueueGlyph   = 14
 	MusicQueueStroke  = 4
 
-	MusicDiscoveryCardHeight = 282
+	MusicDiscoveryTop        = MusicBrowseTabsTop
+	MusicDiscoveryCardHeight = (Bottom - MusicDiscoveryTop - 2*MusicBrowseGap) / 3
 	MusicDiscoveryHeroHeight = 242
 	MusicDiscoveryInset      = 30
 	MusicDiscoveryArtSize    = 210
