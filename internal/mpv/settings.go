@@ -7,8 +7,10 @@ import (
 	"strings"
 
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/playback/ass"
 	"github.com/NickBevers/iglo-home/internal/ui/playback/settings"
+	"github.com/NickBevers/iglo-home/internal/ui/viewport"
 	"golang.org/x/text/language"
 	"golang.org/x/text/language/display"
 )
@@ -17,6 +19,7 @@ type playbackSettings struct {
 	open     bool
 	audio    bool
 	focus    int
+	first    int
 	status   string
 	list     []mpvTrack
 	options  []settings.Option
@@ -37,7 +40,7 @@ func (m *playbackSettings) observe(data json.RawMessage) {
 		m.refresh()
 		for i, option := range m.options {
 			if option.ID == focused {
-				m.focus = i
+				m.setFocus(i)
 				return
 			}
 		}
@@ -78,18 +81,23 @@ func (m *playbackSettings) refresh() {
 	m.revision++
 }
 
+func (m *playbackSettings) setFocus(index int) {
+	m.focus = min(max(0, index), max(0, len(m.options)-1))
+	m.first = viewport.Reveal(m.first, m.focus, m.focus+1, theme.PlaybackSettingsRows, len(m.options))
+}
+
 func (m *playbackSettings) focusActive() {
-	m.focus = 0
 	for i, option := range m.options {
 		if option.Active {
-			m.focus = i
-			break
+			m.setFocus(i)
+			return
 		}
 	}
+	m.setFocus(0)
 }
 
 func (m *playbackSettings) begin() {
-	m.open, m.audio, m.status = true, false, ""
+	m.open, m.audio, m.status, m.first = true, false, "", 0
 	m.refresh()
 	m.focusActive()
 }
@@ -100,7 +108,7 @@ func (m *playbackSettings) end() {
 }
 
 func (m *playbackSettings) panel() settings.Panel {
-	return settings.Panel{Audio: m.audio, Options: m.options, Focus: m.focus, Status: m.status}
+	return settings.Panel{Audio: m.audio, Options: m.options, Focus: m.focus, First: m.first, Status: m.status}
 }
 
 func (s *session) changePlaybackSettings(ctx context.Context, action input.Action) error {
@@ -110,14 +118,14 @@ func (s *session) changePlaybackSettings(ctx context.Context, action input.Actio
 	case input.Left, input.Right:
 		audio := action.Kind == input.Right
 		if audio != m.audio {
-			m.audio = audio
+			m.audio, m.first = audio, 0
 			m.refresh()
 			m.focusActive()
 		}
 	case input.Up:
-		m.focus = max(0, m.focus-1)
+		m.setFocus(m.focus - 1)
 	case input.Down:
-		m.focus = min(max(0, len(m.options)-1), m.focus+1)
+		m.setFocus(m.focus + 1)
 	case input.OK:
 		if action.Repeat || len(m.options) == 0 {
 			return nil

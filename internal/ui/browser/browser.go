@@ -14,6 +14,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/setupcard"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
+	"github.com/NickBevers/iglo-home/internal/ui/viewport"
 )
 
 type Row struct {
@@ -33,6 +34,7 @@ type Page struct {
 	Notice        string
 	Setup         *setupcard.State
 	HeaderFocused bool
+	First         int
 	Rows          []Row
 	Thumbnails    map[string]image.Image
 }
@@ -67,8 +69,9 @@ func (s *Screen) Draw(dst *image.RGBA, page Page, focus int, poster image.Image,
 	if page.Notice != "" {
 		s.fonts.Draw(dst.SubImage(noticeBounds()).(*image.RGBA), image.Pt(theme.Left, theme.BrowserNoticeY), theme.StatusSize, theme.Secondary, page.Notice)
 	}
-	for i := FirstVisible(len(page.Rows), focus); i < min(FirstVisible(len(page.Rows), focus)+theme.BrowserRows, len(page.Rows)); i++ {
-		s.drawRow(dst, page, page.Rows[i], i-FirstVisible(len(page.Rows), focus), i == focus)
+	first := FirstVisible(page.First, len(page.Rows), focus)
+	for i := first; i < min(first+theme.BrowserRows, len(page.Rows)); i++ {
+		s.drawRow(dst, page, page.Rows[i], i-first, i == focus)
 	}
 	s.DrawDetails(dst, page, focus, poster)
 	if len(page.Rows) > 0 {
@@ -80,7 +83,8 @@ func (s *Screen) Draw(dst *image.RGBA, page Page, focus int, poster image.Image,
 }
 
 func (s *Screen) DrawFocus(dst *image.RGBA, page Page, previous, focus int) []image.Rectangle {
-	before, after := FirstVisible(len(page.Rows), previous), FirstVisible(len(page.Rows), focus)
+	before := FirstVisible(page.First, len(page.Rows), previous)
+	after := FirstVisible(page.First, len(page.Rows), focus)
 	if before == after {
 		return []image.Rectangle{
 			s.drawRow(dst, page, page.Rows[previous], previous-before, false),
@@ -133,7 +137,7 @@ func (s *Screen) DrawChanges(dst *image.RGBA, before, after Page, focus int, pos
 		s.fonts.Draw(dst.SubImage(area).(*image.RGBA), image.Pt(theme.Left, theme.BrowserNoticeY), theme.StatusSize, theme.Secondary, after.Notice)
 		changes = append(changes, area)
 	}
-	first := FirstVisible(len(after.Rows), focus)
+	first := FirstVisible(after.First, len(after.Rows), focus)
 	for i := first; i < min(first+theme.BrowserRows, len(after.Rows)); i++ {
 		if before.Rows[i] != after.Rows[i] {
 			changes = append(changes, s.drawRow(dst, after, after.Rows[i], i-first, i == focus))
@@ -182,7 +186,7 @@ func (s *Screen) drawRow(dst *image.RGBA, page Page, row Row, index int, focused
 
 // DrawThumbnail redraws only visible rows that use the changed artwork.
 func (s *Screen) DrawThumbnail(dst *image.RGBA, page Page, focus int, key string) []image.Rectangle {
-	first := FirstVisible(len(page.Rows), focus)
+	first := FirstVisible(page.First, len(page.Rows), focus)
 	var damage []image.Rectangle
 	for i := first; i < min(first+theme.BrowserRows, len(page.Rows)); i++ {
 		if page.Rows[i].ArtKey == key {
@@ -193,8 +197,8 @@ func (s *Screen) DrawThumbnail(dst *image.RGBA, page Page, focus int, key string
 }
 
 // FirstVisible gives the first row in the viewport for a focused index.
-func FirstVisible(length, focus int) int {
-	return min(max(0, focus-theme.BrowserRows+1), max(0, length-theme.BrowserRows))
+func FirstVisible(first, length, focus int) int {
+	return viewport.Reveal(first, focus, focus+1, theme.BrowserRows, length)
 }
 
 func titleBounds() image.Rectangle {

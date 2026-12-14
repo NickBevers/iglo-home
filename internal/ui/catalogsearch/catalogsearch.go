@@ -98,7 +98,7 @@ func (s *Screen) DrawResults(dst *image.RGBA, view View) image.Rectangle {
 		}
 		return area
 	}
-	scroll := view.Layout.scroll(view.Selected)
+	scroll := view.Layout.Scroll(view.Selected)
 	for _, heading := range view.Layout.headings {
 		y := heading.y - scroll
 		if y >= resultsBounds.Min.Y && y < resultsBounds.Max.Y {
@@ -114,7 +114,7 @@ func (s *Screen) DrawResults(dst *image.RGBA, view View) image.Rectangle {
 }
 
 func (s *Screen) DrawResultFocus(dst *image.RGBA, before View, view View) []image.Rectangle {
-	if before.Layout.scroll(before.Selected) != view.Layout.scroll(view.Selected) {
+	if before.Layout.Scroll(before.Selected) != view.Layout.Scroll(view.Selected) {
 		return []image.Rectangle{s.DrawResults(dst, view)}
 	}
 	if before.Focus == view.Focus {
@@ -123,7 +123,7 @@ func (s *Screen) DrawResultFocus(dst *image.RGBA, before View, view View) []imag
 	var damage []image.Rectangle
 	for _, i := range []int{before.Focus, view.Focus} {
 		if i >= 0 {
-			box := view.Layout.cards[i].Sub(image.Pt(0, view.Layout.scroll(view.Selected)))
+			box := view.Layout.cards[i].Sub(image.Pt(0, view.Layout.Scroll(view.Selected)))
 			if box.In(resultsBounds) {
 				row := view.Rows[i]
 				s.drawCard(dst, box, row, view.Art[row.ArtKey], i == view.Focus)
@@ -139,7 +139,7 @@ func (s *Screen) DrawArtwork(dst *image.RGBA, view View, key string) []image.Rec
 }
 
 func (s *Screen) drawCards(dst *image.RGBA, view View, key string) []image.Rectangle {
-	scroll := view.Layout.scroll(view.Selected)
+	scroll := view.Layout.Scroll(view.Selected)
 	var damage []image.Rectangle
 	for i, card := range view.Layout.cards {
 		if key != "" && view.Rows[i].ArtKey != key {

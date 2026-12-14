@@ -4,6 +4,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/filmempty"
+	"github.com/NickBevers/iglo-home/internal/ui/viewport"
 )
 
 type Landing struct {
@@ -26,6 +27,7 @@ type Layout struct {
 	NavFirst           int
 	SideRail           bool
 	GridFocus          int
+	GridFirst          int
 	TabsOnly           bool
 	EpisodeOrder       bool
 	Cards              Cards
@@ -98,14 +100,15 @@ func (l Layout) Visible(count, focus int) (start, end int) {
 		if focus < first {
 			focus = l.GridFocus
 		}
-		start := max(first, focus-theme.FilmSeriesRows+1)
+		row := focus - first
+		start = first + viewport.Reveal(l.GridFirst-first, row, row+1, theme.FilmSeriesRows, count-first)
 		return start, min(start+theme.FilmSeriesRows, count)
 	}
 	if l.Landing != nil {
 		return l.Navigation, count
 	}
 	if l.Results != nil {
-		return l.Results.visible(focus)
+		return l.Results.visible(l.GridFirst, focus)
 	}
 	if l.SideRail && focus < l.Navigation {
 		focus = max(l.Navigation, min(count-1, l.GridFocus))
@@ -115,10 +118,11 @@ func (l Layout) Visible(count, focus int) (start, end int) {
 	if l.Cards == Rows {
 		rows = theme.FilmListRows
 	}
-	first := index / columns
-	if l.Cards == Rows {
-		first = max(0, first-rows+1)
-	}
+	// A second poster row can peek into view. Only complete cards can take focus.
+	complete := min(rows, (l.scrollBounds().Dy()+theme.FilmGap)/(l.cardHeight()+theme.FilmGap))
+	row := index / columns
+	total := (count - l.Navigation + columns - 1) / columns
+	first := viewport.Reveal((l.GridFirst-l.Navigation)/columns, row, row+1, complete, total)
 	start = l.Navigation + first*columns
 	return start, min(start+rows*columns, count)
 }

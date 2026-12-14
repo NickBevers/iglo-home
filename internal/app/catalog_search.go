@@ -73,9 +73,13 @@ func (r *catalogRoute) updateSearch(page catalogPage, err error) {
 	}
 	state.count = 0
 	state.partial = false
-	r.focus, state.inResults = nextFocus, false
 	groups, entries := splitSearchResults(page)
-	state.layout = catalogsearch.NewLayout(groups)
+	layout := catalogsearch.NewLayout(groups)
+	if more {
+		layout.ScrollY = state.layout.Scroll(r.focus)
+	}
+	state.layout = layout
+	r.focus, state.inResults = nextFocus, false
 	r.page.entries = entries
 	r.rows = make([]browser.Row, len(entries))
 	for i, entry := range entries {
