@@ -10,8 +10,7 @@ const (
 	MusicPairAddressY     = 807
 	MusicPairFingerprintY = 858
 	MusicPairStatusY      = 925
-	MusicPairStatusWidth  = 144
-	MusicPairStatusGap    = 12
+	MusicPairStatusWidth  = 420
 	MusicPairStatusHeight = 54
 	MusicPairMessageWidth = 1000
 	MusicPairActionWidth  = 310

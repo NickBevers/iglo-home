@@ -18,7 +18,7 @@ type Info struct {
 }
 
 func DrawHero(dst *image.RGBA, info Info, cover image.Image, regular, bold *text.Fonts) image.Rectangle {
-	box := image.Rect(theme.Left, theme.MusicBrowseTop, theme.Right, theme.MusicBrowseTop+theme.MusicDiscoveryHeroHeight)
+	box := image.Rect(theme.Left, theme.MusicDiscoveryTop, theme.Right, theme.MusicDiscoveryTop+theme.MusicDiscoveryHeroHeight)
 	drawSurface(dst, box, cover, info.Title, false, true)
 	left := box.Min.X + theme.MusicDiscoveryInset
 	top := box.Min.Y + theme.MusicDiscoveryInset

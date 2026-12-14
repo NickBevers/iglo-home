@@ -49,7 +49,7 @@ func Draw(dst *image.RGBA, info Info, focus int, regular, bold *text.Fonts) imag
 	countX := shuffle.Min.X - theme.MusicBrowseGap - regular.Width(theme.MinText, count)
 	regular.Draw(dst, image.Pt(countX, regular.CenteredBaseline(theme.MinText, centerY, count)), theme.MinText, theme.MusicMuted, count)
 	bold.Draw(dst, image.Pt(area.Min.X, bold.CenteredBaseline(theme.StatusSize, centerY, "Up next")), theme.StatusSize, theme.MusicText, "Up next")
-	shuffleIcon(dst, shuffle.Min.Add(shuffle.Size().Div(2)), control(dst, shuffle, focus == 0, info.Shuffle))
+	DrawShuffle(dst, shuffle.Min.Add(shuffle.Size().Div(2)), control(dst, shuffle, focus == 0, info.Shuffle))
 	repeatIcon(dst, repeat.Min.Add(repeat.Size().Div(2)), control(dst, repeat, focus == 1, info.Repeat), info.RepeatOne)
 	return area
 }
@@ -70,7 +70,7 @@ func control(dst *image.RGBA, box image.Rectangle, focus, on bool) color.RGBA {
 	return ink
 }
 
-func shuffleIcon(dst *image.RGBA, center image.Point, ink color.RGBA) {
+func DrawShuffle(dst *image.RGBA, center image.Point, ink color.RGBA) {
 	r := theme.MusicQueueGlyph
 	path(dst, center, ink, image.Pt(-r, -r+4), image.Pt(-r/2, -r+4), image.Pt(r/2, r-4), image.Pt(r, r-4))
 	path(dst, center, ink, image.Pt(-r, r-4), image.Pt(-r/2, r-4), image.Pt(r/2, -r+4), image.Pt(r, -r+4))

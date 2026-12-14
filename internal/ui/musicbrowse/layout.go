@@ -95,7 +95,10 @@ func (l Layout) top() int {
 		return theme.MusicBrowseTop + theme.MusicQueueHeading
 	}
 	if l.Discovery != nil {
-		return theme.MusicBrowseTop + theme.MusicDiscoveryHeroHeight + theme.MusicBrowseGap
+		return theme.MusicDiscoveryTop + theme.MusicDiscoveryHeroHeight + theme.MusicBrowseGap
+	}
+	if l.Nav == 0 && len(l.Shelves) > 0 && l.Shelves[0].Directory != "" {
+		return theme.MusicDiscoveryTop
 	}
 	return theme.MusicBrowseTop
 }
@@ -156,7 +159,8 @@ func (s Shelf) visibleWithin(y, scroll, focus, height int) (int, int) {
 		first := s.firstColumn(focus)
 		return s.Start + first*s.RowsPerColumn, min(s.End, s.Start+(first+s.Columns)*s.RowsPerColumn)
 	}
-	a := max(0, (scroll-top)/s.pitch())
+	// Skip the preceding row when the viewport starts in the gap.
+	a := max(0, (scroll-top+theme.MusicBrowseGap)/s.pitch())
 	b := min(s.rows(), (scroll+height-top+s.pitch()-1)/s.pitch())
 	return min(s.End, s.Start+a*s.Columns), min(s.End, s.Start+max(0, b)*s.Columns)
 }

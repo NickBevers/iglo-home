@@ -71,9 +71,6 @@ func (s *Screen) Draw(dst *image.RGBA, state State, message string, loading bool
 		drawQR(dst, state.qr)
 		s.center(dst, s.bold, theme.MusicPairAddressY, theme.StatusSize, state.Address)
 		s.center(dst, s.regular, theme.MusicPairFingerprintY, theme.MinText, state.Fingerprint)
-		prefix := "Expires in"
-		x := theme.Width/2 - s.regular.Width(theme.StatusSize, prefix)
-		s.regular.Draw(dst, image.Pt(x, s.regular.CenteredBaseline(theme.StatusSize, theme.MusicPairStatusY, prefix)), theme.StatusSize, theme.MusicText, prefix)
 		s.DrawCountdown(dst, remaining)
 	default:
 		s.center(dst, s.bold, theme.Height/2, theme.HeaderSize, "Code expired")
@@ -91,12 +88,11 @@ func (s *Screen) Draw(dst *image.RGBA, state State, message string, loading bool
 }
 
 func (s *Screen) DrawCountdown(dst *image.RGBA, remaining int) image.Rectangle {
-	x := theme.Width/2 + theme.MusicPairStatusGap
 	y := theme.MusicPairStatusY - theme.MusicPairStatusHeight/2
-	area := image.Rect(x, y, x+theme.MusicPairStatusWidth, y+theme.MusicPairStatusHeight)
+	area := centeredBox(theme.MusicPairStatusWidth, y, theme.MusicPairStatusHeight)
 	paint.Fill(dst, area, theme.MusicBackground)
-	value := fmt.Sprintf("%d:%02d", remaining/60, remaining%60)
-	s.regular.Draw(dst, image.Pt(x, s.regular.CenteredBaseline(theme.StatusSize, theme.MusicPairStatusY, value)), theme.StatusSize, theme.MusicText, value)
+	value := fmt.Sprintf("Expires in %d:%02d", remaining/60, remaining%60)
+	s.center(dst, s.regular, theme.MusicPairStatusY, theme.StatusSize, value)
 	return area
 }
 

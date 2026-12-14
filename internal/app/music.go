@@ -108,7 +108,7 @@ func (m musicScreen) library(ctx context.Context) (catalogPage, error) {
 	case len(page.entries) > layout.Nav:
 		page.initialFocus = layout.Nav
 	case tracksErr != nil || albumsErr != nil || playlistsErr != nil:
-		page.notice = "Could not load the music library."
+		page.notice = "Music library unavailable. Check your connection."
 	default:
 		page.notice = "Your library is empty."
 	}
@@ -158,15 +158,11 @@ func trackIDs(tracks []api.Track) []string {
 	return ids
 }
 
-func musicPage(page catalogPage, cards bool) catalogPage {
-	columns := 1
-	if cards {
-		columns = 4
-	}
+func musicPage(page catalogPage, columns int) catalogPage {
 	page = musicEmpty(page)
 	page.musicBrowse = &musicbrowse.Layout{}
 	if len(page.entries) > 0 {
-		page.musicBrowse.Shelves = []musicbrowse.Shelf{{Start: 0, End: len(page.entries), Columns: columns, Cards: cards}}
+		page.musicBrowse.Shelves = []musicbrowse.Shelf{{Start: 0, End: len(page.entries), Columns: columns, Cards: columns > 1}}
 	}
 	return page
 }
@@ -265,7 +261,7 @@ func (m musicScreen) albums(ctx context.Context) (catalogPage, error) {
 	for _, album := range values {
 		page.entries = append(page.entries, m.albumLink(album))
 	}
-	return musicPage(page, true), err
+	return musicPage(page, 5), err
 }
 
 func (m musicScreen) albumLink(album api.Album) catalogEntry {
@@ -282,14 +278,16 @@ func (m musicScreen) playlists(ctx context.Context) (catalogPage, error) {
 	for _, playlist := range values {
 		page.entries = append(page.entries, m.playlistLink(playlist))
 	}
-	return musicPage(page, true), err
+	return musicPage(page, 4), err
 }
 
 func (m musicScreen) playlistLink(playlist api.Playlist) catalogEntry {
-	return link(playlist.Name, fmt.Sprintf("%d tracks", playlist.Count), m.trackPage(playlist.Name, func(ctx context.Context) ([]api.Track, error) {
+	entry := link(playlist.Name, fmt.Sprintf("%d tracks", playlist.Count), m.trackPage(playlist.Name, func(ctx context.Context) ([]api.Track, error) {
 		value, err := m.client.Playlist(ctx, playlist.Name)
 		return value.Tracks, err
 	}))
+	entry.row.Kind = "Playlist"
+	return entry
 }
 func (m musicScreen) search(query string) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
@@ -335,7 +333,7 @@ func (m musicScreen) trackPage(title string, fetch func(context.Context) ([]api.
 		tracks, err := fetch(ctx)
 		page := catalogPage{title: title}
 		if err != nil || len(tracks) == 0 {
-			return musicPage(page, false), err
+			return musicPage(page, 1), err
 		}
 		ids := trackIDs(tracks)
 		page.entries = m.collectionActions(ids)
@@ -351,13 +349,17 @@ func (m musicScreen) trackPage(title string, fetch func(context.Context) ([]api.
 }
 
 func (m musicScreen) collectionActions(ids []string) []catalogEntry {
-	return []catalogEntry{
+	actions := []catalogEntry{
 		m.playAction("Play all", func(ctx context.Context) error { return m.client.Play(ctx, api.PlayRequest{Tracks: ids}) }),
 		m.playAction("Shuffle", func(ctx context.Context) error {
 			return m.client.Play(ctx, api.PlayRequest{Tracks: ids, Shuffle: true})
 		}),
 		m.act("Add to queue", func(ctx context.Context) error { return m.client.Add(ctx, api.AddRequest{Tracks: ids}) }),
 	}
+	actions[0].row.Kind = musicbrowse.PlayAll
+	actions[1].row.Kind = musicbrowse.Shuffle
+	actions[2].row.Kind = musicbrowse.AddToQueue
+	return actions
 }
 
 func (m musicScreen) trackLink(track api.Track, ids []string, index int) catalogEntry {

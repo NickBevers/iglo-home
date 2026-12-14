@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/headersearch"
 	"github.com/NickBevers/iglo-home/internal/ui/musicalbum"
@@ -16,7 +17,10 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
-type Screen struct{ regular, bold *text.Fonts }
+type Screen struct {
+	regular, bold *text.Fonts
+	icons         *brandicon.Set
+}
 
 func New() (*Screen, error) {
 	regular, err := text.New()
@@ -27,7 +31,11 @@ func New() (*Screen, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Screen{regular, bold}, nil
+	icons, err := brandicon.Load()
+	if err != nil {
+		return nil, err
+	}
+	return &Screen{regular, bold, icons}, nil
 }
 
 func (s *Screen) Draw(dst *image.RGBA, page browser.Page, l Layout, focus int, now time.Time) image.Rectangle {
@@ -99,7 +107,11 @@ func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, l Layout, focus int
 	end := l.tabCount()
 
 	for i, row := range page.Rows[:end] {
+		icon := actionIcon(row.Kind)
 		width := s.bold.Width(theme.MinText, row.Title) + 4*theme.MusicBrowseInset
+		if icon != nil {
+			width += theme.MusicIconSize + theme.MusicBrowseInset
+		}
 		box := image.Rect(x, area.Min.Y, x+width, area.Max.Y)
 		ink := theme.MusicText
 		if l.Queue != nil && i == 1 {
@@ -113,6 +125,10 @@ func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, l Layout, focus int
 			drawPill(dst, box, i == focus)
 		}
 		label := image.Rect(box.Min.X+2*theme.MusicBrowseInset, box.Min.Y, box.Max.X-2*theme.MusicBrowseInset, box.Max.Y)
+		if icon != nil {
+			icon(dst, image.Pt(label.Min.X+theme.MusicIconSize/2, box.Min.Y+box.Dy()/2), ink)
+			label.Min.X += theme.MusicIconSize + theme.MusicBrowseInset
+		}
 		s.bold.Draw(dst, image.Pt(label.Min.X, s.bold.CenteredBaseline(theme.MinText, box.Min.Y+box.Dy()/2, row.Title)), theme.MinText, ink, row.Title)
 		x = box.Max.X + theme.MusicBrowseGap
 	}
@@ -127,6 +143,10 @@ func (s *Screen) drawBrowse(dst *image.RGBA, page browser.Page, l Layout, focus 
 	area := browseArea(l)
 	paint.Fill(dst, area, theme.MusicBackground)
 	if len(l.Shelves) == 0 || len(page.Rows) == l.Nav {
+		if l.HeaderSearch && l.Queue == nil && page.Notice != "" {
+			s.drawLibraryStatus(dst, area, page.Notice)
+			return area
+		}
 		s.line(dst, s.bold, area, area.Min.Y+theme.MusicBrowseHeading/2, theme.StatusSize, page.Notice, false)
 		return area
 	}
@@ -224,9 +244,14 @@ func (s *Screen) drawRow(dst *image.RGBA, row browser.Row, cover image.Image, sh
 		side := min(inner.Dx(), theme.MusicBrowseCoverHeight)
 		left := inner.Min.X + (inner.Dx()-side)/2
 		art := image.Rect(left, inner.Min.Y, left+side, inner.Min.Y+side)
-		musiccover.Draw(dst, art, cover)
+		if row.Kind == "Playlist" && cover == nil {
+			paint.Rounded(dst, art, theme.RowRadius, theme.MusicRaised)
+			s.icons.Draw(dst, art.Inset((art.Dx()-theme.MusicBrowsePlaylistMark)/2), brandicon.Music)
+		} else {
+			musiccover.Draw(dst, art, cover)
+		}
 		s.line(dst, s.bold, inner, art.Max.Y+theme.MinText/2+theme.MusicBrowseInset, theme.MinText, row.Title, false)
-		s.line(dst, s.regular, inner, art.Max.Y+3*theme.MinText/2+theme.MusicBrowseInset, theme.MinText, row.Detail, true)
+		s.line(dst, s.regular, inner, art.Max.Y+3*theme.MinText/2+theme.MusicBrowseGap, theme.MinText, row.Detail, true)
 		return box.Intersect(dst.Bounds())
 	}
 	if row.ArtKey != "" {
@@ -235,6 +260,9 @@ func (s *Screen) drawRow(dst *image.RGBA, row browser.Row, cover image.Image, sh
 		inner.Min.X = art.Max.X + theme.MusicBrowseGap
 	}
 	if row.Kind == "Track" {
+		if queue == nil {
+			inner.Max.X -= theme.MusicBrowseDurationInset
+		}
 		width := s.regular.Width(theme.MinText, row.Summary)
 		end := image.Rect(inner.Max.X-width, inner.Min.Y, inner.Max.X, inner.Max.Y)
 		s.line(dst, s.regular, end, box.Min.Y+box.Dy()/2, theme.MinText, row.Summary, true)

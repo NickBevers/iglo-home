@@ -52,3 +52,25 @@ func TestHeaderSearchKeepsTheSongSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestArtistDirectoryShowsThreeCompleteRowsAndScrolls(t *testing.T) {
+	const count = 16
+	shelf := Shelf{Columns: 3, End: count, Directory: "Artist"}
+	layout := Layout{Shelves: []Shelf{shelf}}
+	focus := 1
+	for _, want := range []int{4, 7, 10, 13, 15} {
+		focus = layout.Move(count, focus, input.Down)
+		if focus != want {
+			t.Fatalf("focus = %d, want %d", focus, want)
+		}
+		first, end := layout.Visible(count, focus)
+		wantFirst := max(0, (focus/3-2)*3)
+		if first != wantFirst || end != min(count, wantFirst+9) {
+			t.Fatalf("at %d, visible range = [%d, %d)", focus, first, end)
+		}
+		top := layout.top() + wantFirst/3*shelf.pitch() - layout.Scroll(focus)
+		if top < layout.top() || top+2*shelf.pitch()+shelf.height() > theme.Bottom {
+			t.Fatalf("at %d, first row starts at %d, three complete rows must fit", focus, top)
+		}
+	}
+}
