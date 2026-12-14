@@ -18,27 +18,49 @@ func (f *films) series(client video.Catalog, series video.Item) catalogLoader {
 		resumeCtx, cancel := context.WithTimeout(ctx, theme.FilmSeriesResumeTimeout)
 		defer cancel()
 		resume := make(chan []video.Item, 1)
-		go func() {
+		go func(result chan<- []video.Item) {
 			page, _ := client.ContinueWatching(resumeCtx, "", filmPageSize)
-			resume <- page.Items
-		}()
+			result <- page.Items
+		}(resume)
+		// Some browse responses omit the synopsis. Give details the same
+		// deadline as resume to bound the wait for optional metadata.
+		current := series
+		current.Overview = strings.TrimSpace(series.Overview)
+		var details chan string
+		if current.Overview == "" {
+			details = make(chan string, 1)
+			go func(result chan<- string) {
+				item, err := client.Item(resumeCtx, series.ID)
+				if err != nil {
+					result <- ""
+					return
+				}
+				result <- strings.TrimSpace(item.Overview)
+			}(details)
+		}
 		seasons, err := client.Seasons(ctx, series.ID)
 		if err != nil {
 			return catalogPage{}, err
 		}
-		if len(seasons.Items) == 0 {
-			return f.seriesPage(client, series, nil, video.Page{}, video.Item{}, 0, ""), nil
-		}
 		var remembered []video.Item
-		select {
-		case remembered = <-resume:
-		case <-resumeCtx.Done():
-			if err := ctx.Err(); err != nil {
-				return catalogPage{}, err
+		for details != nil || len(seasons.Items) > 0 && resume != nil {
+			select {
+			case current.Overview = <-details:
+				details = nil
+			case remembered = <-resume:
+				resume = nil
+			case <-resumeCtx.Done():
+				if err := ctx.Err(); err != nil {
+					return catalogPage{}, err
+				}
+				details, resume = nil, nil
 			}
 		}
+		if len(seasons.Items) == 0 {
+			return f.seriesPage(client, current, nil, video.Page{}, video.Item{}, 0, ""), nil
+		}
 		active, candidate := seriesResume(series, seasons.Items, remembered)
-		return f.loadSeason(ctx, client, series, seasons.Items, active, "", candidate)
+		return f.loadSeason(ctx, client, current, seasons.Items, active, "", candidate)
 	}
 }
 
@@ -141,7 +163,7 @@ func (f *films) seriesPage(client video.Catalog, series video.Item, seasons []vi
 		page.filmSeriesArt = art
 	}
 	state := &filmgallery.Series{Poster: page.filmSeriesArt.artID, ActionCount: len(prefix) - len(seasons),
-		Metadata: seriesMetadata(series.Year, len(seasons))}
+		Metadata: seriesMetadata(series.Year, len(seasons)), Overview: series.Overview}
 	page.gallery = &filmgallery.Layout{Navigation: len(seasons), Active: active, TabsOnly: true, Series: state}
 	page.gallery.FollowNav(active)
 	page.initialFocus = active

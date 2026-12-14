@@ -64,3 +64,16 @@ func TestEpisodeDetailKeepsPlaybackChoices(t *testing.T) {
 		t.Fatalf("next episode = %+v, %v", nextPage.detail, err)
 	}
 }
+
+func TestFilmSynopsisFallsBackToBrowse(t *testing.T) {
+	film := video.Item{ID: "film", Title: "The Forest", Kind: video.Film}
+	client := &detailCatalog{items: map[string]video.Item{film.ID: film}}
+	film.Overview = "A journey through the forest."
+	page, err := newFilms(FilmsOptions{}).detail(client, film, nil, 0)(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.detail.Overview != film.Overview {
+		t.Fatalf("synopsis = %q, want %q", page.detail.Overview, film.Overview)
+	}
+}

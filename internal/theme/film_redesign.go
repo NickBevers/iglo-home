@@ -11,6 +11,8 @@ const (
 	FilmSeriesEpisodesLeft  = Left + FilmSeriesWidth + FilmSeriesGap
 	FilmSeriesPosterWidth   = 292
 	FilmSeriesPosterHeight  = FilmSeriesPosterWidth * 3 / 2
+	FilmSeriesCompactWidth  = 196
+	FilmSeriesSynopsisLine  = 36
 	FilmSeriesTitleSize     = 44
 	FilmSeriesTitleLine     = 50
 	FilmSeriesSummaryGap    = 28
@@ -35,11 +37,10 @@ const (
 
 const (
 	FilmLandingResumeTop       = FilmRailTop + 54
-	FilmLandingResumeArtHeight = 166
-	FilmLandingResumeHeight    = 250
-	FilmLandingNextTop         = FilmLandingResumeTop + FilmLandingResumeHeight + 58
-	FilmLandingRecentTop       = FilmLandingNextTop + FilmLandingResumeHeight + 58
-	FilmLandingRecentHeight    = Bottom - FilmLandingRecentTop
+	FilmLandingResumeArtHeight = 150
+	FilmLandingResumeHeight    = FilmLandingResumeArtHeight + 84
+	FilmLandingShelfGap        = 74
+	FilmLandingRecentHeight    = Bottom - FilmLandingResumeTop - 2*(FilmLandingResumeHeight+FilmLandingShelfGap)
 	FilmLandingRecentArtHeight = FilmLandingRecentHeight - 84
 	FilmLandingCardTitleSize   = 30
 	FilmLandingHeadingGap      = 16

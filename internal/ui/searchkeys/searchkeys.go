@@ -144,8 +144,13 @@ func drawKey(dst *image.RGBA, fonts *text.Fonts, index int, focused bool) image.
 	}
 	paint.Outlined(dst, bounds, theme.RowRadius, width, border, fill)
 	key := keys[index]
+	anchor := key
+	// Keep the command labels on a shared baseline despite the descender in Space.
+	if index >= rowStarts[len(rowStarts)-2] {
+		anchor = keys[Submit]
+	}
 	start := image.Pt(bounds.Min.X+(bounds.Dx()-fonts.Width(theme.MinText, key))/2,
-		fonts.CenteredBaseline(theme.MinText, (bounds.Min.Y+bounds.Max.Y)/2, key))
+		fonts.CenteredBaseline(theme.MinText, (bounds.Min.Y+bounds.Max.Y)/2, anchor))
 	fonts.Draw(dst, start, theme.MinText, theme.Text, key)
 	return bounds
 }

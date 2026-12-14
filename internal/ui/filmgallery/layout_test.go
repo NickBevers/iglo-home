@@ -119,3 +119,23 @@ func TestUpFromFirstPosterRowFocusesHeaderSearch(t *testing.T) {
 		t.Fatalf("Left from Search focused %d instead of the active category", got)
 	}
 }
+
+func TestLandingUsesTheHeightOfEachShelf(t *testing.T) {
+	for _, ends := range [][3]int{{0, 0, 0}, {1, 1, 2}, {0, 1, 2}, {1, 2, 3}} {
+		layout := Layout{Landing: &Landing{ResumeEnd: ends[0], NextEnd: ends[1]}}
+		tops := layout.landingTops(ends[2])
+		shelves := layout.landingShelves(ends[2])
+		for i := range 2 {
+			height := theme.FilmLandingResumeHeight
+			if shelves[i] == shelves[i+1] {
+				height = theme.FilmLandingEmptyHeight
+			}
+			if gap := tops[i+1] - tops[i] - height; gap != theme.FilmLandingShelfGap {
+				t.Fatalf("shelves %v have gap %d after shelf %d", ends, gap, i)
+			}
+		}
+		if tops[2]+theme.FilmLandingRecentHeight > theme.Bottom {
+			t.Fatalf("last shelf leaves the safe area for %v", ends)
+		}
+	}
+}

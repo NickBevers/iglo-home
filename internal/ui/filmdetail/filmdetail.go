@@ -137,6 +137,10 @@ func (s *Screen) Draw(dst *image.RGBA, state State, focus int, poster, backdrop 
 		overviewY += spacing
 	}
 	lines := s.fonts.Wrap(size, body.Dx(), state.Overview)
+	if !state.Episode && len(lines) > 0 {
+		line(s.bold, dst, body, overviewY, theme.MinText, theme.Focus, "Synopsis")
+		overviewY += spacing
+	}
 	visible := max(0, (theme.Bottom-overviewY)/spacing+1)
 	for i, summary := range lines[:min(visible, len(lines))] {
 		if i+1 == visible && visible < len(lines) {
