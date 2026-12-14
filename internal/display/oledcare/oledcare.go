@@ -66,6 +66,13 @@ func (s *Screen) OLEDSettings() (Level, bool) {
 	return s.level, s.deep
 }
 
+// AllowMotion is false while OLED care is obscuring the menu.
+func (s *Screen) AllowMotion() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.step == 0 && s.mark.Empty() && !s.released
+}
+
 func (s *Screen) SetOLEDSettings(level Level, deep bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
