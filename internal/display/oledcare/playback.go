@@ -29,6 +29,7 @@ func (s *Screen) release(release func() error) error {
 	}
 	s.released = true
 	s.step = 0
+	s.mark = image.Rectangle{}
 	s.last = nil
 	s.dark = nil
 	s.notify()

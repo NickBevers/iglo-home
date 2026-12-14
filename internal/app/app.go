@@ -97,7 +97,7 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	if err := look.loadIdle(options.IdlePath); err != nil {
 		return err
 	}
-	if err := options.IdleDisplay.SetLevel(*look.idle); err != nil {
+	if err := options.IdleDisplay.SetOLEDSettings(*look.idle, look.deep); err != nil {
 		return err
 	}
 	ctx, stop := context.WithCancel(ctx)

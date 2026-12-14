@@ -70,11 +70,13 @@ func (p Pages) Actions(section int) []Page {
 const (
 	AnimatedBackground = iota
 	IdleDimming
+	IdleScreen
 )
 
 type AppearanceOptions struct {
 	Animated bool
 	Idle     *oledcare.Level
+	Deep     bool
 }
 
 type View struct {
@@ -102,10 +104,10 @@ func (v View) Move(kind input.Kind, hasIdle bool, actions []Page) View {
 	if v.Page == Appearance {
 		switch kind {
 		case input.Up:
-			v.ContentRow = AnimatedBackground
+			v.ContentRow = max(AnimatedBackground, v.ContentRow-1)
 		case input.Down:
 			if hasIdle {
-				v.ContentRow = IdleDimming
+				v.ContentRow = min(IdleScreen, v.ContentRow+1)
 			}
 		}
 		return v
@@ -280,8 +282,14 @@ func (s *Screen) drawAppearance(dst *image.RGBA, view View, appearance Appearanc
 	row := image.Rect(theme.FilmRailContentLeft, theme.SettingsRailContentY, theme.Right, theme.SettingsRailContentY+theme.SettingsToggleRow)
 	focused := view.InContent && !view.HeaderFocused && view.ContentRow == AnimatedBackground
 	s.preferenceRow(dst, row, focused)
-	enabled := appearance.Animated
+	s.toggleSwitch(dst, row, appearance.Animated)
 	s.rowLabel(dst, row.Inset(theme.SettingsRowPad), "Animated background", "Animate the background on the Home dashboard.")
+	if appearance.Idle != nil {
+		s.drawOLEDCare(dst, row.Max.Y+theme.SettingsGroupGap/2, appearance, view)
+	}
+}
+
+func (s *Screen) toggleSwitch(dst *image.RGBA, row image.Rectangle, enabled bool) {
 	at := image.Pt(row.Max.X-theme.SettingsRowPad-theme.SettingsSwitchWidth, row.Min.Y+(row.Dy()-theme.SettingsSwitchHeight)/2)
 	track := image.Rectangle{Min: at, Max: at.Add(image.Pt(theme.SettingsSwitchWidth, theme.SettingsSwitchHeight))}
 	trackFill, knobInk, labelInk, label := theme.SettingsSwitchOff, theme.Text, theme.Secondary, "Off"
@@ -295,9 +303,6 @@ func (s *Screen) drawAppearance(dst *image.RGBA, view View, appearance Appearanc
 	paint.Rounded(dst, knob, knob.Dy()/2, knobInk)
 	status := image.Rect(track.Min.X-theme.SettingsSwitchLabelWidth, row.Min.Y, track.Min.X-theme.SettingsSwitchLabelGap, row.Max.Y)
 	s.line(s.bold, dst, status, theme.SettingsBodyText, labelInk, label, true)
-	if appearance.Idle != nil {
-		s.drawOLEDCare(dst, row.Max.Y+theme.SettingsGroupGap/2, *appearance.Idle, view.InContent && !view.HeaderFocused && view.ContentRow == IdleDimming)
-	}
 }
 
 func (s *Screen) preferenceRow(dst *image.RGBA, row image.Rectangle, focused bool) {
@@ -308,7 +313,9 @@ func (s *Screen) preferenceRow(dst *image.RGBA, row image.Rectangle, focused boo
 	paint.Outlined(dst, row, theme.SettingsRadius, stroke, border, fill)
 }
 
-func (s *Screen) drawOLEDCare(dst *image.RGBA, bottom int, level oledcare.Level, focused bool) {
+func (s *Screen) drawOLEDCare(dst *image.RGBA, bottom int, appearance AppearanceOptions, view View) {
+	level := *appearance.Idle
+	focused := view.InContent && !view.HeaderFocused && view.ContentRow == IdleDimming
 	y := bottom + theme.SettingsOLEDGap
 	s.bold.Draw(dst, image.Pt(theme.FilmRailContentLeft, y+theme.SettingsSectionText), theme.SettingsSectionText, theme.Text, "OLED care")
 	y += theme.SettingsSectionHeight
@@ -323,6 +330,12 @@ func (s *Screen) drawOLEDCare(dst *image.RGBA, bottom int, level oledcare.Level,
 		ink = theme.Secondary
 	}
 	s.line(s.bold, dst, levelArea, theme.SettingsLabelText, ink, level.String(), true)
+	row = row.Add(image.Pt(0, row.Dy()+theme.SettingsGroupGap/2))
+	s.preferenceRow(dst, row, view.InContent && !view.HeaderFocused && view.ContentRow == IdleScreen)
+	content = row.Inset(theme.SettingsRowPad)
+	content.Max.X -= theme.SettingsSwitchWidth + theme.SettingsSwitchLabelWidth
+	s.rowLabel(dst, content, "Dark idle screen", "After 5 minutes, show a faint moving Iglo mark. Music keeps playing.")
+	s.toggleSwitch(dst, row, appearance.Deep)
 	if focused {
 		s.regular.Draw(dst, image.Pt(row.Min.X+theme.SettingsHintInset, row.Max.Y+theme.SettingsHintY), theme.SettingsBodyText, theme.Secondary, "Press OK to change dimming strength.")
 	}
