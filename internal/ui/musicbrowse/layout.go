@@ -13,7 +13,7 @@ import (
 type Shelf struct {
 	Title               string
 	Start, End, Columns int
-	Cards               bool
+	Cards, Numbered     bool
 	Directory           string
 	RowsPerColumn       int
 }

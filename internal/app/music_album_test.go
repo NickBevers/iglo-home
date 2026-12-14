@@ -7,7 +7,6 @@ import (
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -88,7 +87,7 @@ func TestMusicHomeSurfacesArtworkAndAlbumShowsItsCover(t *testing.T) {
 
 	detail, err := m.albumDetail(album.ID)(t.Context())
 	if err != nil || detail.musicBrowse.Album.ArtKey != album.ID ||
-		!strings.HasPrefix(detail.entries[detail.musicBrowse.Nav].row.Title, "01") {
+		!detail.musicBrowse.Shelves[0].Numbered || detail.entries[detail.musicBrowse.Nav].row.Title != track.Title {
 		t.Fatal("album detail did not include cover and track number")
 	}
 	frame := image.NewRGBA(display.Bounds())

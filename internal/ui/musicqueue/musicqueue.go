@@ -64,7 +64,7 @@ func Draw(dst *image.RGBA, info Info, focus int, regular, bold *text.Fonts) imag
 	countX := shuffle.Min.X - theme.MusicQueueGap - regular.Width(theme.MinText, count)
 	regular.Draw(dst, image.Pt(countX, regular.CenteredBaseline(theme.MinText, centerY, count)), theme.MinText, theme.MusicMuted, count)
 	bold.Draw(dst, image.Pt(area.Min.X, bold.CenteredBaseline(theme.HeaderSize, centerY, "Queue")), theme.HeaderSize, theme.MusicText, "Queue")
-	DrawShuffle(dst, shuffle.Min.Add(shuffle.Size().Div(2)), control(dst, shuffle, focus == 0, info.Shuffle))
+	DrawShuffle(dst, shuffle.Min.Add(shuffle.Size().Div(2)), control(dst, shuffle, focus == 0, info.Shuffle), theme.MusicQueueGlyph, theme.MusicQueueStroke)
 	repeatIcon(dst, repeat.Min.Add(repeat.Size().Div(2)), control(dst, repeat, focus == 1, info.Repeat), info.RepeatOne)
 
 	return area
@@ -86,28 +86,29 @@ func control(dst *image.RGBA, box image.Rectangle, focus, on bool) color.RGBA {
 	return ink
 }
 
-func DrawShuffle(dst *image.RGBA, center image.Point, ink color.RGBA) {
-	r := theme.MusicQueueGlyph
-	path(dst, center, ink, image.Pt(-r, -r+4), image.Pt(-r/2, -r+4), image.Pt(r/2, r-4), image.Pt(r, r-4))
-	path(dst, center, ink, image.Pt(-r, r-4), image.Pt(-r/2, r-4), image.Pt(r/2, -r+4), image.Pt(r, -r+4))
-	for _, y := range []int{-r + 4, r - 4} {
-		path(dst, center, ink, image.Pt(r-5, y-5), image.Pt(r, y), image.Pt(r-5, y+5))
+func DrawShuffle(dst *image.RGBA, center image.Point, ink color.RGBA, radius, stroke int) {
+	r, offset, tip := radius, radius/3, stroke+1
+	top, bottom := -r+offset, r-offset
+	path(dst, center, ink, stroke, image.Pt(-r, top), image.Pt(-r/2, top), image.Pt(r/2, bottom), image.Pt(r, bottom))
+	path(dst, center, ink, stroke, image.Pt(-r, bottom), image.Pt(-r/2, bottom), image.Pt(r/2, top), image.Pt(r, top))
+	for _, y := range []int{top, bottom} {
+		path(dst, center, ink, stroke, image.Pt(r-tip, y-tip), image.Pt(r, y), image.Pt(r-tip, y+tip))
 	}
 }
 
 func repeatIcon(dst *image.RGBA, center image.Point, ink color.RGBA, one bool) {
 	r := theme.MusicQueueGlyph
-	path(dst, center, ink, image.Pt(-r, -2), image.Pt(-r, -r+4), image.Pt(r, -r+4), image.Pt(r-5, -r-1))
-	path(dst, center, ink, image.Pt(r, -r+4), image.Pt(r-5, -r+9))
-	path(dst, center, ink, image.Pt(r, 2), image.Pt(r, r-4), image.Pt(-r, r-4), image.Pt(-r+5, r+1))
-	path(dst, center, ink, image.Pt(-r, r-4), image.Pt(-r+5, r-9))
+	path(dst, center, ink, theme.MusicQueueStroke, image.Pt(-r, -2), image.Pt(-r, -r+4), image.Pt(r, -r+4), image.Pt(r-5, -r-1))
+	path(dst, center, ink, theme.MusicQueueStroke, image.Pt(r, -r+4), image.Pt(r-5, -r+9))
+	path(dst, center, ink, theme.MusicQueueStroke, image.Pt(r, 2), image.Pt(r, r-4), image.Pt(-r, r-4), image.Pt(-r+5, r+1))
+	path(dst, center, ink, theme.MusicQueueStroke, image.Pt(-r, r-4), image.Pt(-r+5, r-9))
 	if one {
-		path(dst, center, ink, image.Pt(-3, -2), image.Pt(1, -5), image.Pt(1, 5))
+		path(dst, center, ink, theme.MusicQueueStroke, image.Pt(-3, -2), image.Pt(1, -5), image.Pt(1, 5))
 	}
 }
 
-func path(dst *image.RGBA, center image.Point, ink color.RGBA, points ...image.Point) {
+func path(dst *image.RGBA, center image.Point, ink color.RGBA, stroke int, points ...image.Point) {
 	for i := 1; i < len(points); i++ {
-		paint.Stroke(dst, center.Add(points[i-1]), center.Add(points[i]), theme.MusicQueueStroke, ink)
+		paint.Stroke(dst, center.Add(points[i-1]), center.Add(points[i]), stroke, ink)
 	}
 }

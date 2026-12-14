@@ -3,6 +3,7 @@ package musicbrowse
 import (
 	"fmt"
 	"image"
+	"strconv"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
@@ -129,15 +130,15 @@ func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, l Layout, focus int
 		icon := actionIcon(row.Kind)
 		width := s.bold.Width(theme.MinText, row.Title) + 4*theme.MusicBrowseInset
 		if icon != nil {
-			width += theme.MusicIconSize + theme.MusicBrowseInset
+			width += theme.MusicActionIconSize + theme.MusicActionIconGap
 		}
 		box := image.Rect(x, area.Min.Y, x+width, area.Max.Y)
 		ink := theme.MusicText
 		drawPill(dst, box, i == focus)
 		label := image.Rect(box.Min.X+2*theme.MusicBrowseInset, box.Min.Y, box.Max.X-2*theme.MusicBrowseInset, box.Max.Y)
 		if icon != nil {
-			icon(dst, image.Pt(label.Min.X+theme.MusicIconSize/2, box.Min.Y+box.Dy()/2), ink)
-			label.Min.X += theme.MusicIconSize + theme.MusicBrowseInset
+			icon(dst, image.Pt(label.Min.X+theme.MusicActionIconSize/2, box.Min.Y+box.Dy()/2), ink)
+			label.Min.X += theme.MusicActionIconSize + theme.MusicActionIconGap
 		}
 		s.bold.Draw(dst, image.Pt(label.Min.X, s.bold.CenteredBaseline(theme.MinText, box.Min.Y+box.Dy()/2, row.Title)), theme.MinText, ink, row.Title)
 		x = box.Max.X + theme.MusicBrowseGap
@@ -264,15 +265,23 @@ func (s *Screen) drawRow(dst *image.RGBA, row browser.Row, cover image.Image, sh
 		s.line(dst, s.regular, inner, art.Max.Y+3*theme.MinText/2+theme.MusicBrowseGap, theme.MinText, row.Detail, true)
 		return box.Intersect(dst.Bounds())
 	}
+	if row.Kind == "Track" && queue == nil {
+		inner.Min.X, inner.Max.X = box.Min.X+theme.MusicBrowseTrackInset, box.Max.X-theme.MusicBrowseTrackInset
+	}
+	mid := box.Min.Y + box.Dy()/2
+	if shelf.Numbered {
+		digits := max(2, len(strconv.Itoa(shelf.End-shelf.Start)))
+		number := fmt.Sprintf("%02d", index-shelf.Start+1)
+		width := digits * s.bold.Width(theme.MinText, "0")
+		s.line(dst, s.bold, image.Rect(inner.Min.X, inner.Min.Y, inner.Min.X+width, inner.Max.Y), mid, theme.MinText, number, false)
+		inner.Min.X += width + theme.MusicBrowseGap
+	}
 	if row.ArtKey != "" {
 		art := image.Rect(inner.Min.X, inner.Min.Y, inner.Min.X+inner.Dy(), inner.Max.Y)
 		musiccover.Draw(dst, art, cover)
 		inner.Min.X = art.Max.X + theme.MusicBrowseGap
 	}
 	if row.Kind == "Track" {
-		if queue == nil {
-			inner.Max.X -= theme.MusicBrowseDurationInset
-		}
 		width := s.regular.Width(theme.MinText, row.Summary)
 		end := image.Rect(inner.Max.X-width, inner.Min.Y, inner.Max.X, inner.Max.Y)
 		s.line(dst, s.regular, end, box.Min.Y+box.Dy()/2, theme.MinText, row.Summary, true)
@@ -284,12 +293,10 @@ func (s *Screen) drawRow(dst *image.RGBA, row browser.Row, cover image.Image, sh
 			status = "Playing"
 		}
 		width := s.bold.Width(theme.MinText, status)
-		mid := box.Min.Y + box.Dy()/2
 		x := max(inner.Min.X, inner.Max.X-width)
 		s.bold.Draw(dst, image.Pt(x, s.bold.CenteredBaseline(theme.MinText, mid, status)), theme.MinText, theme.MusicMint, status)
 		inner.Max.X = x - theme.MusicBrowseGap
 	}
-	mid := box.Min.Y + box.Dy()/2
 	if row.Detail == "" {
 		s.line(dst, s.bold, inner, mid, theme.MinText, row.Title, false)
 	} else {
