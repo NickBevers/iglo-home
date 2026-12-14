@@ -92,7 +92,10 @@ func (l Layout) left() int {
 
 func (l Layout) top() int {
 	if l.Queue != nil {
-		return theme.MusicBrowseTop + theme.MusicQueueHeading
+		if l.Queue.Actions {
+			return theme.MusicQueueHeaderTop + theme.MusicQueueActionsHeading
+		}
+		return theme.MusicQueueHeaderTop + theme.MusicQueueHeading
 	}
 	if l.Discovery != nil {
 		return theme.MusicDiscoveryTop + theme.MusicDiscoveryHeroHeight + theme.MusicBrowseGap
@@ -109,7 +112,7 @@ func (l Layout) tabCount() int {
 		end--
 	}
 	if l.Queue != nil {
-		end -= musicqueue.ControlCount
+		return 0
 	}
 	return end
 }
@@ -172,56 +175,7 @@ func (l Layout) SearchIndex() int {
 	return l.Nav - 1
 }
 
-func (l Layout) moveQueueHeader(count, focus int, kind input.Kind) int {
-	firstControl := l.tabCount()
-	lastControl := firstControl + musicqueue.ControlCount - 1
-	if focus < firstControl {
-		switch kind {
-		case input.Left:
-			return max(0, focus-1)
-		case input.Right:
-			if focus+1 < firstControl {
-				return focus + 1
-			}
-			return l.SearchIndex()
-		case input.Up:
-			return l.SearchIndex()
-		case input.Down:
-			return firstControl
-		}
-	}
-	if focus == l.SearchIndex() {
-		switch kind {
-		case input.Left:
-			return firstControl - 1
-		case input.Down:
-			return lastControl
-		}
-		return focus
-	}
-	switch kind {
-	case input.Left:
-		return max(firstControl, focus-1)
-	case input.Right:
-		return min(lastControl, focus+1)
-	case input.Up:
-		if focus == lastControl && l.HeaderSearch {
-			return l.SearchIndex()
-		}
-		return 1
-	case input.Down:
-		if count > l.Nav {
-			return min(count-1, max(l.Nav, l.BodyFocus))
-		}
-	}
-	return focus
-}
-
 func (l Layout) Move(count, focus int, kind input.Kind) int {
-	if l.Queue != nil && focus < l.Nav {
-		return l.moveQueueHeader(count, focus, kind)
-	}
-
 	if focus < l.Nav {
 		switch kind {
 		case input.Left:
@@ -257,9 +211,6 @@ func (l Layout) Move(count, focus int, kind input.Kind) int {
 			if i > 0 {
 				prev := l.Shelves[i-1]
 				return prev.edge(column, true)
-			}
-			if l.Queue != nil {
-				return l.tabCount()
 			}
 			if l.Nav > 0 {
 				return 0

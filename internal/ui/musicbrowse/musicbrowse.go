@@ -39,6 +39,28 @@ func New() (*Screen, error) {
 }
 
 func (s *Screen) Draw(dst *image.RGBA, page browser.Page, l Layout, focus int, now time.Time) image.Rectangle {
+	if l.Queue != nil {
+		panel := musicqueue.Panel(dst)
+		if l.Queue.Opening {
+			musicqueue.Shade(dst)
+			panel = dst.Bounds()
+		}
+		if l.Queue.Actions {
+			top := theme.MusicQueueHeaderTop
+			header := image.Rect(l.left(), top, theme.Right, l.top())
+			heading := theme.MusicBrowseHeading
+			s.line(dst, s.bold, header, top+heading/3, theme.MinText, "Queue"+theme.Separator+"Actions", true)
+			s.line(dst, s.bold, header, top+4*heading/3, theme.HeaderSize, page.Title, false)
+			s.line(dst, s.regular, header, top+7*heading/3, theme.MinText, l.Queue.Artist, true)
+			s.line(dst, s.regular, header, l.top()-theme.MusicControlGap, theme.MinText, page.Notice, false)
+		} else {
+			s.drawQueue(dst, page, l, focus)
+		}
+		if len(l.Shelves) > 0 {
+			s.drawBrowse(dst, page, l, focus)
+		}
+		return panel
+	}
 	paint.Fill(dst, dst.Bounds(), theme.MusicBackground)
 	s.drawHeader(dst, page.Title, l)
 	s.DrawTime(dst, now)
@@ -50,9 +72,6 @@ func (s *Screen) Draw(dst *image.RGBA, page browser.Page, l Layout, focus int, n
 	}
 	if l.Discovery != nil {
 		musicdiscovery.DrawHero(dst, *l.Discovery, page.Thumbnails[l.Discovery.ArtKey], s.regular, s.bold)
-	}
-	if l.Queue != nil {
-		s.drawQueue(dst, l, focus)
 	}
 	if len(l.Shelves) > 0 && page.Notice != "" {
 		x := theme.Left + s.bold.Width(theme.HeaderSize, page.Title) + 2*theme.MusicBrowseGap
@@ -114,16 +133,7 @@ func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, l Layout, focus int
 		}
 		box := image.Rect(x, area.Min.Y, x+width, area.Max.Y)
 		ink := theme.MusicText
-		if l.Queue != nil && i == 1 {
-			edge, border := theme.MusicMint, theme.HintCapBorder
-			if i == focus {
-				edge, border = theme.Focus, theme.FocusRing
-			}
-			paint.Outlined(dst, box, box.Dy()/2, border, edge, theme.MusicMint)
-			ink = theme.MusicOnMint
-		} else {
-			drawPill(dst, box, i == focus)
-		}
+		drawPill(dst, box, i == focus)
 		label := image.Rect(box.Min.X+2*theme.MusicBrowseInset, box.Min.Y, box.Max.X-2*theme.MusicBrowseInset, box.Max.Y)
 		if icon != nil {
 			icon(dst, image.Pt(label.Min.X+theme.MusicIconSize/2, box.Min.Y+box.Dy()/2), ink)
@@ -181,8 +191,8 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, l Layout, previou
 	if l.HeaderSearch && (previous == l.SearchIndex() || focus == l.SearchIndex()) {
 		damage = append(damage, s.DrawSearch(dst, page, l, focus))
 	}
-	if l.Queue != nil && (l.queueControl(previous) >= 0 || l.queueControl(focus) >= 0) {
-		damage = append(damage, s.drawQueue(dst, l, focus))
+	if l.Queue != nil && !l.Queue.Actions && (previous < l.Nav || focus < l.Nav || previous == l.Nav+l.Queue.Count || focus == l.Nav+l.Queue.Count) {
+		damage = append(damage, s.drawQueue(dst, page, l, focus))
 	}
 	if previous < l.tabCount() || focus < l.tabCount() {
 		damage = append(damage, s.drawNav(dst, page, l, focus))
@@ -313,16 +323,17 @@ func browseSurface(dst *image.RGBA, box image.Rectangle, focus bool) {
 	paint.Outlined(dst, box, theme.RowRadius, width, edge, fill)
 }
 
-func (l Layout) queueControl(focus int) int {
-	control := focus - l.tabCount()
-	if control >= 0 && control < musicqueue.ControlCount {
-		return control
+func (s *Screen) drawQueue(dst *image.RGBA, page browser.Page, l Layout, focus int) image.Rectangle {
+	area := musicqueue.Draw(dst, *l.Queue, focus, s.regular, s.bold)
+	hint := page.Notice
+	if hint == "" {
+		hint = "Back to close"
+		if focus >= l.Nav && focus < l.Nav+l.Queue.Count {
+			hint = "OK for track actions  ·  " + hint
+		}
 	}
-	return -1
-}
-
-func (s *Screen) drawQueue(dst *image.RGBA, l Layout, focus int) image.Rectangle {
-	return musicqueue.Draw(dst, *l.Queue, l.queueControl(focus), s.regular, s.bold)
+	s.line(dst, s.regular, area, area.Max.Y-theme.MusicControlGap, theme.MinText, hint, true)
+	return area
 }
 
 func drawPill(dst *image.RGBA, box image.Rectangle, focus bool) {

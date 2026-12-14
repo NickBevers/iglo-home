@@ -13,8 +13,7 @@ import (
 )
 
 const (
-	NowPlaying = iota
-	Queue
+	Queue = iota
 	Library
 	Previous
 	Toggle
@@ -22,7 +21,7 @@ const (
 	Stop
 )
 
-var labels = [...]string{"Now playing", "Queue", "Library", "Previous", "Play", "Next", "Stop"}
+var labels = [...]string{"Queue", "Library", "Previous", "Play", "Next", "Stop"}
 
 type State struct {
 	Title, Artist, Album string
@@ -42,22 +41,22 @@ func New() (*Screen, error) {
 	return &Screen{fonts}, nil
 }
 
-// Move changes focus across the tabs or the transport controls.
+// Move changes focus between transport controls and the shortcuts below them.
 func Move(focus, count int, key input.Kind) int {
 	switch key {
 	case input.Left:
-		if focus != NowPlaying && focus != Previous {
+		if focus != Queue && focus != Previous {
 			return focus - 1
 		}
 	case input.Right:
 		if focus != Library && focus+1 < count {
 			return focus + 1
 		}
-	case input.Up:
-		if focus >= Previous {
-			return NowPlaying
-		}
 	case input.Down:
+		if focus >= Previous {
+			return Queue
+		}
+	case input.Up:
 		if focus <= Library && count > Toggle {
 			return Toggle
 		}
@@ -67,9 +66,9 @@ func Move(focus, count int, key input.Kind) int {
 
 func (s *Screen) Draw(dst *image.RGBA, state State, focus int, cover image.Image) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.MusicBackground)
-	s.fonts.Draw(dst, image.Pt(theme.Left, theme.HeaderBaseline), theme.HeaderSize, theme.MusicText, "Iglo Music")
+	s.fonts.Draw(dst, image.Pt(theme.Left, theme.HeaderBaseline), theme.HeaderSize, theme.MusicText, "Iglo Music"+theme.Separator+"Now playing")
 	s.drawConnection(dst, state.Connected)
-	for entry := NowPlaying; entry <= Library; entry++ {
+	for entry := Queue; entry <= Library; entry++ {
 		s.drawEntry(dst, state, entry, focus)
 	}
 	s.DrawCover(dst, cover)
@@ -102,7 +101,10 @@ func (s *Screen) DrawChanges(dst *image.RGBA, before, state State, focus int) []
 	if before.Playing != state.Playing && state.Title != "" {
 		damage = append(damage, s.drawEntry(dst, state, Toggle, focus))
 	}
-	if before.Notice != state.Notice || before.Upcoming != state.Upcoming {
+	if before.Upcoming != state.Upcoming {
+		damage = append(damage, s.drawEntry(dst, state, Queue, focus))
+	}
+	if before.Notice != state.Notice {
 		damage = append(damage, s.drawFooter(dst, state))
 	}
 	return damage
@@ -142,14 +144,18 @@ func (s *Screen) drawLine(dst *image.RGBA, baseline, size int, ink color.RGBA, l
 	x := theme.MusicPanelLeft
 	area := image.Rect(x, baseline-size, theme.Right, baseline+size/3)
 	clipped := dst.SubImage(area).(*image.RGBA)
-	if limit := area.Dx(); s.fonts.Width(size, label) > limit {
+	s.fonts.Draw(clipped, image.Pt(x, baseline), size, ink, s.fit(label, size, area.Dx()))
+}
+
+func (s *Screen) fit(label string, size, limit int) string {
+	if s.fonts.Width(size, label) > limit {
 		runes := []rune(label)
 		for len(runes) > 0 && s.fonts.Width(size, string(runes)+"…") > limit {
 			runes = runes[:len(runes)-1]
 		}
 		label = string(runes) + "…"
 	}
-	s.fonts.Draw(clipped, image.Pt(x, baseline), size, ink, label)
+	return label
 }
 
 func (s *Screen) drawProgress(dst *image.RGBA, state State) image.Rectangle {
@@ -181,26 +187,41 @@ func (s *Screen) drawConnection(dst *image.RGBA, connected bool) image.Rectangle
 func (s *Screen) drawFooter(dst *image.RGBA, state State) image.Rectangle {
 	area := image.Rect(theme.MusicPanelLeft, theme.MusicNoticeY-theme.MusicMetaSize, theme.Right, theme.Bottom)
 	paint.Fill(dst, area, theme.MusicBackground)
-	label := state.Notice
-	if label == "" && state.Upcoming != "" {
-		label = "Up next  ·  " + state.Upcoming
-	}
-	s.drawLine(dst, theme.MusicNoticeY, theme.MinText, theme.MusicMuted, label)
+	s.drawLine(dst, theme.MusicNoticeY, theme.MinText, theme.MusicMuted, state.Notice)
 	return area
 }
 
 func (s *Screen) drawEntry(dst *image.RGBA, state State, entry, focus int) image.Rectangle {
 	label := labels[entry]
 	fill, ink := theme.MusicSurface, theme.MusicText
-	if entry == NowPlaying || entry == Toggle {
+	if entry == Toggle {
 		fill, ink = theme.MusicMint, theme.MusicOnMint
 	}
 	if entry <= Library {
-		width := (theme.MusicTabsWidth - 2*theme.MusicTabGap) / 3
-		x := theme.Left + entry*(width+theme.MusicTabGap)
-		box := image.Rect(x, theme.MusicTabsTop, x+width, theme.MusicTabsTop+theme.MusicTabHeight)
-		button(dst, box, theme.RowRadius, entry == focus, fill)
-		s.center(dst, box, box.Min.Y+theme.MusicTabHeight/2+theme.MinText/3, ink, label)
+		x := theme.Right - theme.MusicLibraryWidth
+		box := image.Rect(x, theme.MusicShortcutTop, theme.Right, theme.MusicShortcutTop+theme.MusicShortcutHeight)
+		if entry == Queue {
+			box.Min.X, box.Max.X = theme.MusicPanelLeft, x-theme.MusicBrowseGap
+		}
+		button(dst, box, box.Dy()/2, entry == focus, fill)
+		mid := box.Min.Y + box.Dy()/2
+		if entry == Library {
+			s.center(dst, box, s.fonts.CenteredBaseline(theme.MinText, mid, label), ink, label)
+		} else {
+			x = box.Min.X + theme.MusicControlGap
+			for i := -1; i <= 1; i++ {
+				y := mid + i*theme.MusicProgressH
+				paint.Rounded(dst, image.Rect(x, y, x+theme.MusicIconSize, y+theme.MusicQueueStroke), theme.MusicQueueStroke/2, theme.MusicMint)
+			}
+			x += theme.MusicIconSize + theme.MusicBrowseGap
+			s.fonts.Draw(dst, image.Pt(x, s.fonts.CenteredBaseline(theme.MinText, mid, label)), theme.MinText, theme.MusicText, label)
+			if state.Upcoming != "" {
+				x += s.fonts.Width(theme.MinText, label) + theme.MusicControlGap
+				text := "Up next" + theme.Separator + state.Upcoming
+				limit := box.Max.X - theme.MusicControlGap - x
+				s.fonts.Draw(dst, image.Pt(x, s.fonts.CenteredBaseline(theme.MinText, mid, text)), theme.MinText, theme.MusicMuted, s.fit(text, theme.MinText, limit))
+			}
+		}
 		return box
 	}
 	x := theme.MusicPanelLeft + (entry-Previous)*(theme.MusicControlSize+theme.MusicControlGap)

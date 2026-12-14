@@ -31,6 +31,7 @@ type catalogAction func(context.Context, <-chan input.Action) error
 
 type catalogPage struct {
 	initialFocus  int
+	refreshLoader catalogLoader
 	player        *musicplayer.State
 	musicBrowse   *musicbrowse.Layout
 	musicAlbumArt catalogEntry
@@ -47,6 +48,7 @@ type catalogPage struct {
 }
 
 type catalogEntry struct {
+	drawer     bool
 	reload     bool
 	tab        bool
 	replace    bool
@@ -99,8 +101,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		}
 	}
 	gearFocused := false
+	routes := []catalogRoute{{loader: root}}
+	current := func() *catalogRoute { return &routes[len(routes)-1] }
 	present := func(damage ...image.Rectangle) error {
-		if gear != nil {
+		if gear != nil && !current().page.inQueue() {
 			for _, area := range damage {
 				if area.Overlaps(settingsgear.Bounds()) {
 					button := settingsgear.Draw(c.frame, gear, gearFocused)
@@ -154,7 +158,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	categories := make(map[int]categoryPosition)
 	defer clock.Stop()
-	routes := []catalogRoute{{loader: root}}
 	var pending <-chan catalogResult
 	var cancelLoad context.CancelFunc = func() {}
 	defer func() { cancelLoad() }()
@@ -172,7 +175,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		searchReady = startCatalogSearch(searchCtx, loader, delay)
 	}
 
-	current := func() *catalogRoute { return &routes[len(routes)-1] }
 	view := func() browser.Page {
 		route := current()
 		page := route.page
@@ -263,7 +265,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					return err
 				}
 			}
-			return present(musicScreen.Draw(c.frame, view(), *layout, current().focus, time.Now()))
+			damage := musicScreen.Draw(c.frame, view(), *layout, current().focus, time.Now())
+			if layout.Queue != nil {
+				layout.Queue.Opening = false
+			}
+			return present(damage)
 		}
 		return present(renderer.Draw(c.frame, view(), current().focus, art.poster, time.Now()))
 	}
@@ -308,6 +314,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		refreshing = false
 		routes = routes[:len(routes)-1]
 		schedule(current().page.refresh)
+		if current().page.player != nil || current().page.inQueue() {
+			schedule(time.Millisecond)
+		}
 		art.sync(ctx, current())
 		return paint()
 	}
@@ -340,6 +349,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 
 		case <-clock.C:
+			if current().page.inQueue() {
+				clock.Reset(untilNextMinute(time.Now()))
+				continue
+			}
 			if current().search != nil {
 				if err := present(searchScreen.DrawTime(c.frame, time.Now())); err != nil {
 					return false, err
@@ -430,16 +443,25 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if result.err != nil && errors.Is(result.err, video.ErrUnavailable) && len(route.page.entries) > 0 && !route.page.entries[0].reload {
 				// Keep the last view while the service cannot read its media.
 				route.page.notice = result.err.Error()
+			} else if result.err != nil && route.page.inQueue() {
+				route.page = queueActions(route.page.title, "")
+				route.page.notice = result.err.Error()
+				route.page.entries = []catalogEntry{{row: browser.Row{Title: "Retry"}, reload: true}}
+				route.page.musicBrowse.Shelves = queueRows(0, 1)
+				route.focus = 0
 			} else if result.err != nil {
 				route.page = catalogPage{title: route.page.title, notice: result.err.Error(), entries: []catalogEntry{
 					{row: browser.Row{Title: "Retry"}, reload: true},
 				}}
 				route.focus = 0
 			} else {
-				if route.rows == nil || (wasPlayer && beforePlayer.Title == "" && result.page.player != nil && result.page.player.Title != "" && beforeFocus == musicplayer.NowPlaying) {
+				if route.rows == nil || (wasPlayer && beforePlayer.Title == "" && result.page.player != nil && result.page.player.Title != "" && beforeFocus == musicplayer.Queue) {
 					route.focus = result.page.initialFocus
 				}
 				route.page = result.page
+				if route.page.refreshLoader != nil {
+					route.loader = route.page.refreshLoader
+				}
 				if route.page.search != nil {
 					route.search = &catalogSearch{}
 					route.clearSearch()
@@ -585,7 +607,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return false, nil
 			}
 			route := current()
-			if gear != nil {
+			if gear != nil && !current().page.inQueue() {
 				layout := route.page.gallery
 				musicLayout := route.page.musicBrowse
 				filmSearchFocused := layout != nil && layout.SideRail && route.focus == layout.SearchIndex()
@@ -683,7 +705,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				continue
 			}
 			if layout := route.page.musicBrowse; layout != nil && (action.Kind == input.Up || action.Kind == input.Down || action.Kind == input.Left || action.Kind == input.Right) {
-				if pending == nil {
+				if pending == nil || refreshing {
 					next := layout.Move(len(route.rows), route.focus, action.Kind)
 					if next != route.focus {
 						previous := route.focus
@@ -856,7 +878,18 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						load()
 					} else if entry.open != nil {
 						layout := route.page.gallery
-						if entry.replace {
+						if entry.drawer || route.page.inQueue() {
+							push(entry.open, entry.row.Title)
+							current().page = queueActions(entry.row.Title, "")
+							if entry.drawer {
+								current().page.musicBrowse.Queue.Actions = false
+								current().page.musicBrowse.Queue.Opening = true
+								if err := paint(); err != nil {
+									return false, err
+								}
+							}
+							continue
+						} else if entry.replace {
 							*route = catalogRoute{loader: entry.open, page: catalogPage{title: entry.row.Title}}
 							load()
 						} else if entry.tab && layout != nil && layout.Navigation > 0 {
@@ -921,6 +954,20 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						} else if ctx.Err() == nil {
 							if route.search != nil {
 								route.page.notice = ""
+							}
+							if route.page.inQueue() && route.page.musicBrowse.Queue.Actions && len(routes) >= 3 {
+								// Successful edits return to the selected queue row. Playing a
+								// track closes both layers and reuses an existing player.
+								routes = routes[:len(routes)-1]
+								if entry.after != nil {
+									routes = routes[:len(routes)-1]
+									if current().page.player == nil {
+										push(entry.after, "Now playing")
+										continue
+									}
+								}
+								load()
+								continue
 							}
 							if entry.after != nil {
 								push(entry.after, "Now playing")
