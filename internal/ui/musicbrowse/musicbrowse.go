@@ -58,7 +58,7 @@ func (s *Screen) Draw(dst *image.RGBA, page browser.Page, l Layout, focus int, n
 			s.drawQueue(dst, page, l, focus)
 		}
 		if len(l.Shelves) > 0 {
-			s.drawBrowse(dst, page, l, focus)
+			s.DrawBody(dst, page, l, focus)
 		}
 		return panel
 	}
@@ -80,7 +80,7 @@ func (s *Screen) Draw(dst *image.RGBA, page browser.Page, l Layout, focus int, n
 		s.line(dst, s.regular, noticeBox, theme.SectionHeaderCenterY, theme.MinText, page.Notice, true)
 	}
 	s.drawNav(dst, page, l, focus)
-	s.drawBrowse(dst, page, l, focus)
+	s.DrawBody(dst, page, l, focus)
 	return dst.Bounds()
 }
 
@@ -150,7 +150,8 @@ func browseArea(l Layout) image.Rectangle {
 	return image.Rect(l.left(), l.top(), theme.Right, theme.Bottom)
 }
 
-func (s *Screen) drawBrowse(dst *image.RGBA, page browser.Page, l Layout, focus int) image.Rectangle {
+// DrawBody refreshes the scrollable shelves while leaving the header in place.
+func (s *Screen) DrawBody(dst *image.RGBA, page browser.Page, l Layout, focus int) image.Rectangle {
 	area := browseArea(l)
 	paint.Fill(dst, area, theme.MusicBackground)
 	if len(l.Shelves) == 0 || len(page.Rows) == l.Nav {
@@ -199,7 +200,7 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, l Layout, previou
 		damage = append(damage, s.drawNav(dst, page, l, focus))
 	}
 	if l.Scroll(previous) != l.Scroll(focus) || l.horizontalChanged(previous, focus) {
-		return append(damage, s.drawBrowse(dst, page, l, focus))
+		return append(damage, s.DrawBody(dst, page, l, focus))
 	}
 	return append(damage, s.drawMatching(dst, page, l, focus, func(i int) bool { return i == previous || i == focus })...)
 }

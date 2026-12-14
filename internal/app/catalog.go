@@ -364,6 +364,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return false, err
 	}
 
+	navigation := catalogNavigation{source: c.actions, replay: make(chan input.Action, 1)}
 	for {
 		select {
 		case <-ctx.Done():
@@ -646,7 +647,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if err := present(damage...); err != nil {
 				return false, err
 			}
-		case action, ok := <-c.actions:
+		case action, ok := <-navigation.source:
+			navigation.source = c.actions
 			if !ok {
 				return false, nil
 			}
@@ -723,44 +725,85 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			if layout := route.page.gallery; layout != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down || (layout.SideRail && action.Kind == input.Menu && !action.Repeat)) {
 				if pending == nil {
-					next := layout.Move(len(route.rows), route.focus, action.Kind)
-					if next != route.focus {
-						previousNavFirst := layout.NavFirst
-						previous := route.moveFocus(next)
-						art.sync(ctx, route)
-						area, shift := layout.ScrollRegion(len(route.rows), previous, next, previousNavFirst)
-						if scrollAt != nil && shift == (image.Point{}) {
-							scrollDirty = true
-							continue
-						}
-						if shift != (image.Point{}) {
-							scroll.CaptureBefore(c.frame, area)
-						}
-						damage := galleryScreen.DrawFocus(c.frame, view(), *layout, previous, next)
-						if shift != (image.Point{}) {
-							now := time.Now()
-							scroll.Start(c.frame, shift, now)
-							scroll.Frame(c.frame, now)
-							scrollTimer.Reset(theme.FilmScrollInterval)
-							scrollAt = scrollTimer.C
+					previous, previousNavFirst := route.focus, layout.NavFirst
+					oldFirst, _ := layout.Visible(len(route.rows), previous)
+					first, end := layout.Navigation, len(route.rows)
+					if layout.Series != nil {
+						first += layout.Series.ActionCount
+					} else if layout.SideRail && previous < layout.Navigation {
+						first, end = 0, layout.SearchIndex()
+					}
+					move := func(focus int) int { return layout.Move(len(route.rows), focus, action.Kind) }
+					moved := navigation.move(route, action, move, first, end)
+					if moved == 0 {
+						continue
+					}
+					art.sync(ctx, route)
+					next := route.focus
+					vertical := action.Kind == input.Up || action.Kind == input.Down
+					if moved > 1 || vertical && scrollAt != nil {
+						currentFirst, _ := layout.Visible(len(route.rows), next)
+						var damage []image.Rectangle
+						if scrollAt != nil || oldFirst != currentFirst {
+							stopScroll()
+							damage = galleryScreen.DrawContents(c.frame, view(), *layout, next)
+						} else {
+							damage = galleryScreen.DrawFocus(c.frame, view(), *layout, previous, next)
 						}
 						if err := present(damage...); err != nil {
 							return false, err
 						}
+						continue
+					}
+					area, shift := layout.ScrollRegion(len(route.rows), previous, next, previousNavFirst)
+					if scrollAt != nil && shift == (image.Point{}) {
+						scrollDirty = true
+						continue
+					}
+					if shift != (image.Point{}) {
+						scroll.CaptureBefore(c.frame, area)
+					}
+					damage := galleryScreen.DrawFocus(c.frame, view(), *layout, previous, next)
+					if shift != (image.Point{}) {
+						now := time.Now()
+						scroll.Start(c.frame, shift, now)
+						scroll.Frame(c.frame, now)
+						scrollTimer.Reset(theme.FilmScrollInterval)
+						scrollAt = scrollTimer.C
+					}
+					if err := present(damage...); err != nil {
+						return false, err
 					}
 				}
 				continue
 			}
 			if layout := route.page.musicBrowse; layout != nil && (action.Kind == input.Up || action.Kind == input.Down || action.Kind == input.Left || action.Kind == input.Right) {
 				if pending == nil || refreshing {
-					next := layout.Move(len(route.rows), route.focus, action.Kind)
-					if next != route.focus {
-						previous := route.moveFocus(next)
-						art.sync(ctx, route)
-						damage := musicScreen.DrawFocus(c.frame, view(), *layout, previous, next)
-						if err := present(damage...); err != nil {
-							return false, err
+					previous := route.focus
+					oldScroll := layout.Scroll(previous)
+					end := len(route.rows)
+					if layout.Queue != nil {
+						if layout.Queue.Actions {
+							end = 0
+						} else {
+							end = layout.Nav + layout.Queue.Count
 						}
+					}
+					move := func(focus int) int { return layout.Move(len(route.rows), focus, action.Kind) }
+					moved := navigation.move(route, action, move, layout.Nav, end)
+					if moved == 0 {
+						continue
+					}
+					art.sync(ctx, route)
+					next := route.focus
+					var damage []image.Rectangle
+					if moved > 1 && oldScroll != layout.Scroll(next) {
+						damage = []image.Rectangle{musicScreen.DrawBody(c.frame, view(), *layout, next)}
+					} else {
+						damage = musicScreen.DrawFocus(c.frame, view(), *layout, previous, next)
+					}
+					if err := present(damage...); err != nil {
+						return false, err
 					}
 				}
 				continue
@@ -772,12 +815,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if state.inResults {
 					switch action.Kind {
 					case input.Up, input.Down, input.Left, input.Right:
-						next := state.layout.Move(route.focus, action.Kind)
-						focusChanged = next != route.focus
-						if next < 0 {
-							state.inResults = false
+						move := func(focus int) int { return state.layout.Move(focus, action.Kind) }
+						if move(route.focus) < 0 {
+							state.inResults, focusChanged = false, true
 						} else {
-							route.moveFocus(next)
+							end := len(route.page.entries)
+							if end > 0 && route.page.entries[end-1].searchMore {
+								end--
+							}
+							focusChanged = navigation.move(route, action, move, 0, end) > 0
 						}
 						changed = true
 					case input.Back:
@@ -876,11 +922,18 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if action.Kind == input.Up {
 					step = -1
 				}
-				next := clamp(route.focus+step, len(route.page.entries))
-				if next == route.focus {
+				previous := route.focus
+				oldFirst := browser.FirstVisible(route.first, len(route.rows), previous)
+				end := len(route.rows)
+				if route.page.pairing != nil {
+					end = 0
+				}
+				move := func(focus int) int { return clamp(focus+step, len(route.page.entries)) }
+				moved := navigation.move(route, action, move, 0, end)
+				if moved == 0 {
 					continue
 				}
-				previous := route.moveFocus(next)
+				next := route.focus
 				if route.page.pairing != nil {
 					damage := pairingScreen.DrawFocus(c.frame, c.frame.Bounds(), next)
 					if err := present(damage); err != nil {
@@ -889,9 +942,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					continue
 				}
 				art.sync(ctx, current())
-				damage := renderer.DrawFocus(c.frame, view(), previous, next)
+				page := view()
+				if moved > 1 && oldFirst != browser.FirstVisible(page.First, len(page.Rows), next) {
+					if err := paint(); err != nil {
+						return false, err
+					}
+					continue
+				}
+				damage := renderer.DrawFocus(c.frame, page, previous, next)
 				if art.poster != nil {
-					renderer.DrawDetails(c.frame, view(), next, art.poster)
+					renderer.DrawDetails(c.frame, page, next, art.poster)
 				}
 				if err := present(damage...); err != nil {
 					return false, err

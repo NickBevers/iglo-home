@@ -23,4 +23,6 @@ type Action struct {
 	Kind   Kind
 	Text   string
 	Repeat bool
+	// VerticalSteps is a navigation hint for a held arrow. Zero moves one row.
+	VerticalSteps uint8
 }

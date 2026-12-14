@@ -35,6 +35,8 @@ const (
 	cecActiveSource  = 0x82
 
 	cecReleaseWait = 650 * time.Millisecond
+	cecFastHold    = 450 * time.Millisecond
+	cecLongHold    = 1200 * time.Millisecond
 )
 
 type cecCaps struct {
@@ -87,9 +89,11 @@ type cecEvent struct {
 }
 
 type cecPress struct {
-	code    byte
-	pressed bool
-	seen    uint64
+	code     byte
+	pressed  bool
+	seen     uint64
+	started  uint64
+	repeated bool
 }
 
 type cecInput struct {
@@ -325,8 +329,19 @@ func (held *cecPress) press(code byte, timestamp uint64) Action {
 		if !repeatable(kind) {
 			return Action{}
 		}
-		return Action{Kind: kind, Repeat: true}
+		action := Action{Kind: kind, Repeat: true}
+		elapsed := timestamp - held.started
+		if held.repeated && (kind == Up || kind == Down) {
+			switch {
+			case elapsed >= uint64(cecLongHold):
+				action.VerticalSteps = 3
+			case elapsed >= uint64(cecFastHold):
+				action.VerticalSteps = 2
+			}
+		}
+		held.repeated = true
+		return action
 	}
-	*held = cecPress{code: code, pressed: true, seen: timestamp}
+	*held = cecPress{code: code, pressed: true, seen: timestamp, started: timestamp}
 	return Action{Kind: kind}
 }
