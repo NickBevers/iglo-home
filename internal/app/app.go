@@ -335,6 +335,9 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 						if ctx.Err() != nil {
 							return nil
 						}
+						if errors.Is(err, errReturnHome) {
+							view, err = home.View{}, nil
+						}
 						draw()
 						notice = err != nil
 						if notice {

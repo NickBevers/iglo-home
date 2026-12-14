@@ -19,6 +19,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/ui/filmpairing"
+	"github.com/NickBevers/iglo-home/internal/ui/homebutton"
 	"github.com/NickBevers/iglo-home/internal/ui/musicbrowse"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-home/internal/ui/settingsgear"
@@ -120,27 +121,36 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	if err != nil {
 		return false, err
 	}
-	var gear *brandicon.Set
-	if c.settings != nil {
-		gear, err = brandicon.Load()
-		if err != nil {
-			return false, err
-		}
+	icons, err := brandicon.Load()
+	if err != nil {
+		return false, err
 	}
-	gearFocused := false
+	var header headerControl
 	routes := []catalogRoute{{loader: root}}
 	current := func() *catalogRoute { return &routes[len(routes)-1] }
+	homeBounds := func() image.Rectangle {
+		if current().page.inQueue() {
+			return homebutton.QueueBounds()
+		}
+		return homebutton.Bounds()
+	}
 	present := func(damage ...image.Rectangle) error {
-		if gear != nil && !current().page.inQueue() {
+		include := func(box image.Rectangle, draw func()) {
 			for _, area := range damage {
-				if area.Overlaps(settingsgear.Bounds()) {
-					button := settingsgear.Draw(c.frame, gear, gearFocused)
-					if !button.In(area) {
-						damage = append(damage, button)
-					}
-					break
+				if !area.Overlaps(box) {
+					continue
 				}
+				draw()
+				if !box.In(area) {
+					damage = append(damage, box)
+				}
+				return
 			}
+		}
+		box := homeBounds()
+		include(box, func() { homebutton.Draw(c.frame, icons, box, header == headerHome) })
+		if c.settings != nil && !current().page.inQueue() {
+			include(settingsgear.Bounds(), func() { settingsgear.Draw(c.frame, icons, header == headerSettings) })
 		}
 		return c.display.Present(c.frame, damage...)
 	}
@@ -209,7 +219,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		if pending != nil && !refreshing {
 			notice = "Loading"
 		}
-		return browser.Page{Section: section, Title: page.title, Notice: notice, Setup: page.setup, Rows: route.rows, First: route.first, Thumbnails: art.thumbs, HeaderFocused: gearFocused}
+		return browser.Page{Section: section, Title: page.title, Notice: notice, Setup: page.setup, Rows: route.rows, First: route.first, Thumbnails: art.thumbs, HeaderFocused: header != headerNone}
 	}
 	playerView := func() musicplayer.State {
 		state := *current().page.player
@@ -641,48 +651,53 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return false, nil
 			}
 			route := current()
-			if gear != nil && !current().page.inQueue() {
-				layout := route.page.gallery
-				musicLayout := route.page.musicBrowse
-				filmSearchFocused := layout != nil && layout.SideRail && route.focus == layout.SearchIndex()
-				musicSearchFocused := musicLayout != nil && musicLayout.HeaderSearch && route.focus == musicLayout.SearchIndex()
-				drawGearFocus := func() error {
-					if filmSearchFocused {
-						return present(settingsgear.Bounds(), galleryScreen.DrawSearch(c.frame, view(), *layout, route.focus))
-					}
-					if musicSearchFocused {
-						return present(settingsgear.Bounds(), musicScreen.DrawSearch(c.frame, view(), *musicLayout, route.focus))
-					}
-					return present(settingsgear.Bounds())
+			if action.Kind == input.Home {
+				return true, nil
+			}
+			layout, musicLayout := route.page.gallery, route.page.musicBrowse
+			filmSearchFocused := layout != nil && layout.SideRail && route.focus == layout.SearchIndex()
+			musicSearchFocused := musicLayout != nil && musicLayout.HeaderSearch && route.focus == musicLayout.SearchIndex()
+			hasSettings := c.settings != nil && !route.page.inQueue()
+			if !action.Repeat && action.Kind == input.OK && header == headerHome {
+				return true, nil
+			}
+			if !action.Repeat && hasSettings && (action.Kind == input.Menu || action.Kind == input.OK && header == headerSettings) {
+				toHome, err := c.settings(ctx)
+				if err != nil || toHome {
+					return toHome, err
 				}
-				if !action.Repeat && (action.Kind == input.Menu || (gearFocused && action.Kind == input.OK)) {
-					toHome, err := c.settings(ctx)
-					if err != nil || toHome {
-						return toHome, err
-					}
-					if err := paint(); err != nil {
-						return false, err
-					}
-					continue
+				if err := paint(); err != nil {
+					return false, err
 				}
-				if gearFocused && (action.Kind == input.Down || action.Kind == input.Left || action.Kind == input.Back) {
-					gearFocused = false
-					if err := drawGearFocus(); err != nil {
-						return false, err
-					}
-					continue
+				continue
+			}
+			fromSearch := (filmSearchFocused || musicSearchFocused) && action.Kind == input.Right
+			inQueue := route.page.inQueue()
+			if inQueue && action.Kind == input.Back {
+				header = headerNone
+			}
+			fromQueue := inQueue && action.Kind == input.Right && (musicLayout.Queue.Actions || route.focus == musicLayout.Nav-1)
+			fromBody := fromSearch || fromQueue || action.Kind == input.Up && route.atHeader()
+			nextHeader := header.move(action, hasSettings, fromBody)
+			if nextHeader != header {
+				header = nextHeader
+				damage := []image.Rectangle{homeBounds()}
+				if hasSettings {
+					damage = append(damage, settingsgear.Bounds())
 				}
-				fromSearch := (filmSearchFocused || musicSearchFocused) && action.Kind == input.Right
-				if !gearFocused && !action.Repeat && pending == nil && (fromSearch || action.Kind == input.Up && route.atHeader()) {
-					gearFocused = true
-					if err := drawGearFocus(); err != nil {
-						return false, err
-					}
-					continue
+				if filmSearchFocused {
+					damage = append(damage, galleryScreen.DrawSearch(c.frame, view(), *layout, route.focus))
 				}
-				if gearFocused && (action.Kind == input.Up || action.Kind == input.Right || action.Kind == input.OK) {
-					continue
+				if musicSearchFocused {
+					damage = append(damage, musicScreen.DrawSearch(c.frame, view(), *musicLayout, route.focus))
 				}
+				if err := present(damage...); err != nil {
+					return false, err
+				}
+				continue
+			}
+			if header != headerNone && headerDirection(action.Kind) {
+				continue
 			}
 			if route.page.player != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
 				if next := musicplayer.Move(route.focus, len(route.page.entries), action.Kind); next != route.focus {
@@ -845,8 +860,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				} else if route.page.refresh > 0 {
 					schedule(time.Millisecond)
 				}
-			case input.Home:
-				return true, nil
 			case input.Back, input.Left:
 
 				if len(routes) == 1 {

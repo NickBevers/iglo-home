@@ -17,11 +17,12 @@ type Option struct {
 }
 
 type Panel struct {
-	Audio   bool
-	Options []Option
-	Focus   int
-	First   int
-	Status  string
+	HomeFocused bool
+	Audio       bool
+	Options     []Option
+	Focus       int
+	First       int
+	Status      string
 }
 
 var scrim = func() string {
@@ -40,7 +41,7 @@ func (p Panel) ASS() string {
 	left := (theme.Width - theme.PlaybackSettingsWidth) / 2
 	right, top := left+theme.PlaybackSettingsWidth, theme.PlaybackSettingsTop
 	x0, x1 := left+pad, right-pad
-	y := top + pad + theme.PlaybackSettingsTabH + 2*theme.PlaybackSettingsRowGap
+	y := top + pad + theme.PlaybackSettingsTabH + theme.MinText + 3*theme.PlaybackSettingsRowGap
 	rowHeight := theme.PlaybackSettingsRow
 	if p.Audio {
 		rowHeight = theme.PlaybackSettingsAudioRow
@@ -62,14 +63,21 @@ func (p Panel) ASS() string {
 		edge := 1
 		if p.Audio == (i == 1) {
 			fill, border, ink = theme.Text, theme.Text, theme.Background
-			if end == start {
+			if end == start && !p.HomeFocused {
 				border, edge = theme.Focus, theme.FocusRing
 			}
 		}
 		box(&out, x, top+pad, x+theme.PlaybackSettingsTab, top+pad+theme.PlaybackSettingsTabH, border, fill, edge)
 		text(&out, 5, x+theme.PlaybackSettingsTab/2, top+pad+theme.PlaybackSettingsTabH/2, theme.MinText, ink, true, title)
 	}
-	text(&out, 6, x1, top+pad+theme.PlaybackSettingsTabH/2, theme.MinText, theme.Secondary, false, "Applies to this video")
+	homeLeft := x1 - theme.PlaybackSettingsTab
+	fill, border, edge := theme.SelectedSurface, theme.DashboardBorder, theme.HintCapBorder
+	if p.HomeFocused {
+		fill, border, edge = theme.FocusSurface, theme.Focus, theme.FocusRing
+	}
+	box(&out, homeLeft, top+pad, x1, top+pad+theme.PlaybackSettingsTabH, border, fill, edge)
+	text(&out, 5, (homeLeft+x1)/2, top+pad+theme.PlaybackSettingsTabH/2, theme.MinText, theme.Text, true, "Home")
+	text(&out, 4, x0, y-theme.MinText/2-2*theme.PlaybackSettingsRowGap, theme.MinText, theme.Secondary, false, "Applies to this video")
 	ass.Rect(&out, x0, y-theme.PlaybackSettingsRowGap, x1, y-theme.PlaybackSettingsRowGap+1, theme.DashboardBorder, 0)
 
 	if p.Status != "" {
@@ -88,7 +96,7 @@ func (p Panel) ASS() string {
 		text(&out, 4, x0+22, y+contentHeight/2+20, theme.MinText, theme.Secondary, false, instruction)
 	}
 	for i, option := range p.Options[start:end] {
-		focused := start+i == p.Focus
+		focused := start+i == p.Focus && !p.HomeFocused
 		fill, border, ink := theme.SelectedSurface, theme.DashboardBorder, theme.Text
 		edge := 1
 		if option.Active {
@@ -133,6 +141,9 @@ func (p Panel) ASS() string {
 			label = fmt.Sprintf("%d–%d of %d tracks", start+1, end, count)
 		}
 		text(&out, 4, x0, footer+pad/2+theme.MinText/2, theme.MinText, theme.Secondary, false, label)
+	}
+	if p.HomeFocused {
+		hint = "OK goes home · Down returns to tracks"
 	}
 	text(&out, 6, x1, footer+pad/2+theme.MinText/2, theme.MinText, theme.Secondary, false, hint)
 	return out.String()

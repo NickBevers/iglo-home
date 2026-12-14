@@ -20,6 +20,8 @@ type timelineOverlay struct {
 	preview       bool
 	target        float64
 	settings      playbackSettings
+	homeFocused   bool
+	drawnHome     bool
 	drawnSettings uint64
 }
 
@@ -64,19 +66,21 @@ func (s *session) drawTimeline(ctx context.Context) error {
 		state.Position = int(t.target)
 	}
 	state.SettingsOpen = t.settings.open
-	if t.shown && state == t.drawn && (!t.settings.open || t.settings.revision == t.drawnSettings) {
+	if t.shown && state == t.drawn && (!t.settings.open || t.settings.revision == t.drawnSettings && t.homeFocused == t.drawnHome) {
 		return nil
 	}
 	data := state.ASS()
 	if t.settings.open {
-		data = settings.Scrim() + data + t.settings.panel().ASS()
+		panel := t.settings.panel()
+		panel.HomeFocused = t.homeFocused
+		data = settings.Scrim() + data + panel.ASS()
 	}
 	err := s.callCommand(ctx, "osd-overlay", map[string]any{
 		"name": "osd-overlay", "id": timelineID, "format": "ass-events",
 		"data": data, "res_x": theme.Width, "res_y": theme.Height,
 	})
 	if err == nil {
-		t.drawn, t.shown, t.drawnSettings = state, true, t.settings.revision
+		t.drawn, t.shown, t.drawnSettings, t.drawnHome = state, true, t.settings.revision, t.homeFocused
 	}
 	return err
 }

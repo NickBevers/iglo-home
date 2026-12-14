@@ -433,25 +433,40 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 				actions = nil
 				continue
 			}
+			if action.Kind == input.Home {
+				return s.returnHome(ctx)
+			}
 			if s.cancelOnOK && !s.started {
 				switch action.Kind {
-				case input.OK, input.Back, input.Home, input.Stop:
+				case input.OK, input.Back, input.Stop:
 					return s.stopPlayback(ctx)
 				}
 				continue
 			}
-			if action.Kind == input.Home || action.Kind == input.Stop {
+			if action.Kind == input.Stop {
 				return s.stopPlayback(ctx)
 			}
 			menu := &s.timeline.settings
 			if menu.open && action.Kind != input.PlayPause {
-				if action.Kind == input.Back || action.Kind == input.Menu {
+				switch {
+				case action.Kind == input.Back || action.Kind == input.Menu:
 					if !action.Repeat {
 						menu.end()
 						show()
 					}
-				} else if err := s.changePlaybackSettings(ctx, action); err != nil {
-					return err
+				case s.timeline.homeFocused:
+					if action.Kind == input.OK && !action.Repeat {
+						return s.returnHome(ctx)
+					}
+					if action.Kind == input.Down {
+						s.timeline.homeFocused = false
+					}
+				case menu.focus == 0 && action.Kind == input.Up && !action.Repeat:
+					s.timeline.homeFocused = true
+				default:
+					if err := s.changePlaybackSettings(ctx, action); err != nil {
+						return err
+					}
 				}
 				break
 			}
@@ -474,6 +489,7 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 					visibility.Stop()
 					hideAt = nil
 					clearFeedback()
+					s.timeline.homeFocused = false
 					menu.begin()
 				} else {
 					if !s.timeline.preview {
@@ -543,6 +559,13 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 		return errors.New("mpv could not play the media")
 	}
 	return nil
+}
+
+func (s *session) returnHome(ctx context.Context) error {
+	if s.notify != nil {
+		s.notify(Event{Kind: ReturningHome})
+	}
+	return s.stopPlayback(ctx)
 }
 
 func (s *session) stopPlayback(ctx context.Context) error {

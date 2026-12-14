@@ -35,7 +35,7 @@ func Panel(dst *image.RGBA) image.Rectangle {
 }
 
 func Draw(dst *image.RGBA, info Info, focus int, regular, bold *text.Fonts) image.Rectangle {
-	right := theme.Right
+	right := theme.MusicQueueControlsRight
 	top := theme.MusicQueueHeaderTop
 	area := image.Rect(theme.Left, top, right, top+theme.MusicQueueHeading)
 	paint.Fill(dst, area, theme.MusicBackground)

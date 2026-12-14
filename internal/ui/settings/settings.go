@@ -9,6 +9,8 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display/oledcare"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
+	"github.com/NickBevers/iglo-home/internal/ui/homebutton"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/settings/playbackdefaults"
 	"github.com/NickBevers/iglo-home/internal/ui/settings/sidebar"
@@ -82,6 +84,7 @@ type View struct {
 	ContentRow      int
 	EntryRow        int
 	PlaybackEditing bool
+	HeaderFocused   bool
 	PlaybackField   int
 }
 
@@ -165,6 +168,7 @@ type Screen struct {
 	regular, bold *text.Fonts
 	sidebar       sidebar.Screen
 	playback      playbackdefaults.Screen
+	icons         *brandicon.Set
 }
 
 func New() (*Screen, error) {
@@ -176,13 +180,18 @@ func New() (*Screen, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Screen{regular: regular, bold: bold, playback: playbackdefaults.New(regular, bold), sidebar: sidebar.New(regular, bold)}, nil
+	icons, err := brandicon.Load()
+	if err != nil {
+		return nil, err
+	}
+	return &Screen{regular: regular, bold: bold, icons: icons, playback: playbackdefaults.New(regular, bold), sidebar: sidebar.New(regular, bold)}, nil
 }
 
 func (s *Screen) Draw(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions, defaults playbackdefaults.Categories, now time.Time) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.Background)
 	s.drawTitle(dst)
 	s.DrawTime(dst, now)
+	s.DrawHome(dst, view.HeaderFocused)
 	s.DrawSidebar(dst, view)
 	s.DrawContent(dst, pages, view, appearance, defaults)
 	return dst.Bounds()
@@ -204,20 +213,24 @@ func (s *Screen) drawTitle(dst *image.RGBA) {
 }
 
 func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
-	area := image.Rect(theme.Right-theme.ClockWidth, theme.SafeY, theme.Right, theme.HeaderBaseline+theme.SettingsHeaderPad)
+	area := image.Rect(theme.SectionHomeLeft-theme.ClockWidth, theme.SafeY, theme.Right, theme.HeaderBaseline+theme.SettingsHeaderPad)
 	paint.Fill(dst, area, theme.Background)
 	clock := now.Format(theme.ClockFormat)
 	x := area.Max.X - s.bold.Width(theme.SettingsClockText, clock)
 	s.bold.Draw(dst, image.Pt(x, s.bold.CenteredBaseline(theme.SettingsClockText, theme.SectionHeaderCenterY, clock)), theme.SettingsClockText, theme.Text, clock)
 	date := now.Format(theme.DateFormat)
-	x -= theme.DateGap + s.regular.Width(theme.SettingsBodyText, date)
+	x = theme.SectionHomeLeft - theme.SettingsGearGap - s.regular.Width(theme.SettingsBodyText, date)
 	s.regular.Draw(dst, image.Pt(x, s.regular.CenteredBaseline(theme.SettingsBodyText, theme.SectionHeaderCenterY, date)), theme.SettingsBodyText, theme.Secondary, date)
 	return area
 }
 
+func (s *Screen) DrawHome(dst *image.RGBA, focused bool) image.Rectangle {
+	return homebutton.Draw(dst, s.icons, homebutton.Bounds(), focused)
+}
+
 func (s *Screen) DrawSidebar(dst *image.RGBA, view View) image.Rectangle {
 	focus := view.Focus
-	if view.InContent {
+	if view.InContent || view.HeaderFocused {
 		focus = -1
 	}
 	return s.sidebar.Draw(dst, labels[:], view.Selected, focus)
@@ -227,7 +240,7 @@ func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance
 	area := image.Rect(theme.FilmRailContentLeft-theme.FocusRing, theme.SettingsRailContentY-theme.FocusRing, theme.Right+theme.FocusRing, theme.Bottom)
 	paint.Fill(dst, area, theme.Background)
 	if view.Page == PlaybackDefaults {
-		s.playback.Draw(dst, defaults, playbackdefaults.View{Focused: view.InContent, Editing: view.PlaybackEditing, Category: view.ContentRow, Field: view.PlaybackField})
+		s.playback.Draw(dst, defaults, playbackdefaults.View{Focused: view.InContent && !view.HeaderFocused, Editing: view.PlaybackEditing, Category: view.ContentRow, Field: view.PlaybackField})
 		return area
 	}
 	if view.Page == Appearance {
@@ -248,7 +261,7 @@ func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance
 		if len(group.Rows) > 0 && group.Rows[0].Target != Overview {
 			for _, row := range group.Rows {
 				box := image.Rect(theme.FilmRailContentLeft, y, theme.Right, y+theme.SettingsDetailRow)
-				s.preferenceRow(dst, box, view.InContent && view.ContentRow == action)
+				s.preferenceRow(dst, box, view.InContent && !view.HeaderFocused && view.ContentRow == action)
 				content := box.Inset(theme.SettingsRowPad)
 				s.rowLabel(dst, content, row.Label, row.Detail)
 				s.line(s.bold, dst, content, theme.SettingsBodyText, theme.Focus, "Open", true)
@@ -265,7 +278,7 @@ func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance
 
 func (s *Screen) drawAppearance(dst *image.RGBA, view View, appearance AppearanceOptions) {
 	row := image.Rect(theme.FilmRailContentLeft, theme.SettingsRailContentY, theme.Right, theme.SettingsRailContentY+theme.SettingsToggleRow)
-	focused := view.InContent && view.ContentRow == AnimatedBackground
+	focused := view.InContent && !view.HeaderFocused && view.ContentRow == AnimatedBackground
 	s.preferenceRow(dst, row, focused)
 	enabled := appearance.Animated
 	s.rowLabel(dst, row.Inset(theme.SettingsRowPad), "Animated background", "Animate the background on the Home dashboard.")
@@ -283,7 +296,7 @@ func (s *Screen) drawAppearance(dst *image.RGBA, view View, appearance Appearanc
 	status := image.Rect(track.Min.X-theme.SettingsSwitchLabelWidth, row.Min.Y, track.Min.X-theme.SettingsSwitchLabelGap, row.Max.Y)
 	s.line(s.bold, dst, status, theme.SettingsBodyText, labelInk, label, true)
 	if appearance.Idle != nil {
-		s.drawOLEDCare(dst, row.Max.Y+theme.SettingsGroupGap/2, *appearance.Idle, view.InContent && view.ContentRow == IdleDimming)
+		s.drawOLEDCare(dst, row.Max.Y+theme.SettingsGroupGap/2, *appearance.Idle, view.InContent && !view.HeaderFocused && view.ContentRow == IdleDimming)
 	}
 }
 
