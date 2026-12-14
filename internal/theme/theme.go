@@ -179,6 +179,8 @@ const (
 	DashboardForestStrength   = 48
 )
 
+const DashboardShelfWithoutMusicOffset = DashboardMusicTop - DashboardMusicBottom - DashboardCardGap
+
 var (
 	DashboardBorder  = color.RGBA{R: 55, G: 63, B: 74, A: 255}
 	DashboardTrack   = color.RGBA{R: 59, G: 69, B: 83, A: 255}

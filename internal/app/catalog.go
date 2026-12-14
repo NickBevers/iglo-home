@@ -22,6 +22,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/musicbrowse"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-home/internal/ui/settingsgear"
+	"github.com/NickBevers/iglo-home/internal/ui/setupcard"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
 
@@ -37,6 +38,7 @@ type catalogPage struct {
 	gallery       *filmgallery.Layout
 	detail        *filmdetail.State
 	pairing       *filmpairing.State
+	setup         *setupcard.State
 	detailArt     [2]catalogEntry
 	refresh       time.Duration
 	title, notice string
@@ -178,7 +180,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		if pending != nil && !refreshing {
 			notice = "Loading"
 		}
-		return browser.Page{Section: section, Title: page.title, Notice: notice, Rows: route.rows, Thumbnails: art.thumbs, HeaderFocused: gearFocused}
+		return browser.Page{Section: section, Title: page.title, Notice: notice, Setup: page.setup, Rows: route.rows, Thumbnails: art.thumbs, HeaderFocused: gearFocused}
 	}
 	playerView := func() musicplayer.State {
 		state := *current().page.player

@@ -271,22 +271,19 @@ func (s *Screen) drawAppearance(dst *image.RGBA, view View, appearance Appearanc
 	s.rowLabel(dst, row.Inset(theme.SettingsRowPad), "Animated background", "Animate the background on the Home dashboard.")
 	at := image.Pt(row.Max.X-theme.SettingsRowPad-theme.SettingsSwitchWidth, row.Min.Y+(row.Dy()-theme.SettingsSwitchHeight)/2)
 	track := image.Rectangle{Min: at, Max: at.Add(image.Pt(theme.SettingsSwitchWidth, theme.SettingsSwitchHeight))}
-	trackFill, knobInk, labelInk, label, hint := theme.SettingsSwitchOff, theme.Text, theme.Secondary, "Off", "Press OK to turn on."
+	trackFill, knobInk, labelInk, label := theme.SettingsSwitchOff, theme.Text, theme.Secondary, "Off"
 	knob := track.Inset(theme.SettingsSwitchInset)
 	knob.Max.X = knob.Min.X + knob.Dy()
 	if enabled {
-		trackFill, knobInk, labelInk, label, hint = theme.Focus, theme.SettingsSwitchOnKnob, theme.Focus, "On", "Press OK to turn off."
+		trackFill, knobInk, labelInk, label = theme.Focus, theme.SettingsSwitchOnKnob, theme.Focus, "On"
 		knob = knob.Add(image.Pt(track.Max.X-theme.SettingsSwitchInset-knob.Max.X, 0))
 	}
 	paint.Outlined(dst, track, track.Dy()/2, theme.HintCapBorder, theme.KeyBorder, trackFill)
 	paint.Rounded(dst, knob, knob.Dy()/2, knobInk)
 	status := image.Rect(track.Min.X-theme.SettingsSwitchLabelWidth, row.Min.Y, track.Min.X-theme.SettingsSwitchLabelGap, row.Max.Y)
 	s.line(s.bold, dst, status, theme.SettingsBodyText, labelInk, label, true)
-	if focused {
-		s.regular.Draw(dst, image.Pt(row.Min.X+theme.SettingsHintInset, row.Max.Y+theme.SettingsHintY), theme.SettingsBodyText, theme.Secondary, hint)
-	}
 	if appearance.Idle != nil {
-		s.drawOLEDCare(dst, row.Max.Y+theme.SettingsHintY, *appearance.Idle, view.InContent && view.ContentRow == IdleDimming)
+		s.drawOLEDCare(dst, row.Max.Y+theme.SettingsGroupGap/2, *appearance.Idle, view.InContent && view.ContentRow == IdleDimming)
 	}
 }
 
@@ -336,7 +333,11 @@ func (s *Screen) drawGroup(dst *image.RGBA, y *int, rows []Row) {
 			height = theme.SettingsDetailRow
 		}
 		rect := image.Rect(box.Min.X+theme.SettingsRowPad, *y, box.Max.X-theme.SettingsRowPad, *y+height)
-		value := image.Rect(rect.Min.X+rect.Dx()/2, rect.Min.Y, rect.Max.X, rect.Max.Y)
+		valueWidth := rect.Dx() / 2
+		if row.Badge {
+			valueWidth = s.bold.Width(theme.SettingsBodyText, row.Value) + 2*theme.SettingsBadgePad
+		}
+		value := image.Rect(rect.Max.X-valueWidth, rect.Min.Y, rect.Max.X, rect.Max.Y)
 		label := image.Rect(rect.Min.X, rect.Min.Y, value.Min.X-theme.SettingsRowPad, rect.Max.Y)
 		s.rowLabel(dst, label, row.Label, row.Detail)
 		s.drawValue(dst, value, row)
@@ -361,9 +362,8 @@ func (s *Screen) rowLabel(dst *image.RGBA, rect image.Rectangle, label, detail s
 
 func (s *Screen) drawValue(dst *image.RGBA, rect image.Rectangle, row Row) {
 	if row.Badge {
-		width := s.bold.Width(theme.SettingsBodyText, row.Value) + 2*theme.SettingsBadgePad
 		center := (rect.Min.Y + rect.Max.Y) / 2
-		box := image.Rect(rect.Max.X-width, center-theme.SettingsBadgeHeight/2, rect.Max.X, center+theme.SettingsBadgeHeight/2)
+		box := image.Rect(rect.Min.X, center-theme.SettingsBadgeHeight/2, rect.Max.X, center+theme.SettingsBadgeHeight/2)
 		fill, border, ink := theme.SettingsSwitchOff, theme.KeyBorder, theme.Text
 		if row.Accent {
 			fill, border, ink = theme.SettingsReadyFill, theme.SettingsReadyFill, theme.SettingsReadyText

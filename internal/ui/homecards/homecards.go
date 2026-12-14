@@ -118,7 +118,7 @@ func (s *Screen) Move(dst *image.RGBA, content Content, from, to int, now time.T
 		case index == NowPlaying:
 			damage = append(damage, s.DrawMusic(dst, content.Music, to))
 		case len(content.Resume) > 0:
-			damage = append(damage, s.drawResume(dst, content.Resume[index-FirstResume], index-FirstResume, index == to))
+			damage = append(damage, s.drawResume(dst, content.Resume[index-FirstResume], index-FirstResume, shelfOffset(content), index == to))
 		default:
 			damage = append(damage, s.DrawShelf(dst, content, to))
 		}

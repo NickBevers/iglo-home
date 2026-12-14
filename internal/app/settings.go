@@ -41,7 +41,7 @@ func settingsPages(sections []home.Section, options Options) settings.Pages {
 			videoDetail = "Jellyfin fallback available"
 		}
 	}
-	gamesDetail := "Add a game streaming host in local config to enable Games."
+	gamesDetail := "Set a Wolf host in your Iglo Home config."
 	if options.Games != nil {
 		gamesDetail = "Game streaming"
 	}
