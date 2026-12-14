@@ -11,8 +11,8 @@ import (
 )
 
 type Series struct {
-	Poster, Metadata string
-	ActionCount      int
+	Poster, Metadata, Overview string
+	ActionCount                int
 }
 
 func (l Layout) moveSeries(count, focus int, key input.Kind) int {
@@ -77,8 +77,8 @@ func (s *Screen) drawSeries(dst *image.RGBA, page browser.Page, layout Layout, f
 
 	panel := image.Rect(theme.Left, theme.FilmSeriesTop, theme.Left+theme.FilmSeriesWidth, theme.FilmGridBottom)
 	paint.Fill(dst, panel, theme.Background)
-	s.drawSeriesPoster(dst, page.Thumbnails[layout.Series.Poster])
-	top := theme.FilmSeriesTop + theme.FilmSeriesPosterHeight + theme.FilmSeriesSummaryGap
+	s.drawSeriesPoster(dst, page.Thumbnails[layout.Series.Poster], layout.Series)
+	top := layout.Series.posterArea().Max.Y + theme.FilmSeriesSummaryGap
 	titles := s.bold.Wrap(theme.FilmSeriesTitleSize, panel.Dx(), page.Title)
 	for i, title := range titles[:min(2, len(titles))] {
 		if i == 1 && len(titles) > 2 {
@@ -86,13 +86,24 @@ func (s *Screen) drawSeries(dst *image.RGBA, page browser.Page, layout Layout, f
 		}
 		lineFace(s.bold, dst, panel, top+theme.FilmSeriesTitleSize+i*theme.FilmSeriesTitleLine, theme.FilmSeriesTitleSize, title, theme.Text)
 	}
-	s.line(dst, panel, s.seriesActionTop(page.Title)-theme.FilmSeriesSummaryGap, theme.MinText, layout.Series.Metadata, true)
+	s.line(dst, panel, s.seriesActionTop(page.Title, layout.Series)-theme.FilmSeriesSummaryGap, theme.MinText, layout.Series.Metadata, true)
 	for i := layout.Navigation; i < layout.Navigation+layout.Series.ActionCount; i++ {
 		s.drawSeriesAction(dst, page, layout, i, i == focus)
 	}
+	y := s.seriesActionTop(page.Title, layout.Series) + layout.Series.ActionCount*(theme.FilmSeriesActionHeight+theme.FilmSeriesActionGap) + theme.MinText
 	if page.Notice != "" && layout.Series.ActionCount > 0 {
-		noticeY := s.seriesActionTop(page.Title) + layout.Series.ActionCount*(theme.FilmSeriesActionHeight+theme.FilmSeriesActionGap) + theme.MinText
-		s.line(dst, panel, noticeY, theme.MinText, page.Notice, true)
+		s.line(dst, panel, y, theme.MinText, page.Notice, true)
+		y += theme.FilmSeriesSynopsisLine
+	}
+	if layout.Series.Overview != "" {
+		lines := s.fonts.Wrap(theme.MinText, panel.Dx(), layout.Series.Overview)
+		visible := max(0, (panel.Max.Y-y)/theme.FilmSeriesSynopsisLine+1)
+		for i, line := range lines[:min(visible, len(lines))] {
+			if i+1 == visible && visible < len(lines) {
+				line += "…"
+			}
+			s.line(dst, panel, y+i*theme.FilmSeriesSynopsisLine, theme.MinText, line, false)
+		}
 	}
 	return []image.Rectangle{header, panel, s.drawSeriesTabs(dst, page, layout, focus), s.drawSeriesEpisodes(dst, page, layout, focus)}
 }
@@ -117,8 +128,16 @@ func (s *Screen) drawSeriesFocus(dst *image.RGBA, page browser.Page, layout Layo
 	return damage
 }
 
-func (s *Screen) drawSeriesPoster(dst *image.RGBA, poster image.Image) image.Rectangle {
-	area := image.Rect(theme.Left, theme.FilmSeriesTop, theme.Left+theme.FilmSeriesPosterWidth, theme.FilmSeriesTop+theme.FilmSeriesPosterHeight)
+func (series *Series) posterArea() image.Rectangle {
+	width := theme.FilmSeriesPosterWidth
+	if series.Overview != "" {
+		width = theme.FilmSeriesCompactWidth
+	}
+	return image.Rect(theme.Left, theme.FilmSeriesTop, theme.Left+width, theme.FilmSeriesTop+width*3/2)
+}
+
+func (s *Screen) drawSeriesPoster(dst *image.RGBA, poster image.Image, series *Series) image.Rectangle {
+	area := series.posterArea()
 	filmdetail.DrawArtwork(dst, area, poster, theme.Background)
 	if poster == nil {
 		s.line(dst, area.Inset(theme.FilmTileInset), s.fonts.CenteredBaseline(theme.MinText, area.Min.Y+area.Dy()/2, "No artwork"),
@@ -127,14 +146,14 @@ func (s *Screen) drawSeriesPoster(dst *image.RGBA, poster image.Image) image.Rec
 	return area
 }
 
-func (s *Screen) seriesActionTop(title string) int {
+func (s *Screen) seriesActionTop(title string, series *Series) int {
 	lines := len(s.bold.Wrap(theme.FilmSeriesTitleSize, theme.FilmSeriesWidth, title))
-	return theme.FilmSeriesTop + theme.FilmSeriesPosterHeight + 3*theme.FilmSeriesSummaryGap + min(2, max(1, lines))*theme.FilmSeriesTitleLine + theme.MinText
+	return series.posterArea().Max.Y + 3*theme.FilmSeriesSummaryGap + min(2, max(1, lines))*theme.FilmSeriesTitleLine + theme.MinText
 }
 
 func (s *Screen) drawSeriesAction(dst *image.RGBA, page browser.Page, layout Layout, index int, focused bool) image.Rectangle {
 	action := index - layout.Navigation
-	y := s.seriesActionTop(page.Title) + action*(theme.FilmSeriesActionHeight+theme.FilmSeriesActionGap)
+	y := s.seriesActionTop(page.Title, layout.Series) + action*(theme.FilmSeriesActionHeight+theme.FilmSeriesActionGap)
 	box := image.Rect(theme.Left, y, theme.Left+theme.FilmSeriesWidth, y+theme.FilmSeriesActionHeight)
 	kind := filmdetail.Play
 	if action != 0 {
@@ -190,6 +209,7 @@ func (s *Screen) drawSeriesEpisode(dst *image.RGBA, row browser.Row, cover image
 		meta, ink = "Watched", theme.Ready
 	}
 	if meta != "" {
+		inner.Max.X -= theme.FilmSeriesRowTextGap
 		metaArea := inner
 		metaArea.Min.X = max(inner.Min.X, inner.Max.X-s.fonts.Width(theme.MinText, meta))
 		s.lineInk(dst, metaArea, s.fonts.CenteredBaseline(theme.MinText, middle, meta), theme.MinText, meta, ink)

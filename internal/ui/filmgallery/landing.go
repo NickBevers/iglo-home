@@ -8,10 +8,24 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/filmempty"
 )
 
+// Full draws and partial artwork updates must agree on each shelf's position.
+func (l Layout) landingTops(count int) [3]int {
+	shelves := l.landingShelves(count)
+	tops := [3]int{theme.FilmLandingResumeTop}
+	for i := range 2 {
+		height := theme.FilmLandingResumeHeight
+		if shelves[i] == shelves[i+1] {
+			height = theme.FilmLandingEmptyHeight
+		}
+		tops[i+1] = tops[i] + height + theme.FilmLandingShelfGap
+	}
+	return tops
+}
+
 func (s *Screen) drawLanding(dst *image.RGBA, page browser.Page, layout Layout, focus int) {
 	rows := layout.Landing
 	shelves := layout.landingShelves(len(page.Rows))
-	top := [3]int{theme.FilmLandingResumeTop, theme.FilmLandingNextTop, theme.FilmLandingRecentTop}
+	top := layout.landingTops(len(page.Rows))
 	title := [3]string{"Continue watching", "Next up", "Recently added"}
 	empty := [3]filmempty.State{rows.ResumeEmpty, {Title: "No next episodes"}, {Title: "No recently added titles"}}
 	if empty[0].Title == "" {
@@ -46,7 +60,7 @@ func (s *Screen) drawLandingCard(dst *image.RGBA, page browser.Page, layout Layo
 	first := layout.landingShelves(len(page.Rows))[row]
 	width := layout.cardWidth(theme.FilmResumeColumns)
 	x := layout.contentLeft() + (index-first)*(width+theme.FilmGap)
-	top := [3]int{theme.FilmLandingResumeTop, theme.FilmLandingNextTop, theme.FilmLandingRecentTop}[row]
+	top := layout.landingTops(len(page.Rows))[row]
 	height, artHeight := theme.FilmLandingResumeHeight, theme.FilmLandingResumeArtHeight
 	if row == 2 {
 		height, artHeight = theme.FilmLandingRecentHeight, theme.FilmLandingRecentArtHeight

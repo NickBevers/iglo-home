@@ -69,3 +69,29 @@ func TestSeriesResumeUsesSavedEpisodeAndFreshPosition(t *testing.T) {
 		t.Fatalf("resume = %s, restart = %s", player.requests[0].Start, player.requests[1].Start)
 	}
 }
+
+func TestSeriesSynopsisSurvivesSeasonChanges(t *testing.T) {
+	for _, browse := range []string{"", "From browse"} {
+		series := video.Item{ID: "show", Kind: video.Series, Title: "The Show", Overview: browse}
+		client := &seriesCatalog{seasons: []video.Item{{ID: "first", Season: 1}, {ID: "second", Season: 2}}}
+		client.items = map[string]video.Item{"show": {Overview: "From details"}}
+		page, err := newFilms(FilmsOptions{}).series(client, series)(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := browse
+		if want == "" {
+			want = "From details"
+		}
+		if got := page.gallery.Series.Overview; got != want {
+			t.Fatalf("first synopsis = %q, want %q", got, want)
+		}
+		page, err = page.entries[1].open(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := page.gallery.Series.Overview; got != want {
+			t.Fatalf("second synopsis = %q, want %q", got, want)
+		}
+	}
+}

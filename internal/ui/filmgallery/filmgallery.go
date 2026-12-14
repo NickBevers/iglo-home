@@ -131,7 +131,7 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, pr
 func (s *Screen) DrawArtwork(dst *image.RGBA, page browser.Page, layout Layout, focus int, key string) []image.Rectangle {
 	var damage []image.Rectangle
 	if layout.Series != nil && layout.Series.Poster == key {
-		damage = append(damage, s.drawSeriesPoster(dst, page.Thumbnails[key]))
+		damage = append(damage, s.drawSeriesPoster(dst, page.Thumbnails[key], layout.Series))
 	}
 	first, end := layout.Visible(len(page.Rows), focus)
 	for i := first; i < end; i++ {

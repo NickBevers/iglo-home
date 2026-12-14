@@ -24,7 +24,6 @@ const (
 	SearchPosterHeight  = 108
 	SearchEpisodeWidth  = 126
 	SearchSquareArt     = 76
-	SearchStatusHeight  = 138
 	SearchResultNotice  = 42
 	SearchDebounce      = 300 * time.Millisecond
 )

@@ -107,7 +107,8 @@ func (s *Screen) DrawFocus(dst *image.RGBA, bounds image.Rectangle, focus int) i
 		}
 		paint.Outlined(dst, button, button.Dy()/2, theme.HintCapBorder, border, fill)
 		middle := y + theme.PairingButtonHeight/2
-		icon := image.Pt(x+theme.PairingButtonInset, middle)
+		group := theme.PairingIconRadius + theme.PairingIconGap + s.bold.Width(theme.PairingButtonSize, label)
+		icon := image.Pt(x+(width-group)/2+theme.PairingIconRadius, middle)
 		s.buttonIcon(dst, icon, i == 0, ink, fill)
 		baseline := s.bold.CenteredBaseline(theme.PairingButtonSize, middle, label)
 		s.bold.Draw(dst, image.Pt(icon.X+theme.PairingIconGap, baseline), theme.PairingButtonSize, ink, label)

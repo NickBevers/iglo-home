@@ -65,7 +65,7 @@ func (s *Screen) Draw(dst *image.RGBA, view View, now time.Time) image.Rectangle
 }
 
 func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
-	return topbar.DrawSectionTime(dst, s.fonts, now)
+	return topbar.DrawCatalogTime(dst, s.fonts, s.bold, now)
 }
 
 func (s *Screen) DrawInput(dst *image.RGBA, before int, view View, queryChanged bool) []image.Rectangle {
@@ -90,13 +90,12 @@ func (s *Screen) DrawResults(dst *image.RGBA, view View) image.Rectangle {
 	paint.Fill(dst, area, theme.Background)
 	clipped := dst.SubImage(resultsBounds).(*image.RGBA)
 	if len(view.Rows) == 0 && view.Status != "" {
-		status := image.Rect(resultsBounds.Min.X, resultsBounds.Min.Y, resultsBounds.Max.X, resultsBounds.Min.Y+theme.SearchStatusHeight)
-		paint.Outlined(dst, status, theme.RowRadius, theme.HintCapBorder, theme.DashboardBorder, theme.SelectedSurface)
-		inner := dst.SubImage(status.Inset(theme.SearchCardGap)).(*image.RGBA)
-		y := status.Min.Y + theme.BrowserLabelY
-		s.bold.Draw(inner, image.Pt(inner.Bounds().Min.X, y), theme.BrowserLabelSize, theme.Text, view.Status)
-		y += theme.BrowserDetailLine
-		s.fonts.Draw(inner, image.Pt(inner.Bounds().Min.X, y), theme.MinText, theme.Secondary, view.Notice)
+		y := resultsBounds.Min.Y + theme.BrowserLabelSize
+		s.bold.Draw(clipped, image.Pt(area.Min.X, y), theme.BrowserLabelSize, theme.Text, view.Status)
+		for _, line := range s.fonts.Wrap(theme.MinText, area.Dx(), view.Notice) {
+			y += theme.BrowserDetailLine
+			s.fonts.Draw(clipped, image.Pt(area.Min.X, y), theme.MinText, theme.Secondary, line)
+		}
 		return area
 	}
 	scroll := view.Layout.scroll(view.Selected)

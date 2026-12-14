@@ -35,6 +35,9 @@ func (f *films) detail(client video.Catalog, previous video.Item, next catalogLo
 		if err != nil {
 			return catalogPage{}, err
 		}
+		if strings.TrimSpace(item.Overview) == "" {
+			item.Overview = previous.Overview
+		}
 		state := itemDetails(item)
 		if returnEpisode > 0 && state.Season != "" {
 			state.ReturnHint = fmt.Sprintf("Back returns to Episode %d in %s", returnEpisode, state.Season)

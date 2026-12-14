@@ -61,6 +61,8 @@ func DrawPlaybackAction(dst *image.RGBA, fonts *text.Fonts, box image.Rectangle,
 	inner.Min.X += theme.FilmDetailActionInset
 	inner.Max.X -= theme.FilmDetailActionInset
 	middle := box.Min.Y + box.Dy()/2
+	group := theme.FilmDetailIconSize + theme.FilmDetailIconGap + fonts.Width(theme.MinText, action.Label)
+	inner.Min.X += max(0, (inner.Dx()-group)/2)
 	symbol := image.Pt(inner.Min.X+theme.FilmDetailIconSize/2, middle)
 	drawActionIcon(dst, symbol, action.Kind, ink)
 	inner.Min.X += theme.FilmDetailIconSize + theme.FilmDetailIconGap

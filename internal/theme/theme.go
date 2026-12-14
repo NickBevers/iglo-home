@@ -337,7 +337,7 @@ const (
 	FilmDetailTitleLine      = 64
 	FilmDetailTextSize       = 34
 	FilmDetailTextLine       = 48
-	FilmDetailActionWidth    = 370
+	FilmDetailActionWidth    = 460
 	FilmDetailActionHeight   = 76
 	FilmDetailActionGap      = 20
 	FilmDetailActionInset    = 22
@@ -345,7 +345,7 @@ const (
 	FilmEpisodeTitleLine     = 54
 	FilmEpisodeTitleOffset   = 62
 	FilmEpisodeActionsOffset = 104
-	FilmEpisodeActionWidth   = 430
+	FilmEpisodeActionWidth   = FilmDetailActionWidth
 	FilmEpisodeActionHeight  = 92
 	FilmEpisodeNextWidth     = 288
 	FilmEpisodeNextHeight    = 84
@@ -363,10 +363,10 @@ const (
 
 // Pairing uses a centered card with the code beside the approval controls.
 const (
-	PairingWidth          = 900
+	PairingWidth          = 960
 	PairingHeight         = 548
 	PairingInset          = 52
-	PairingCodeWidth      = 300
+	PairingCodeWidth      = 360
 	PairingCodeHeight     = 376
 	PairingCodeInset      = 44
 	PairingCodeSize       = 60
@@ -383,7 +383,6 @@ const (
 	PairingCheckWidth     = 352
 	PairingNewCodeWidth   = 320
 	PairingButtonSize     = 30
-	PairingButtonInset    = 32
 	PairingIconGap        = 29
 	PairingIconRadius     = 12
 	PairingIconStroke     = 3
