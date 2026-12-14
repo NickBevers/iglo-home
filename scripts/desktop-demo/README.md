@@ -6,16 +6,17 @@ From the repository root, run:
 ./scripts/demo-tv
 ```
 
-The launcher builds the revision deployed on the TV for your computer and
+The launcher fetches the latest merged Iglo Home revision from GitHub and builds it for your computer. It then
 opens the native 1920 × 1080 frames in Firefox or your default browser.
 Keep Terminal open while presenting. Press Ctrl-C to stop. Use the
 browser’s full-screen mode to hide its toolbar.
 
 The first run needs Git, Go, Python 3, curl, and access to the private
-Iglo Music Go module. The launcher caches the built binary, so subsequent
-runs on this computer can start without GitHub or access to the Pi.
-Set `IGLO_TV_REVISION` to a different locally available TV revision when the
-Pi is updated.
+Iglo Music Go module. The launcher caches binaries by commit. When GitHub
+is unavailable, it uses the last fetched `origin/main` revision. If
+that revision still needs a build, Go also needs its dependencies available.
+Set `IGLO_TV_REVISION` to a locally available commit or branch when you want
+to demonstrate a specific Pi build or preview a change.
 
 - Arrow keys move focus. Enter opens the selection. Escape goes back.
   Home returns to the dashboard. Type directly on the Search screen.

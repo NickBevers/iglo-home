@@ -2,7 +2,7 @@
 set -euo pipefail
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-revision=${IGLO_TV_REVISION:-a402b881ac2fe6791737cd46b0d8b6145f8a1f54}
+revision=${IGLO_TV_REVISION:-}
 config=
 clip=
 open_browser=true
@@ -26,6 +26,16 @@ if [[ -n $clip ]]; then
 fi
 
 umask 077
+if [[ -z $revision ]]; then
+    revision=refs/remotes/origin/main
+    if ! git -C "$root" fetch --quiet --no-tags origin "refs/heads/main:$revision"; then
+        if ! git -C "$root" rev-parse --verify --quiet "$revision^{commit}" >/dev/null; then
+            echo 'Cannot fetch origin/main and no local copy is available. Connect to GitHub or set IGLO_TV_REVISION.' >&2
+            exit 1
+        fi
+        echo 'Could not refresh origin/main. Using the last fetched main revision.' >&2
+    fi
+fi
 revision=$(git -C "$root" rev-parse --verify "$revision^{commit}")
 cache=${IGLO_DEMO_CACHE:-${TMPDIR:-/tmp}/iglo-home-desktop-$UID}
 mkdir -p "$cache"
