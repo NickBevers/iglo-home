@@ -38,9 +38,9 @@ func (s Screen) Draw(dst *image.RGBA, categories Categories, view View) {
 	y += theme.SettingsSectionHeight
 	if view.Editing {
 		category := categories[view.Category]
-		s.row(dst, y, "Audio", "‹  "+category.Audio+"  ›", view.Field == 0)
+		s.row(dst, y, "Audio", "‹  "+category.Audio+"  ›", view.Focused && view.Field == 0)
 		y += theme.SettingsDetailRow + theme.SettingsTabGap
-		s.row(dst, y, "Subtitles", "‹  "+category.Subtitles+"  ›", view.Field == 1)
+		s.row(dst, y, "Subtitles", "‹  "+category.Subtitles+"  ›", view.Focused && view.Field == 1)
 		y += theme.SettingsDetailRow
 		s.regular.Draw(dst, image.Pt(theme.FilmRailContentLeft, y+theme.SettingsSectionHeight), theme.SettingsBodyText, theme.Secondary, "Left or Right changes · OK saves · Back cancels")
 		return

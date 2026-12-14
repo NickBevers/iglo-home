@@ -22,12 +22,14 @@ const (
 	SettingsGearGap      = 24
 	SectionHeaderRight   = Right
 	SectionClockSlot     = 108
-	SectionGearRight     = SectionHeaderRight - SectionClockSlot - SettingsGearGap
+	SectionHomeRight     = SectionHeaderRight - SectionClockSlot - SettingsGearGap
+	SectionHomeLeft      = SectionHomeRight - SettingsGearSize
+	SectionGearRight     = SectionHomeLeft - SettingsGearGap
 	SectionGearLeft      = SectionGearRight - SettingsGearSize
 	SectionMetadataRight = SectionGearLeft - SettingsGearGap
 	SectionSearchRight   = SectionMetadataRight
 	SectionSearchLeft    = SectionSearchRight - SettingsGearSize
 	SectionSearchRadius  = 9
 	SectionSearchStroke  = 3
-	FilmRailHeadingRight = Right - ClockWidth - SettingsGearGap*3
+	FilmRailHeadingRight = Right - ClockWidth - SettingsGearGap*4 - SettingsGearSize
 )

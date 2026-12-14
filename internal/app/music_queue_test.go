@@ -218,7 +218,7 @@ func checkQueueDrawer(t *testing.T, library bool) {
 		}
 		press(input.OK)
 		waitFor(t, "Queue cleared", cleared.Load)
-		repeatX := theme.Right - theme.MusicQueueControl/2
+		repeatX := theme.MusicQueueControlsRight - theme.MusicQueueControl/2
 		ring("Repeat on the empty queue", repeatX, theme.MusicQueueHeaderTop, theme.Focus)
 		press(input.Left)
 		ring("Shuffle on the empty queue", repeatX-theme.MusicQueueControl-theme.MusicQueueGap, theme.MusicQueueHeaderTop, theme.Focus)

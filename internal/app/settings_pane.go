@@ -34,6 +34,7 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 		p.screen = renderer
 	}
 	view := settings.View{Selected: section, Focus: section}
+	var header headerControl
 	var draft video.TrackDefaults
 	categories := video.PlaybackCategories()
 	defaults := func() playbackdefaults.Categories {
@@ -47,7 +48,9 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 		return settings.AppearanceOptions{Animated: p.look.animated, Idle: p.look.idle}
 	}
 	draw := func() image.Rectangle {
-		return p.screen.Draw(frame, p.pages, view, appearance(), defaults(), p.now())
+		shown := view
+		shown.HeaderFocused = header == headerHome
+		return p.screen.Draw(frame, p.pages, shown, appearance(), defaults(), p.now())
 	}
 	if err := screen.Present(frame, draw()); err != nil {
 		return false, err
@@ -60,7 +63,9 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 		case <-ctx.Done():
 			return false, nil
 		case <-clock.C:
-			if err := screen.Present(frame, p.screen.DrawTime(frame, p.now())); err != nil {
+			damage := p.screen.DrawTime(frame, p.now())
+			p.screen.DrawHome(frame, header == headerHome)
+			if err := screen.Present(frame, damage); err != nil {
 				return false, err
 			}
 			clock.Reset(untilNextMinute(p.now()))
@@ -70,6 +75,21 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 			}
 			if action.Kind == input.Home {
 				return true, nil
+			}
+			if header == headerHome && action.Kind == input.OK && !action.Repeat {
+				return true, nil
+			}
+			atTop := action.Kind == input.Up &&
+				view.Move(input.Up, p.look.idle != nil, p.pages.Actions(view.Selected)) == view
+			if next := header.move(action, false, atTop); next != header {
+				header = next
+				if err := screen.Present(frame, draw()); err != nil {
+					return false, err
+				}
+				continue
+			}
+			if header != headerNone && headerDirection(action.Kind) {
+				continue
 			}
 			editKey := action.Kind == input.Left || action.Kind == input.Right
 			confirmKey := action.Kind == input.OK || action.Kind == input.Back

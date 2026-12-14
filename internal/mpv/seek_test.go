@@ -181,3 +181,70 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 	cancel()
 	<-done
 }
+
+func TestHomeActionInPlaybackSettings(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	client, server := net.Pipe()
+	goHome := make(chan struct{}, 1)
+	s := newSession(client, func(event Event) {
+		if event.Kind == ReturningHome {
+			goHome <- struct{}{}
+		}
+	})
+	defer s.close()
+	defer server.Close()
+	s.loaded = true
+	s.timeline.settings.begin()
+	actions := make(chan input.Action, 2)
+	overlays := make(chan string, 1)
+	stopped := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		decoder, encoder := json.NewDecoder(server), json.NewEncoder(server)
+		for {
+			var wire struct {
+				Arguments any   `json:"command"`
+				RequestID int64 `json:"request_id"`
+			}
+			if decoder.Decode(&wire) != nil {
+				return
+			}
+			reply := message{RequestID: wire.RequestID, Error: "success"}
+			if encoder.Encode(reply) != nil {
+				return
+			}
+			if overlay, ok := wire.Arguments.(map[string]any); ok {
+				data, _ := overlay["data"].(string)
+				overlays <- data
+			}
+			if reflect.DeepEqual(wire.Arguments, []any{"stop"}) {
+				stopped <- struct{}{}
+				_ = encoder.Encode(message{Event: EndFile, Reason: "stop"})
+				return
+			}
+		}
+	}()
+	go func() { done <- s.play(ctx, actions) }()
+	actions <- input.Action{Kind: input.Up}
+	select {
+	case ass := <-overlays:
+		if !strings.Contains(ass, "OK goes home") {
+			t.Fatal("Up did not focus Home")
+		}
+	case <-ctx.Done():
+		t.Fatal("no playback settings overlay")
+	}
+	actions <- input.Action{Kind: input.OK}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("Home did not finish playback")
+	}
+	if len(stopped) == 0 || len(goHome) == 0 {
+		t.Fatal("Home must stop playback and request the dashboard")
+	}
+}

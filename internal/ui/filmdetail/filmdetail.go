@@ -197,7 +197,7 @@ func (s *Screen) DrawFocus(dst *image.RGBA, state State, before, focus int) []im
 }
 
 func (s *Screen) drawBreadcrumb(dst *image.RGBA, state State) {
-	header := image.Rect(theme.Left, theme.SafeY, theme.Right-theme.ClockWidth/2, theme.HeaderBaseline+theme.HeaderSpacing)
+	header := image.Rect(theme.Left, theme.SafeY, theme.SectionGearLeft-theme.SettingsGearGap, theme.HeaderBaseline+theme.HeaderSpacing)
 	size := theme.StatusSize
 	series := "‹ " + state.Breadcrumb
 	if state.Season != "" {

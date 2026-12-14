@@ -33,6 +33,7 @@ const (
 	MusicQueueActionsHeading = 174
 	MusicQueueHeading        = 140
 	MusicQueueControl        = 76
+	MusicQueueControlsRight  = Right - SettingsGearSize - SettingsGearGap
 	MusicQueueGap            = 28
 	MusicQueueScrim          = 150
 	MusicQueueGlyph          = 14

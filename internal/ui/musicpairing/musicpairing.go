@@ -53,7 +53,7 @@ func New() (*Screen, error) {
 	return &Screen{regular: regular, bold: bold}, nil
 }
 
-func (s *Screen) Draw(dst *image.RGBA, state State, message string, loading bool, remaining int) image.Rectangle {
+func (s *Screen) Draw(dst *image.RGBA, state State, message string, loading bool, remaining int, actionFocused bool) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.MusicBackground)
 	s.bold.Draw(dst, image.Pt(theme.Left, theme.HeaderBaseline), theme.HeaderSize, theme.MusicText, "Pair a phone")
 	switch {
@@ -77,7 +77,11 @@ func (s *Screen) Draw(dst *image.RGBA, state State, message string, loading bool
 	}
 	if !loading {
 		button := centeredBox(theme.MusicPairActionWidth, theme.MusicPairActionTop, theme.MusicPairActionHeight)
-		paint.Outlined(dst, button, theme.RowRadius, theme.FocusRing, theme.Focus, theme.MusicRaised)
+		border, ink := theme.HintCapBorder, theme.DashboardBorder
+		if actionFocused {
+			border, ink = theme.FocusRing, theme.Focus
+		}
+		paint.Outlined(dst, button, theme.RowRadius, border, ink, theme.MusicRaised)
 		label := "Get a new code"
 		if state.Paired {
 			label = "Done"

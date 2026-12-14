@@ -67,6 +67,7 @@ const (
 	PlaybackStarted EventKind = "playback-restart"
 	EndFile         EventKind = "end-file"
 	PropertyChanged EventKind = "property-change"
+	ReturningHome   EventKind = "returning-home"
 	// Seek is the mpv 0.40.0 event name, checked in DOCS/man/input.rst on
 	// 2026-12-11.
 	Seek EventKind = "seek"

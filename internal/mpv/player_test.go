@@ -189,6 +189,7 @@ func TestPlayObservesAndHandlesInput(t *testing.T) {
 		{Kind: PropertyChanged, Property: "pause", Data: json.RawMessage("true")},
 		{Kind: PropertyChanged, Property: "duration", Data: json.RawMessage("90")},
 		{Kind: PropertyChanged, Property: "time-pos", Data: json.RawMessage("13.5")},
+		{Kind: ReturningHome},
 		{Kind: EndFile, Reason: "stop"},
 	}
 	if !reflect.DeepEqual(events, want) {

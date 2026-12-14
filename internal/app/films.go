@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/theme"
@@ -407,7 +408,7 @@ func (f *films) playOnce(ctx context.Context, playback video.Playback, offset ti
 	go func() { started <- reports.run(session, 10*time.Second) }()
 	request := playback.Request(offset)
 	request.Loading = details
-	played := false
+	played, toHome := false, false
 	defer func() {
 		if played {
 			f.recordPlayback(id)
@@ -416,16 +417,17 @@ func (f *films) playOnce(ctx context.Context, playback video.Playback, offset ti
 	err := f.Player.Play(playing, request, actions, func(event mpv.Event) {
 		reports.observe(event)
 		played = played || event.Kind == mpv.PlaybackStarted
+		toHome = toHome || event.Kind == mpv.ReturningHome
 	})
 	cancel()
 	reported := <-started
 	at := playback.Logical(reports.position())
-	if failure := reports.err(); failure != nil && ctx.Err() == nil {
+	if failure := reports.err(); failure != nil && ctx.Err() == nil && !toHome {
 		// The service closed the session or forgot this TV. The old
 		// session takes no more reports.
 		return at, failure
 	}
-	failed := err != nil && ctx.Err() == nil
+	failed := err != nil && ctx.Err() == nil && !toHome
 	if failed {
 		checkCtx, done := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		check := playback.Check(checkCtx)
@@ -441,6 +443,9 @@ func (f *films) playOnce(ctx context.Context, playback video.Playback, offset ti
 		reportCtx, finish := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer finish()
 		reports.finish(reportCtx, failed)
+	}
+	if toHome && !errors.Is(err, display.ErrRestore) {
+		return at, errReturnHome
 	}
 	return at, err
 }

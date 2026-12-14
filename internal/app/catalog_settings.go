@@ -7,6 +7,52 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 )
 
+type headerControl int
+
+const (
+	headerNone headerControl = iota
+	headerSettings
+	headerHome
+)
+
+func (h headerControl) move(action input.Action, hasSettings, fromBody bool) headerControl {
+	switch h {
+	case headerNone:
+		if fromBody && !action.Repeat {
+			if hasSettings {
+				return headerSettings
+			}
+			return headerHome
+		}
+	case headerSettings:
+		switch action.Kind {
+		case input.Right:
+			return headerHome
+		case input.Down, input.Left, input.Back:
+			return headerNone
+		}
+	case headerHome:
+		switch action.Kind {
+		case input.Left:
+			if hasSettings {
+				return headerSettings
+			}
+			return headerNone
+		case input.Down, input.Back:
+			return headerNone
+		}
+	}
+	return h
+}
+
+func headerDirection(kind input.Kind) bool {
+	switch kind {
+	case input.Up, input.Down, input.Left, input.Right, input.Back, input.OK:
+		return true
+	}
+	return false
+}
+
 func (r *catalogRoute) atHeader() bool {
 	switch {
 	case r.page.player != nil:

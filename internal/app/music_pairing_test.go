@@ -18,6 +18,8 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/music"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
+	"github.com/NickBevers/iglo-home/internal/ui/homebutton"
 	"github.com/NickBevers/iglo-home/internal/ui/musicpairing"
 	"github.com/NickBevers/iglo-home/internal/ui/settings"
 	"github.com/NickBevers/iglo-music/api"
@@ -226,7 +228,12 @@ func TestPairingCompletionOnScreen(t *testing.T) {
 					t.Fatal(err)
 				}
 				want := image.NewRGBA(display.Bounds())
-				renderer.Draw(want, musicpairing.State{Paired: true}, "", false, 0)
+				renderer.Draw(want, musicpairing.State{Paired: true}, "", false, 0, true)
+				icons, err := brandicon.Load()
+				if err != nil {
+					t.Fatal(err)
+				}
+				homebutton.Draw(want, icons, homebutton.Bounds(), false)
 				waitFor(t, "paired screen", func() bool {
 					return bytes.Equal(want.Pix, screen.Snapshot(display.Bounds()).Pix)
 				})

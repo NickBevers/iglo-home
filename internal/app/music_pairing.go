@@ -8,6 +8,8 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
+	"github.com/NickBevers/iglo-home/internal/ui/homebutton"
 	"github.com/NickBevers/iglo-home/internal/ui/musicpairing"
 	"github.com/NickBevers/iglo-music/api"
 )
@@ -38,6 +40,11 @@ func (m musicScreen) runPairing(ctx context.Context, screen display.Display, fra
 	if err != nil {
 		return false, err
 	}
+	icons, err := brandicon.Load()
+	if err != nil {
+		return false, err
+	}
+	var header headerControl
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -72,7 +79,9 @@ func (m musicScreen) runPairing(ctx context.Context, screen display.Display, fra
 		if pending == nil && remaining > 0 {
 			reschedule(at, remaining)
 		}
-		return screen.Present(frame, renderer.Draw(frame, code.view, code.message, pending != nil, remaining))
+		area := renderer.Draw(frame, code.view, code.message, pending != nil, remaining, header == headerNone)
+		homebutton.Draw(frame, icons, homebutton.Bounds(), header == headerHome)
+		return screen.Present(frame, area)
 	}
 
 	load()
@@ -115,11 +124,18 @@ func (m musicScreen) runPairing(ctx context.Context, screen display.Display, fra
 			}
 			reschedule(at, remaining)
 		case action, ok := <-actions:
-			if !ok || action.Kind == input.Back {
+			if !ok || action.Kind == input.Back && header == headerNone {
 				return false, nil
 			}
-			if action.Kind == input.Home {
+			if action.Kind == input.Home || action.Kind == input.OK && !action.Repeat && header == headerHome {
 				return true, nil
+			}
+			if next := header.move(action, false, action.Kind == input.Up); next != header {
+				header = next
+				if err := paint(); err != nil {
+					return false, err
+				}
+				continue
 			}
 			if action.Kind != input.OK || action.Repeat || pending != nil {
 				continue
