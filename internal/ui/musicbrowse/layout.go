@@ -257,9 +257,6 @@ func (l Layout) Move(count, focus int, kind input.Kind) int {
 			if l.Queue != nil {
 				return l.tabCount()
 			}
-			if l.HeaderSearch {
-				return l.SearchIndex()
-			}
 			if l.Nav > 0 {
 				return 0
 			}

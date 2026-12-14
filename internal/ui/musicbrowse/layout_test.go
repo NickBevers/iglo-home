@@ -39,7 +39,9 @@ func TestHeaderSearchKeepsTheSongSelection(t *testing.T) {
 		key   input.Kind
 		want  int
 	}{
-		{4, input.Up, layout.SearchIndex()},
+		{4, input.Up, 0},
+		{8, input.Up, 0},
+		{0, input.Up, layout.SearchIndex()},
 		{2, input.Up, layout.SearchIndex()},
 		{2, input.Right, layout.SearchIndex()},
 		{layout.SearchIndex(), input.Down, 5},
