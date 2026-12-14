@@ -8,6 +8,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/musicplayer/backdrop"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
@@ -31,14 +32,18 @@ type State struct {
 	Upcoming, Notice     string
 }
 
-type Screen struct{ fonts *text.Fonts }
+type Screen struct {
+	fonts        *text.Fonts
+	scene        *backdrop.Scene
+	showBackdrop bool
+}
 
 func New() (*Screen, error) {
 	fonts, err := text.New()
 	if err != nil {
 		return nil, err
 	}
-	return &Screen{fonts}, nil
+	return &Screen{fonts: fonts}, nil
 }
 
 // Move changes focus between transport controls and the shortcuts below them.
@@ -64,8 +69,32 @@ func Move(focus, count int, key input.Kind) int {
 	return focus
 }
 
+func (s *Screen) SetBackdrop(enabled bool) error {
+	if enabled && s.scene == nil {
+		scene, err := backdrop.New()
+		if err != nil {
+			return err
+		}
+		s.scene = scene
+	}
+	s.showBackdrop = enabled
+	return nil
+}
+
+func (s *Screen) AdvanceBackdrop() bool {
+	return s.showBackdrop && s.scene.Advance(theme.MusicBackdropFrame)
+}
+
+func (s *Screen) fill(dst *image.RGBA, area image.Rectangle) {
+	if s.showBackdrop {
+		s.scene.Draw(dst, area)
+	} else {
+		paint.Fill(dst, area, theme.MusicBackground)
+	}
+}
+
 func (s *Screen) Draw(dst *image.RGBA, state State, focus int, cover image.Image) image.Rectangle {
-	paint.Fill(dst, dst.Bounds(), theme.MusicBackground)
+	s.fill(dst, dst.Bounds())
 	s.fonts.Draw(dst, image.Pt(theme.Left, theme.HeaderBaseline), theme.HeaderSize, theme.MusicText, "Iglo Music"+theme.Separator+"Now playing")
 	s.drawConnection(dst, state.Connected)
 	for entry := Queue; entry <= Library; entry++ {
@@ -112,7 +141,7 @@ func (s *Screen) DrawChanges(dst *image.RGBA, before, state State, focus int) []
 
 func (s *Screen) DrawCover(dst *image.RGBA, cover image.Image) image.Rectangle {
 	box := image.Rect(theme.Left, theme.MusicCoverTop, theme.Left+theme.MusicCoverSize, theme.MusicCoverTop+theme.MusicCoverSize)
-	paint.Fill(dst, box, theme.MusicBackground)
+	s.fill(dst, box)
 	paint.Rounded(dst, box, theme.RowRadius, theme.MusicSurface)
 	if cover != nil {
 		at := box.Min.Add(box.Size().Sub(cover.Bounds().Size()).Div(2))
@@ -129,7 +158,7 @@ func (s *Screen) DrawCover(dst *image.RGBA, cover image.Image) image.Rectangle {
 
 func (s *Screen) drawTrack(dst *image.RGBA, state State) image.Rectangle {
 	area := image.Rect(theme.MusicPanelLeft, theme.MusicCoverTop, theme.Right, theme.MusicProgressY)
-	paint.Fill(dst, area, theme.MusicBackground)
+	s.fill(dst, area)
 	title := state.Title
 	if title == "" {
 		title = "Nothing playing"
@@ -160,7 +189,7 @@ func (s *Screen) fit(label string, size, limit int) string {
 
 func (s *Screen) drawProgress(dst *image.RGBA, state State) image.Rectangle {
 	area := image.Rect(theme.MusicPanelLeft, theme.MusicProgressY, theme.Right, theme.MusicControlsY)
-	paint.Fill(dst, area, theme.MusicBackground)
+	s.fill(dst, area)
 	if state.Title == "" {
 		return area
 	}
@@ -175,7 +204,7 @@ func (s *Screen) drawProgress(dst *image.RGBA, state State) image.Rectangle {
 
 func (s *Screen) drawConnection(dst *image.RGBA, connected bool) image.Rectangle {
 	area := image.Rect(theme.SectionMetadataRight-theme.ClockWidth, theme.SafeY, theme.SectionMetadataRight, theme.HeaderBaseline+theme.HeaderSpacing)
-	paint.Fill(dst, area, theme.MusicBackground)
+	s.fill(dst, area)
 	label, ink := "Player unavailable", theme.MusicMuted
 	if connected {
 		label, ink = "Connected", theme.MusicMint
@@ -186,7 +215,7 @@ func (s *Screen) drawConnection(dst *image.RGBA, connected bool) image.Rectangle
 
 func (s *Screen) drawFooter(dst *image.RGBA, state State) image.Rectangle {
 	area := image.Rect(theme.MusicPanelLeft, theme.MusicNoticeY-theme.MusicMetaSize, theme.Right, theme.Bottom)
-	paint.Fill(dst, area, theme.MusicBackground)
+	s.fill(dst, area)
 	s.drawLine(dst, theme.MusicNoticeY, theme.MinText, theme.MusicMuted, state.Notice)
 	return area
 }
@@ -203,7 +232,7 @@ func (s *Screen) drawEntry(dst *image.RGBA, state State, entry, focus int) image
 		if entry == Queue {
 			box.Min.X, box.Max.X = theme.MusicPanelLeft, x-theme.MusicBrowseGap
 		}
-		button(dst, box, box.Dy()/2, entry == focus, fill)
+		s.button(dst, box, box.Dy()/2, entry == focus, fill)
 		mid := box.Min.Y + box.Dy()/2
 		if entry == Library {
 			s.center(dst, box, s.fonts.CenteredBaseline(theme.MinText, mid, label), ink, label)
@@ -227,8 +256,8 @@ func (s *Screen) drawEntry(dst *image.RGBA, state State, entry, focus int) image
 	x := theme.MusicPanelLeft + (entry-Previous)*(theme.MusicControlSize+theme.MusicControlGap)
 	box := image.Rect(x, theme.MusicControlsY, x+theme.MusicControlSize, theme.MusicControlsY+theme.MusicControlSize)
 	damage := image.Rect(box.Min.X, box.Min.Y, box.Max.X, theme.MusicControlLabelY+theme.MinText/2)
-	paint.Fill(dst, damage, theme.MusicBackground)
-	button(dst, box, theme.MusicControlSize/2, entry == focus, fill)
+	s.fill(dst, damage)
+	s.button(dst, box, theme.MusicControlSize/2, entry == focus, fill)
 	icon(dst, box.Min.Add(box.Size().Div(2)), entry, state.Playing, ink)
 	if entry == Toggle && state.Playing {
 		label = "Pause"
@@ -242,8 +271,8 @@ func (s *Screen) center(dst *image.RGBA, box image.Rectangle, baseline int, ink 
 	s.fonts.Draw(dst, image.Pt(x, baseline), theme.MinText, ink, label)
 }
 
-func button(dst *image.RGBA, box image.Rectangle, radius int, focused bool, fill color.RGBA) {
-	paint.Fill(dst, box, theme.MusicBackground)
+func (s *Screen) button(dst *image.RGBA, box image.Rectangle, radius int, focused bool, fill color.RGBA) {
+	s.fill(dst, box)
 	if focused {
 		paint.Outlined(dst, box, radius, theme.FocusRing, theme.MusicText, fill)
 	} else {

@@ -109,11 +109,13 @@ type catalogResult struct {
 }
 
 type catalogContext struct {
-	display  display.Display
-	frame    *image.RGBA
-	actions  <-chan input.Action
-	control  func(context.Context, input.Kind) error
-	settings func(context.Context) (bool, error)
+	display             display.Display
+	frame               *image.RGBA
+	actions             <-chan input.Action
+	control             func(context.Context, input.Kind) error
+	settings            func(context.Context) (bool, error)
+	musicBackdrop       func() bool
+	allowBackdropMotion func() bool
 }
 
 func (c catalogContext) run(ctx context.Context, section string, root catalogLoader) (bool, error) {
@@ -226,6 +228,22 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		state.Notice = current().page.notice
 		return state
 	}
+	backdropTimer := time.NewTimer(time.Hour)
+	backdropTimer.Stop()
+	defer backdropTimer.Stop()
+	var backdropAt <-chan time.Time
+	updateBackdrop := func() {
+		state := current().page.player
+		play := c.musicBackdrop != nil && c.musicBackdrop() && state != nil && state.Playing && state.Title != ""
+		if play && backdropAt == nil {
+			backdropTimer.Reset(theme.MusicBackdropFrame)
+			backdropAt = backdropTimer.C
+		} else if !play && backdropAt != nil {
+			backdropTimer.Stop()
+			backdropAt = nil
+		}
+	}
+
 	detailView := func() filmdetail.State {
 		route := current()
 		state := *route.page.detail
@@ -243,6 +261,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	paint := func() error {
 		stopScroll()
+		updateBackdrop()
 		if route := current(); route.search != nil {
 			if searchScreen == nil {
 				searchScreen, err = catalogsearch.New()
@@ -270,7 +289,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					return err
 				}
 			}
-			return present(playerScreen.Draw(c.frame, playerView(), current().focus, art.poster))
+			state := playerView()
+			if err := playerScreen.SetBackdrop(c.musicBackdrop != nil && c.musicBackdrop() && state.Title != ""); err != nil {
+				return err
+			}
+			return present(playerScreen.Draw(c.frame, state, current().focus, art.poster))
 		}
 		if current().page.detail != nil {
 			if detailScreen == nil {
@@ -369,6 +392,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		select {
 		case <-ctx.Done():
 			return false, nil
+		case <-backdropAt:
+			backdropAt = nil
+			updateBackdrop()
+			if backdropAt != nil && playerScreen != nil && (c.allowBackdropMotion == nil || c.allowBackdropMotion()) && playerScreen.AdvanceBackdrop() {
+				if err := present(playerScreen.Draw(c.frame, playerView(), current().focus, art.poster)); err != nil {
+					return false, err
+				}
+			}
 		case <-scrollAt:
 			damage, more := scroll.Frame(c.frame, time.Now())
 			if !more && scrollDirty {
@@ -533,6 +564,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				route.rows[i].ArtKey = entry.artID
 			}
 			schedule(route.page.refresh)
+			updateBackdrop()
 			art.sync(ctx, route)
 			if wasRefreshing && wasPlayer && route.page.player != nil && beforeFocus == route.focus && (beforePlayer.Title == "") == (route.page.player.Title == "") {
 				damage := playerScreen.DrawChanges(c.frame, beforePlayer, playerView(), route.focus)

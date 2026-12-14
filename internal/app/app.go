@@ -362,7 +362,11 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				if section == home.Music && view.Section == homecards.NowPlaying && sources.music != nil {
 					loader = (musicScreen{sources.music}).nowPlaying
 				}
-				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, settings: func(ctx context.Context) (bool, error) {
+				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, musicBackdrop: func() bool {
+					return look.animated
+				}, allowBackdropMotion: func() bool {
+					return idle == nil || idle.AllowMotion()
+				}, settings: func(ctx context.Context) (bool, error) {
 					sectionPage := map[int]int{home.Films: settings.Films, home.Music: settings.Music, home.Games: settings.Games}
 					return openSettings(ctx, sectionPage[section])
 				}}).run(ctx, sections[section].Label, loader)

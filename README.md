@@ -56,7 +56,8 @@ for all HDR formats.
 The home screen shows cards for Films and series, Music, and Games. Open
 Settings from the upper right for build, display, input and service details.
 Under **Appearance**, press **OK** to turn the animated forest background
-on or off. Motion is off by default. Iglo Home saves the choice in its
+on or off. It also pans a forest photograph on Now Playing while Music plays.
+Motion is off by default. Iglo Home saves the choice in its
 state directory.
 
 | Remote | Web view keyboard | What it does |
