@@ -27,14 +27,16 @@ const (
 )
 
 const (
-	MusicQueueLeft    = MusicPanelLeft - MusicControlGap
-	MusicQueueInset   = 40
-	MusicQueueHeading = 140
-	MusicQueueControl = 76
-	MusicQueueGap     = 28
-	MusicQueueScrim   = 150
-	MusicQueueGlyph   = 14
-	MusicQueueStroke  = 4
+	MusicQueueTop            = Height / 4
+	MusicQueueInset          = 24
+	MusicQueueHeaderTop      = MusicQueueTop + MusicQueueInset
+	MusicQueueActionsHeading = 174
+	MusicQueueHeading        = 140
+	MusicQueueControl        = 76
+	MusicQueueGap            = 28
+	MusicQueueScrim          = 150
+	MusicQueueGlyph          = 14
+	MusicQueueStroke         = 4
 
 	MusicDiscoveryTop        = MusicBrowseTabsTop
 	MusicDiscoveryCardHeight = (Bottom - MusicDiscoveryTop - 2*MusicBrowseGap) / 3

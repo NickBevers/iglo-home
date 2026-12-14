@@ -168,7 +168,7 @@ func checkQueueDrawer(t *testing.T, library bool) {
 		})
 	}
 	x := theme.MusicPanelLeft + theme.MusicControlSize + theme.MusicControlGap + theme.MusicControlSize/2
-	first := theme.SafeY + theme.MusicQueueHeading
+	first := theme.MusicQueueHeaderTop + theme.MusicQueueHeading
 	second := first + theme.MusicBrowseSongHeight + theme.MusicBrowseGap
 	if library {
 		ring("Quick picks", theme.Left+theme.MusicControlSize, theme.MusicBrowseTop+theme.MusicBrowseHeading, theme.Focus)
@@ -189,10 +189,11 @@ func checkQueueDrawer(t *testing.T, library bool) {
 		press(input.Down)
 		ring("Queue shortcut", x, theme.MusicShortcutTop, theme.MusicText)
 	}
-	underlay := image.Rect(0, 0, theme.MusicQueueLeft, theme.Height)
+	underlay := image.Rect(0, 0, theme.Width, theme.MusicQueueTop)
 	before := screen.Snapshot(underlay)
 	press(input.OK)
 	ring("First track", x, first, theme.Focus)
+	ring("Sheet starts across the screen", 0, theme.MusicQueueTop, theme.MusicRangeTrack)
 	shaded := screen.Snapshot(underlay)
 	if bytes.Equal(before.Pix, shaded.Pix) {
 		t.Fatal("The underlying screen should be dimmed")
@@ -200,7 +201,7 @@ func checkQueueDrawer(t *testing.T, library bool) {
 	press(input.Down)
 	ring("Second track", x, second, theme.Focus)
 	press(input.OK)
-	ring("Play this track", x, theme.MusicBrowseTop+theme.MusicQueueHeading, theme.Focus)
+	ring("Play this track", x, theme.MusicQueueHeaderTop+theme.MusicQueueActionsHeading, theme.Focus)
 	press(input.Up)
 	press(input.Back)
 	ring("Second track restored", x, second, theme.Focus)
@@ -211,16 +212,16 @@ func checkQueueDrawer(t *testing.T, library bool) {
 		press(input.Down)
 		ring("Clear queue", x, second+theme.MusicBrowseSongHeight+theme.MusicBrowseGap, theme.Focus)
 		press(input.OK)
-		ring("Clear confirmation", x, theme.MusicBrowseTop+theme.MusicQueueHeading, theme.Focus)
+		ring("Clear confirmation", x, theme.MusicQueueHeaderTop+theme.MusicQueueActionsHeading, theme.Focus)
 		if cleared.Load() {
 			t.Fatal("Clear must wait for confirmation")
 		}
 		press(input.OK)
 		waitFor(t, "Queue cleared", cleared.Load)
 		repeatX := theme.Right - theme.MusicQueueControl/2
-		ring("Repeat on the empty queue", repeatX, theme.SafeY, theme.Focus)
+		ring("Repeat on the empty queue", repeatX, theme.MusicQueueHeaderTop, theme.Focus)
 		press(input.Left)
-		ring("Shuffle on the empty queue", repeatX-theme.MusicQueueControl-theme.MusicQueueGap, theme.SafeY, theme.Focus)
+		ring("Shuffle on the empty queue", repeatX-theme.MusicQueueControl-theme.MusicQueueGap, theme.MusicQueueHeaderTop, theme.Focus)
 	}
 	press(input.Back)
 	waitFor(t, "Original focus and brightness", func() bool {

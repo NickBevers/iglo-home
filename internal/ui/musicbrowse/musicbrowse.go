@@ -46,10 +46,12 @@ func (s *Screen) Draw(dst *image.RGBA, page browser.Page, l Layout, focus int, n
 			panel = dst.Bounds()
 		}
 		if l.Queue.Actions {
-			header := image.Rect(l.left(), theme.SafeY, theme.Right, l.top())
-			s.line(dst, s.bold, header, theme.SectionHeaderCenterY, theme.StatusSize, "Queue"+theme.Separator+"Actions", true)
-			s.line(dst, s.bold, header, theme.MusicBrowseTop, theme.HeaderSize, page.Title, false)
-			s.line(dst, s.regular, header, theme.MusicBrowseTop+theme.MusicBrowseHeading, theme.MinText, l.Queue.Artist, true)
+			top := theme.MusicQueueHeaderTop
+			header := image.Rect(l.left(), top, theme.Right, l.top())
+			heading := theme.MusicBrowseHeading
+			s.line(dst, s.bold, header, top+heading/3, theme.MinText, "Queue"+theme.Separator+"Actions", true)
+			s.line(dst, s.bold, header, top+4*heading/3, theme.HeaderSize, page.Title, false)
+			s.line(dst, s.regular, header, top+7*heading/3, theme.MinText, l.Queue.Artist, true)
 			s.line(dst, s.regular, header, l.top()-theme.MusicControlGap, theme.MinText, page.Notice, false)
 		} else {
 			s.drawQueue(dst, page, l, focus)

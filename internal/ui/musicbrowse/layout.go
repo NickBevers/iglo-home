@@ -84,9 +84,6 @@ func (l Layout) horizontalChanged(previous, focus int) bool {
 }
 
 func (l Layout) left() int {
-	if l.Queue != nil {
-		return theme.MusicQueueLeft + theme.MusicQueueInset
-	}
 	if l.Album != nil {
 		return theme.MusicAlbumTracksLeft
 	}
@@ -96,9 +93,9 @@ func (l Layout) left() int {
 func (l Layout) top() int {
 	if l.Queue != nil {
 		if l.Queue.Actions {
-			return theme.MusicBrowseTop + theme.MusicQueueHeading
+			return theme.MusicQueueHeaderTop + theme.MusicQueueActionsHeading
 		}
-		return theme.SafeY + theme.MusicQueueHeading
+		return theme.MusicQueueHeaderTop + theme.MusicQueueHeading
 	}
 	if l.Discovery != nil {
 		return theme.MusicDiscoveryTop + theme.MusicDiscoveryHeroHeight + theme.MusicBrowseGap

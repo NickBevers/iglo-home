@@ -22,22 +22,22 @@ type Info struct {
 // Shade darkens the uncovered part of the parent frame once when the drawer opens.
 func Shade(dst *image.RGBA) {
 	area := dst.Bounds()
-	area.Max.X = theme.MusicQueueLeft
+	area.Max.Y = theme.MusicQueueTop
 	draw.Draw(dst, area, image.NewUniform(color.RGBA{A: theme.MusicQueueScrim}), image.Point{}, draw.Over)
 }
 
 func Panel(dst *image.RGBA) image.Rectangle {
 	panel := dst.Bounds()
-	panel.Min.X = theme.MusicQueueLeft
+	panel.Min.Y = theme.MusicQueueTop
 	paint.Fill(dst, panel, theme.MusicBackground)
-	paint.Fill(dst, image.Rect(panel.Min.X, panel.Min.Y, panel.Min.X+theme.HintCapBorder, panel.Max.Y), theme.MusicRangeTrack)
+	paint.Fill(dst, image.Rect(panel.Min.X, panel.Min.Y, panel.Max.X, panel.Min.Y+theme.HintCapBorder), theme.MusicRangeTrack)
 	return panel
 }
 
 func Draw(dst *image.RGBA, info Info, focus int, regular, bold *text.Fonts) image.Rectangle {
 	right := theme.Right
-	top := theme.SafeY
-	area := image.Rect(theme.MusicQueueLeft+theme.MusicQueueInset, top, right, top+theme.MusicQueueHeading)
+	top := theme.MusicQueueHeaderTop
+	area := image.Rect(theme.Left, top, right, top+theme.MusicQueueHeading)
 	paint.Fill(dst, area, theme.MusicBackground)
 	shuffle := button(right-2*theme.MusicQueueControl-theme.MusicQueueGap, top)
 	repeat := button(right-theme.MusicQueueControl, top)
