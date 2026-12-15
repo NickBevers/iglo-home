@@ -61,6 +61,7 @@ type catalogEntry struct {
 	run        catalogAction
 	play       func(context.Context, <-chan input.Action, image.Image) error
 	artID      string
+	artStable  bool
 	artSize    image.Point
 	artPreview image.Point
 	art        func(context.Context) (io.ReadCloser, error)
@@ -110,6 +111,7 @@ type catalogResult struct {
 
 type catalogContext struct {
 	display             display.Display
+	artCache            *artwork.Cache
 	frame               *image.RGBA
 	actions             <-chan input.Action
 	control             func(context.Context, input.Kind) error
@@ -162,8 +164,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	var detailScreen *filmdetail.Screen
 	var pairingScreen *filmpairing.Screen
 	var galleryScreen *filmgallery.Screen
-	art := catalogArt{cache: artwork.New(12 << 20)}
-	defer art.reset()
+	cache := c.artCache
+	if cache == nil {
+		cache = artwork.New(catalogArtBudget)
+	}
+	art := catalogArt{cache: cache}
+	defer func() {
+		art.reset()
+		cache.ClearPrefix(temporaryArtPrefix)
+	}()
 	clock := time.NewTimer(untilNextMinute(time.Now()))
 	refresh := time.NewTimer(time.Hour)
 	refresh.Stop()
@@ -356,7 +365,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		cancelLoad()
 		pending, refreshing = nil, false
 		art.reset()
-		art.cache = artwork.New(12 << 20)
+		cache.ClearPrefix("")
 		clear(categories)
 		routes = []catalogRoute{{loader: root, page: catalogPage{title: section}}}
 		load()

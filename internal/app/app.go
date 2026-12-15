@@ -17,6 +17,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/music"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/artwork"
 	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 	"github.com/NickBevers/iglo-home/internal/ui/homecards"
@@ -136,6 +137,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	openSettings := func(ctx context.Context, section int) (bool, error) {
 		return pane.run(ctx, screen, frame, actions, section)
 	}
+	artCache := artwork.New(catalogArtBudget)
 	var started time.Time
 	var content homecards.Content
 	if sources.films != nil {
@@ -362,7 +364,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				if section == home.Music && view.Section == homecards.NowPlaying && sources.music != nil {
 					loader = (musicScreen{sources.music}).nowPlaying
 				}
-				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, musicBackdrop: func() bool {
+				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, artCache: artCache, musicBackdrop: func() bool {
 					return look.animated
 				}, allowBackdropMotion: func() bool {
 					return idle == nil || idle.AllowMotion()

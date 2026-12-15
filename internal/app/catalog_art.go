@@ -30,7 +30,11 @@ type catalogArt struct {
 	ready       <-chan artResult
 }
 
-const coverLimit = 2 << 20
+const (
+	coverLimit         = 2 << 20
+	catalogArtBudget   = 12 << 20
+	temporaryArtPrefix = "temporary:"
+)
 
 var errCoverMiss = errors.New("cover not cached")
 
@@ -59,7 +63,7 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 		focused = route.page.detailArt[0]
 	}
 	if focused.art != nil && !gallery {
-		a.poster = a.load(focused.artID, mediaArtSize(focused), nil)
+		a.poster = a.load(focused, mediaArtSize(focused), nil)
 	}
 	first := browser.FirstVisible(route.first, len(route.page.entries), route.focus)
 	end := min(first+theme.BrowserRows, len(route.page.entries))
@@ -88,7 +92,7 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 	if a.gallery == gallery && a.musicBrowse == musicBrowse && a.detail == detail && slices.Equal(a.keys, keys) {
 		return
 	}
-	poster := a.poster
+	poster, previous := a.poster, a.thumbs
 	a.reset()
 	a.poster = poster
 	a.keys = keys
@@ -105,7 +109,11 @@ func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 			continue
 		}
 		seen[entry.artID] = true
-		thumb := a.load(entry.artID, a.previewSize(entry), nil)
+		size := a.previewSize(entry)
+		thumb := previous[entry.artID]
+		if thumb == nil || thumb.Bounds().Size() != size {
+			thumb = a.load(entry, size, nil)
+		}
 		if thumb != nil {
 			a.thumbs[entry.artID] = thumb
 		} else {
@@ -136,19 +144,23 @@ func (a *catalogArt) receive(result artResult, route *catalogRoute) bool {
 	if len(result.data) == 0 {
 		return false
 	}
-	thumbnail := a.load(entry.artID, a.previewSize(entry), result.data)
+	thumbnail := a.load(entry, a.previewSize(entry), result.data)
 	if thumbnail == nil {
 		return false
 	}
 	a.thumbs[entry.artID] = thumbnail
 	if !a.gallery && selectedArt(route) == entry.artID {
-		a.poster = a.load(entry.artID, mediaArtSize(entry), result.data)
+		a.poster = a.load(entry, mediaArtSize(entry), result.data)
 	}
 	return true
 }
 
-func (a *catalogArt) load(id string, size image.Point, data []byte) image.Image {
-	img, _ := a.cache.Get(id, size, func() (io.ReadCloser, error) {
+func (a *catalogArt) load(entry catalogEntry, size image.Point, data []byte) image.Image {
+	key := "revision:" + entry.artID
+	if !entry.artStable {
+		key = temporaryArtPrefix + entry.artID
+	}
+	img, _ := a.cache.Get(key, size, func() (io.ReadCloser, error) {
 		if len(data) == 0 {
 			return nil, errCoverMiss
 		}

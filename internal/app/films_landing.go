@@ -203,6 +203,7 @@ func applyWideArtwork(client video.Catalog, entries []catalogEntry, items []vide
 			if item.HasBackdrop && item.Kind != video.Episode {
 				wide := detailArtwork(client, item, video.Backdrop, item.Backdrop, image.Pt(640, 360))
 				entries[index].art, entries[index].artSize, entries[index].artID = wide.art, wide.artSize, wide.artID
+				entries[index].artStable = wide.artStable
 				entries[index].row.Wide = true
 			}
 			index++
@@ -238,6 +239,7 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 			}
 			if preferLandscape && item.Kind != video.Episode && (item.HasBackdrop || item.Backdrop != "") {
 				entry.artID = fmt.Sprintf("%s:backdrop:%s", item.ID, item.Backdrop)
+				entry.artStable = item.Backdrop != ""
 				entry.artSize = image.Pt(640, 360)
 				entry.art = func(ctx context.Context) (io.ReadCloser, error) {
 					return r.client.Artwork(ctx, item, video.Backdrop, 640, 360)
