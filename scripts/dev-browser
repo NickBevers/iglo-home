@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/iglo-home"
+config="${IGLO_DEV_CONFIG:-$config_dir/dev.json}"
+listen="${IGLO_DEV_LISTEN:-127.0.0.1:8080}"
+if [[ ${1:-} == --help ]]; then
+    echo 'Usage: ./scripts/dev-browser'
+    echo 'Set IGLO_DEV_CONFIG or IGLO_DEV_LISTEN to override the local settings.'
+    exit 0
+fi
+if (( $# != 0 )); then
+    echo 'Run ./scripts/dev-browser --help for usage.' >&2
+    exit 2
+fi
+if [[ ! -r $config ]]; then
+    printf 'Create the browser config at %s or set IGLO_DEV_CONFIG. See README.md.\n' "$config" >&2
+    exit 2
+fi
+
+cd "$root"
+unset GOOS GOARCH
+export CGO_ENABLED=0 GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/NickBevers/iglo-music"
+exec go run ./cmd/iglo-home -display web -listen "$listen" -config "$config"
