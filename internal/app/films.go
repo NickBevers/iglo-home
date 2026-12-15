@@ -303,6 +303,7 @@ func (f *films) items(client video.Catalog, title, series string, items video.Pa
 func filmArt(client video.Catalog, item video.Item, entry catalogEntry) catalogEntry {
 	if item.HasArt || item.Art != "" {
 		entry.artID = item.ID + ":" + item.Art
+		entry.artStable = item.Art != ""
 		if item.Kind == video.Episode {
 			entry.artSize = image.Pt(theme.BrowserPosterWidth, theme.BrowserEpisodeHeight)
 		}

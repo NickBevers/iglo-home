@@ -19,8 +19,8 @@ func TestCacheReusesDecodedAndScaledImages(t *testing.T) {
 		return io.NopCloser(bytes.NewReader(encoded.Bytes())), nil
 	}
 
-	// 128 bytes for the decoded source and room for both scaled copies.
-	cache := New(152)
+	// 64 bytes for the decoded source and room for both scaled copies.
+	cache := New(88)
 	two := image.Pt(2, 2)
 	one := image.Pt(1, 1)
 	first, err := cache.Get("poster", two, open)

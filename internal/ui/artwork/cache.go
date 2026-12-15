@@ -9,6 +9,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
+	"strings"
 
 	"golang.org/x/image/draw"
 	_ "golang.org/x/image/webp"
@@ -64,8 +65,7 @@ func (c *Cache) Get(id string, size image.Point, open func() (io.ReadCloser, err
 		if err != nil {
 			return nil, err
 		}
-		// All supported source pixel formats fit within eight bytes per pixel.
-		c.put(sourceKey, source, pixelBytes(source.Bounds().Size(), 8))
+		c.put(sourceKey, source, sourceBytes(source))
 	}
 	if source.Bounds().Size() == size {
 		return source, nil
@@ -74,6 +74,16 @@ func (c *Cache) Get(id string, size image.Point, open func() (io.ReadCloser, err
 	draw.BiLinear.Scale(scaled, scaled.Bounds(), source, source.Bounds(), draw.Src, nil)
 	c.put(scaledKey, scaled, pixelBytes(size, 4))
 	return scaled, nil
+}
+
+// ClearPrefix discards entries whose keys start with prefix. An empty
+// prefix discards all artwork, for example when the viewer signs out.
+func (c *Cache) ClearPrefix(prefix string) {
+	for key, element := range c.entries {
+		if strings.HasPrefix(key.id, prefix) {
+			c.remove(element)
+		}
+	}
 }
 
 func (c *Cache) get(key key) image.Image {
@@ -90,14 +100,33 @@ func (c *Cache) put(key key, img image.Image, bytes int64) {
 		return
 	}
 	for bytes > c.limit-c.used {
-		element := c.lru.Back()
-		old := element.Value.(entry)
-		c.used -= old.bytes
-		delete(c.entries, old.key)
-		c.lru.Remove(element)
+		c.remove(c.lru.Back())
 	}
 	c.entries[key] = c.lru.PushFront(entry{key: key, image: img, bytes: bytes})
 	c.used += bytes
+}
+
+func (c *Cache) remove(element *list.Element) {
+	old := element.Value.(entry)
+	c.used -= old.bytes
+	delete(c.entries, old.key)
+	c.lru.Remove(element)
+}
+
+func sourceBytes(img image.Image) int64 {
+	switch img := img.(type) {
+	case *image.YCbCr:
+		return int64(cap(img.Y) + cap(img.Cb) + cap(img.Cr))
+	case *image.RGBA:
+		return int64(cap(img.Pix))
+	case *image.NRGBA:
+		return int64(cap(img.Pix))
+	case *image.Gray:
+		return int64(cap(img.Pix))
+	default:
+		// All supported source pixel formats fit within eight bytes per pixel.
+		return pixelBytes(img.Bounds().Size(), 8)
+	}
 }
 
 func pixelBytes(size image.Point, bytes int64) int64 {

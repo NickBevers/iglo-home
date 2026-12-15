@@ -146,8 +146,9 @@ func itemDetails(item video.Item) filmdetail.State {
 
 func detailArtwork(client video.Catalog, item video.Item, kind video.ArtKind, revision string, size image.Point) catalogEntry {
 	return catalogEntry{
-		artID:   fmt.Sprintf("%s:%s:%s", item.ID, kind, revision),
-		artSize: size,
+		artID:     fmt.Sprintf("%s:%s:%s", item.ID, kind, revision),
+		artStable: revision != "",
+		artSize:   size,
 		art: func(ctx context.Context) (io.ReadCloser, error) {
 			return client.Artwork(ctx, item, kind, size.X, size.Y)
 		},
