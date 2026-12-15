@@ -255,6 +255,7 @@ func convert(item Item) video.Item {
 		Resume:   time.Duration(min(item.UserData.PlaybackPositionTicks, (1<<63-1)/100)) * 100,
 		Duration: time.Duration(min(item.RunTimeTicks, (1<<63-1)/100)) * 100,
 		Watched:  item.UserData.Played,
+		AddedAt:  item.DateCreated,
 	}
 	if item.ParentIndexNumber != nil {
 		converted.Season = *item.ParentIndexNumber

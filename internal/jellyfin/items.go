@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Item holds the shared fields returned by the Jellyfin v12.4 library routes.
@@ -21,6 +22,7 @@ type Item struct {
 	SeasonID          string
 	SeriesName        string
 	ProductionYear    int
+	DateCreated       time.Time
 	IndexNumber       *int
 	ParentIndexNumber *int
 	Overview          string
@@ -64,13 +66,15 @@ func (c *Client) NextUp(ctx context.Context, limit int) ([]Item, error) {
 	return page.Items, err
 }
 
+// Latest requests the optional DateCreated field for cross-library ordering.
+// Checked against the Jellyfin 12.4.0 OpenAPI schema on 2026-12-15.
 func (c *Client) Latest(ctx context.Context, libraryID string, limit int) ([]Item, error) {
 	if !validSegment(libraryID) {
 		return nil, errors.New("invalid Jellyfin library")
 	}
 	var result []Item
 	err := c.get(ctx, "/Items/Latest", url.Values{
-		"parentId": {libraryID}, "limit": {limitValue(limit)},
+		"parentId": {libraryID}, "limit": {limitValue(limit)}, "fields": {"DateCreated"},
 		"includeItemTypes": {"Movie,Episode"}, "enableUserData": {"true"}, "groupItems": {"false"},
 	}, &result)
 	return result, err

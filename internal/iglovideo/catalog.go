@@ -165,7 +165,7 @@ func ArtworkWidth(width int) int {
 }
 
 func convert(item Item) video.Item {
-	converted := video.Item{ID: item.ID, Kind: video.Kind(item.Kind), Title: item.Title}
+	converted := video.Item{ID: item.ID, Kind: video.Kind(item.Kind), Title: item.Title, AddedAt: item.AddedAt}
 	if item.Year != nil {
 		converted.Year = *item.Year
 	}
