@@ -24,6 +24,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display/drm"
 	"github.com/NickBevers/iglo-home/internal/display/oledcare"
 	"github.com/NickBevers/iglo-home/internal/display/web"
+	browserplayback "github.com/NickBevers/iglo-home/internal/display/web/playback"
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/iglovideo"
 	"github.com/NickBevers/iglo-home/internal/input"
@@ -38,6 +39,7 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:8080", "loopback address for the web display")
 	configFile := flag.String("config", "", "path to the settings file")
 	playSource := flag.String("play", "", "file or URL to play with the development shortcut")
+	browserVideo := flag.Bool("browser-playback", false, "play video inside the development browser using FFmpeg")
 	flag.Parse()
 	cfg, err := config.Load(*configFile)
 	if err != nil {
@@ -47,7 +49,7 @@ func main() {
 	defer stop()
 	switch *backend {
 	case "web":
-		err = runWeb(ctx, *listen, cfg, *playSource)
+		err = runWeb(ctx, *listen, cfg, *playSource, *browserVideo)
 	case "drm":
 		err = runTV(ctx, cfg, *playSource)
 	default:
@@ -58,7 +60,7 @@ func main() {
 	}
 }
 
-func runWeb(ctx context.Context, address string, cfg config.Config, source string) error {
+func runWeb(ctx context.Context, address string, cfg config.Config, source string, browserVideo bool) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	listener, err := web.Listen(ctx, address)
@@ -69,8 +71,12 @@ func runWeb(ctx context.Context, address string, cfg config.Config, source strin
 
 	actions := make(chan input.Action, 32)
 	screen := web.New(actions)
+	var player *browserplayback.Player
+	if browserVideo {
+		player = browserplayback.New("http://" + listener.Addr().String())
+	}
 	server := &http.Server{
-		Handler:           screen.Handler(),
+		Handler:           screen.Handler(player),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       5 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
@@ -86,6 +92,14 @@ func runWeb(ctx context.Context, address string, cfg config.Config, source strin
 	output := idle.Output()
 	options, setupErr := appOptions(output, cfg, source, mode, false)
 	options.IdleDisplay = idle
+	if player != nil {
+		options.Films.Player = player
+		if source != "" {
+			options.Play = func(ctx context.Context, actions <-chan input.Action) error {
+				return player.Play(ctx, mpv.LocalRequest(ctx, source), actions, nil)
+			}
+		}
+	}
 	var appErr error
 	if setupErr == nil {
 		appErr = runApp(ctx, output, actions, options, cfg)

@@ -383,7 +383,7 @@ func (f *films) playTitle(ctx context.Context, item video.Item, offset time.Dura
 		}
 		details := loading.Details{Title: item.Title, Series: item.SeriesTitle, Season: item.Season,
 			Episode: item.Episode, Resume: offset, Artwork: art}
-		next, err := f.playOnce(ctx, playback, offset, details, actions, item.ID, stopUnstarted)
+		next, err := f.playOnce(ctx, playback, offset, details, actions, item, stopUnstarted)
 		if !errors.Is(err, video.ErrSessionClosed) {
 			return err
 		}
@@ -398,7 +398,7 @@ func (f *films) playTitle(ctx context.Context, item video.Item, offset time.Dura
 
 // playOnce plays one session. It returns the offset into the item where
 // playback stopped, so a closed session can reopen there.
-func (f *films) playOnce(ctx context.Context, playback video.Playback, offset time.Duration, details loading.Details, actions <-chan input.Action, id string, stopUnstarted bool) (time.Duration, error) {
+func (f *films) playOnce(ctx context.Context, playback video.Playback, offset time.Duration, details loading.Details, actions <-chan input.Action, item video.Item, stopUnstarted bool) (time.Duration, error) {
 	playing, stop := context.WithCancel(ctx)
 	defer stop()
 	reports := newPlayReport(playback, playback.Request(offset).Start, func(error) { stop() })
@@ -407,11 +407,11 @@ func (f *films) playOnce(ctx context.Context, playback video.Playback, offset ti
 	started := make(chan bool, 1)
 	go func() { started <- reports.run(session, 10*time.Second) }()
 	request := playback.Request(offset)
-	request.Loading = details
+	request.Loading, request.Duration = details, item.Duration
 	played, toHome := false, false
 	defer func() {
 		if played {
-			f.recordPlayback(id)
+			f.recordPlayback(item.ID)
 		}
 	}()
 	err := f.Player.Play(playing, request, actions, func(event mpv.Event) {

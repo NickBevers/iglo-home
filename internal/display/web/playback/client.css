@@ -1,0 +1,125 @@
+.browser-playback {
+  position: fixed;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: min(100vw, 100dvh * 16 / 9);
+  aspect-ratio: 16 / 9;
+  container-type: size;
+  background: #000;
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+}
+
+.browser-playback [hidden],
+.browser-playback[hidden] {
+  display: none;
+}
+
+.browser-playback video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.browser-playback button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.playback-back {
+  position: absolute;
+  top: 5cqh;
+  left: var(--inset);
+  color: inherit;
+  background: var(--shade);
+  border: 1px solid var(--track);
+  border-radius: .4rem;
+  padding: .4rem .8rem;
+  font: inherit;
+}
+
+.playback-gradient {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--panel-height);
+  background: linear-gradient(transparent, var(--shade));
+  pointer-events: none;
+}
+
+.playback-line {
+  position: absolute;
+  inset: auto var(--inset) calc(var(--track-bottom) + var(--track-height) + .4cqh);
+  display: flex;
+  align-items: baseline;
+  font-size: var(--time-size);
+  text-shadow: 0 1px 3px var(--outline);
+  pointer-events: none;
+}
+
+.playback-line strong {
+  width: var(--title-width);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playback-line span {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.playback-track {
+  position: absolute;
+  inset: auto var(--inset) var(--track-bottom);
+  height: var(--track-height);
+  background: var(--track);
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.playback-progress {
+  display: block;
+  height: 100%;
+  background: var(--focus);
+}
+
+.playback-thumb {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: var(--thumb-width);
+  height: var(--thumb-height);
+  background: var(--text);
+}
+
+.playback-toggle {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: var(--transport-size);
+  aspect-ratio: 1;
+  background: var(--transport);
+  color: var(--on-transport);
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+}
+
+.playback-toggle::before {
+  content: "";
+  width: var(--transport-icon);
+  height: var(--transport-icon);
+  border-inline: var(--transport-stroke) solid currentColor;
+  box-sizing: border-box;
+}
+
+.playback-toggle[data-paused="true"]::before {
+  border: 0;
+  background: currentColor;
+  clip-path: polygon(16% 0, 100% 50%, 16% 100%);
+}

@@ -12,6 +12,13 @@ interface at `http://127.0.0.1:8080`. Use Go and Git credentials with read
 access to the private iglo-music API. Press Ctrl-C to stop the preview.
 For a demo with sample data, run `./scripts/demo-tv`.
 
+With FFmpeg installed on the development machine, the live preview plays
+direct film and episode streams in the browser. The preview converts them
+to H.264 and AAC at up to 720p. Press Space to pause or play and use Left or
+Right to seek. Press Up to show the timeline and Escape to return to the
+menu. The browser preview uses the selected audio track but does not show
+subtitles or the TV track settings dialog.
+
 The dev launcher reads `~/.config/iglo-home/dev.json`, respecting
 `XDG_CONFIG_HOME`. Edit that local file with your live service settings as
 described below. Set a separate `state_dir` for the preview and give it a

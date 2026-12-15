@@ -22,4 +22,4 @@ fi
 cd "$root"
 unset GOOS GOARCH
 export CGO_ENABLED=0 GOPRIVATE="${GOPRIVATE:+$GOPRIVATE,}github.com/NickBevers/iglo-music"
-exec go run ./cmd/iglo-home -display web -listen "$listen" -config "$config"
+exec go run ./cmd/iglo-home -display web -browser-playback -listen "$listen" -config "$config"

@@ -28,6 +28,7 @@ type Request struct {
 	FrameRate         float64
 	Source            string
 	Start             time.Duration
+	Duration          time.Duration
 	Headers           http.Header
 	AudioLanguage     string
 	SubtitleLanguage  string

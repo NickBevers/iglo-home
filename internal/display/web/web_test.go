@@ -33,7 +33,7 @@ func TestFramesSendInitialImageThenDirtyRegions(t *testing.T) {
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		dev.Handler().ServeHTTP(recorder, request)
+		dev.Handler(nil).ServeHTTP(recorder, request)
 	}()
 	defer func() {
 		cancel()
@@ -66,7 +66,7 @@ func TestFramesSendInitialImageThenDirtyRegions(t *testing.T) {
 
 func TestKeyboardDispatch(t *testing.T) {
 	actions := make(chan input.Action, 1)
-	handler := New(actions).Handler()
+	handler := New(actions).Handler(nil)
 	for key, want := range map[string]input.Action{
 		"ArrowRight": {Kind: input.Right},
 		"Enter":      {Kind: input.OK},

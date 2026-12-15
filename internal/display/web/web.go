@@ -13,6 +13,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	memory "github.com/NickBevers/iglo-home/internal/display/image"
+	"github.com/NickBevers/iglo-home/internal/display/web/playback"
 	"github.com/NickBevers/iglo-home/internal/input"
 )
 
@@ -152,11 +153,12 @@ func localHost(host string) bool {
 }
 
 // Handler serves the development display and accepts browser key events.
-func (d *Display) Handler() http.Handler {
+func (d *Display) Handler(player *playback.Player) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", index)
 	mux.HandleFunc("GET /frames", d.frames)
 	mux.HandleFunc("POST /keys", d.key)
+	playback.Mount(mux, player)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host, _, err := net.SplitHostPort(r.Host)
 		if err != nil {
