@@ -41,6 +41,7 @@ type Games struct {
 type Music struct {
 	URL       string `json:"url"`
 	TokenFile string `json:"token_file"`
+	CAFile    string `json:"ca_file"`
 }
 
 type DRM struct {

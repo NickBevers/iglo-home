@@ -176,7 +176,7 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		if err != nil {
 			return options, fmt.Errorf("music: %w", err)
 		}
-		client, err := music.New(cfg.Music.URL, token)
+		client, err := music.NewWithCA(cfg.Music.URL, token, cfg.Music.CAFile)
 		if err != nil {
 			return options, err
 		}

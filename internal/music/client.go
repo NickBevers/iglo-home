@@ -4,12 +4,15 @@ package music
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 )
@@ -27,16 +30,40 @@ type Client struct {
 }
 
 func New(address, token string) (*Client, error) {
+	return NewWithCA(address, token, "")
+}
+
+// NewWithCA optionally trusts a verified private CA or player certificate
+// only for this player's HTTPS connection.
+func NewWithCA(address, token, caFile string) (*Client, error) {
 	base, err := url.Parse(address)
 	if err != nil || base.Hostname() == "" || base.User != nil || base.ForceQuery ||
 		base.RawQuery != "" || base.Fragment != "" || (base.Scheme != "http" && base.Scheme != "https") {
 		return nil, errors.New("music player address must be an HTTP or HTTPS URL without credentials, a query or a fragment")
 	}
 	transport := http.DefaultTransport
-	if standard, ok := transport.(*http.Transport); ok {
-		copy := standard.Clone()
-		copy.ResponseHeaderTimeout = requestTimeout
-		transport = copy
+	standard, ok := transport.(*http.Transport)
+	if ok {
+		standard = standard.Clone()
+		standard.ResponseHeaderTimeout = requestTimeout
+		transport = standard
+	}
+	if caFile != "" {
+		if base.Scheme != "https" {
+			return nil, errors.New("music player certificate requires an HTTPS address")
+		}
+		pem, err := os.ReadFile(caFile)
+		if err != nil {
+			return nil, fmt.Errorf("read music player certificate: %w", err)
+		}
+		roots := x509.NewCertPool()
+		if !roots.AppendCertsFromPEM(pem) {
+			return nil, errors.New("music player certificate file has no PEM certificate")
+		}
+		if standard == nil {
+			return nil, errors.New("music player certificate requires the standard HTTP transport")
+		}
+		standard.TLSClientConfig = &tls.Config{RootCAs: roots}
 	}
 	return &Client{
 		base:  *base,

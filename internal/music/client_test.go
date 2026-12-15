@@ -3,11 +3,14 @@ package music
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -223,4 +226,38 @@ func asAnyWith[T any](method func(*Client, context.Context, string) (T, error), 
 
 func use[T any](method func(*Client, context.Context, T) error, arg T) func(*Client, context.Context) error {
 	return func(c *Client, ctx context.Context) error { return method(c, ctx, arg) }
+}
+
+func TestPlayerCertificateIsLimitedToHTTPSConnection(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token {
+			t.Error("player credential is missing")
+		}
+		fmt.Fprint(w, "[]")
+	}))
+	defer server.Close()
+
+	ca := filepath.Join(t.TempDir(), "player.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{
+		Type: "CERTIFICATE", Bytes: server.Certificate().Raw,
+	}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	withCA, err := NewWithCA(server.URL, token, ca)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := withCA.Playlists(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	withoutCA, err := New(server.URL, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := withoutCA.Playlists(t.Context()); err == nil {
+		t.Fatal("test certificate was trusted without being configured")
+	}
+	if _, err := NewWithCA("http://127.0.0.1:8791", token, ca); err == nil {
+		t.Fatal("accepted a certificate for a plain HTTP connection")
+	}
 }

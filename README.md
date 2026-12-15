@@ -7,16 +7,27 @@ screen on a Raspberry Pi 4 for films and series (Jellyfin), music
 
 ## Development preview
 
-```sh
-GOPRIVATE=github.com/NickBevers/iglo-music go run ./cmd/iglo-home -display web
-```
+Run `./scripts/dev-browser` to build your current checkout and serve the TV
+interface at `http://127.0.0.1:8080`. Use Go and Git credentials with read
+access to the private iglo-music API. Press Ctrl-C to stop the preview.
+For a demo with sample data, run `./scripts/demo-tv`.
 
-The build uses the private iglo-music API. Use Git credentials that can read
-that repository. Open `http://127.0.0.1:8080`. Use `-listen` to choose a different loopback
-address or port.
+The dev launcher reads `~/.config/iglo-home/dev.json`, respecting
+`XDG_CONFIG_HOME`. Edit that local file with your live service settings as
+described below. Set a separate `state_dir` for the preview and give it a
+distinct `iglo_video.device_label` so it pairs as its own device. Use
+`IGLO_DEV_CONFIG` or `IGLO_DEV_LISTEN` to override the config or loopback
+address. On first launch, open Films and series and approve the browser
+device in Iglo-OS Manager.
 
-To test the handoff to a locally installed mpv, start the preview with
-`-play /path/to/clip.mkv`. Press F10 in the browser to open it. Space pauses
+For the Pi Music player use its HTTPS address as `music.url`, its verified
+public certificate as `music.ca_file`, and the mode 0600 local player token
+file as `music.token_file`. The app uses that certificate only for this
+Music connection and checks that it matches the URL's host. This setup
+shares the Pi's live queue and sends Music playback to the Pi.
+
+For a local clip, use `go run ./cmd/iglo-home -display web -play /path/to/clip.mkv`
+with mpv installed. Press F10 in the browser to open it. Space pauses
 or resumes, and Backspace stops and returns to the menu. On the TV, start
 with `-display drm` and use the Menu action.
 
