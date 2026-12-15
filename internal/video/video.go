@@ -39,6 +39,7 @@ type Item struct {
 	// Duration is zero when unknown.
 	Duration time.Duration
 	Watched  bool
+	AddedAt  time.Time
 	// ProviderIDs identify this item, including the episode itself for episodes.
 	ProviderIDs map[string]string
 	// Numbered means both the season and episode numbers are known.

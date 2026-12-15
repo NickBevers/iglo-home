@@ -10,7 +10,6 @@ import (
 type Landing struct {
 	ResumeEnd, NextEnd                                    int
 	ResumeUnavailable, NextUnavailable, LatestUnavailable bool
-	LatestLibrary                                         string
 	ResumeEmpty                                           filmempty.State
 }
 

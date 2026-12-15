@@ -21,37 +21,16 @@ type filmRoutes struct {
 	libraries []video.Library
 }
 
-func (r filmRoutes) newestLibrary() video.Library {
-	for _, library := range r.libraries {
-		if library.Kind == video.FilmLibrary {
-			return library
-		}
-	}
-	if len(r.libraries) > 0 {
-		return r.libraries[0]
-	}
-	return video.Library{}
-}
-
-func (r filmRoutes) tabs(library video.Library) []catalogEntry {
-	latest := library
-	if latest.ID == "" {
-		latest = r.newestLibrary()
-	}
+func (r filmRoutes) tabs() []catalogEntry {
 	tab := func(label string, open catalogLoader) catalogEntry {
 		entry := link(label, "", open)
 		entry.tab = true
 		return entry
 	}
 	tabs := []catalogEntry{
-		tab("Continue watching", r.list("Continue watching", 0, video.Library{}, "", r.client.ContinueWatching)),
-		tab("Next up", r.list("Next up", 1, video.Library{}, "", r.client.NextUp)),
-		tab("Recently added", r.list("Recently added", 2, library, "", func(ctx context.Context, cursor string, limit int) (video.Page, error) {
-			if latest.ID == "" {
-				return video.Page{}, nil
-			}
-			return r.client.RecentlyAdded(ctx, latest.ID, cursor, limit)
-		})),
+		tab("Continue watching", r.list("Continue watching", 0, "", r.client.ContinueWatching)),
+		tab("Next up", r.list("Next up", 1, "", r.client.NextUp)),
+		tab("Recently added", r.recentPage(r.recentFeed(), false)),
 	}
 	for i, lib := range r.libraries {
 		tabs = append(tabs, tab(lib.Name, r.library(lib, i+3, "")))
@@ -134,15 +113,15 @@ func (r filmRoutes) emptyResume() filmempty.State {
 		Body: "Choose a library or Recently added to start watching.", Status: r.providerStatus()}
 }
 
-func (r filmRoutes) grid(page catalogPage, active int, library video.Library, cursor string) catalogPage {
-	tabs := r.tabs(library)
+func (r filmRoutes) grid(page catalogPage, active int, more bool) catalogPage {
+	tabs := r.tabs()
 	page.entries = append(tabs, page.entries...)
 	page.gallery.Navigation = len(tabs)
 	page.gallery.SideRail = true
 	page.gallery.Active = active
 	page.gallery.FollowNav(active)
 	page.initialFocus = active
-	if cursor != "" && len(tabs) < len(page.entries) {
+	if more && len(tabs) < len(page.entries) {
 		page.initialFocus = len(tabs)
 	}
 	return page
@@ -150,32 +129,40 @@ func (r filmRoutes) grid(page catalogPage, active int, library video.Library, cu
 
 // list shows one page of a home row. A More row follows the cursor, so the
 // row does not stop at one page.
-func (r filmRoutes) list(title string, active int, library video.Library, cursor string, fetch func(context.Context, string, int) (video.Page, error)) catalogLoader {
+func (r filmRoutes) list(title string, active int, cursor string, fetch func(context.Context, string, int) (video.Page, error)) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
 		result, err := fetch(ctx, cursor, filmPageSize)
 		if err != nil {
 			return catalogPage{}, err
 		}
-		page := r.films.items(r.client, title, "", result)
-		page.gallery.Cards = filmgallery.Landscape
-		if len(page.entries) == 0 && !result.Scanning {
-			state := filmempty.State{Heading: title, Title: "No titles yet", Status: r.providerStatus()}
-			switch active {
-			case 0:
-				state = r.emptyResume()
-			case 1:
-				state.Title, state.Body = "No next episodes", "Start a series to see its next episode here."
-			case 2:
-				state.Title = "No recently added titles"
-			}
-			page.gallery.Empty = &state
+		var next catalogLoader
+		if result.Next != "" {
+			next = r.list(title, active, result.Next, fetch)
 		}
-		applyWideArtwork(r.client, page.entries, result.Items)
-		if result.Next != "" && len(result.Items) > 0 {
-			page.entries = append(page.entries, link("More", "", r.list(title, active, library, result.Next, fetch)))
-		}
-		return r.grid(page, active, library, cursor), nil
+		return r.drawList(title, active, result, next, cursor != ""), nil
 	}
+}
+
+func (r filmRoutes) drawList(title string, active int, result video.Page, next catalogLoader, more bool) catalogPage {
+	page := r.films.items(r.client, title, "", result)
+	page.gallery.Cards = filmgallery.Landscape
+	if len(page.entries) == 0 && !result.Scanning {
+		state := filmempty.State{Heading: title, Title: "No titles yet", Status: r.providerStatus()}
+		switch active {
+		case 0:
+			state = r.emptyResume()
+		case 1:
+			state.Title, state.Body = "No next episodes", "Start a series to see its next episode here."
+		case 2:
+			state.Title = "No recently added titles"
+		}
+		page.gallery.Empty = &state
+	}
+	applyWideArtwork(r.client, page.entries, result.Items)
+	if next != nil && len(page.entries) > 0 {
+		page.entries = append(page.entries, link("More", "", next))
+	}
+	return r.grid(page, active, more)
 }
 
 func (r filmRoutes) library(library video.Library, active int, cursor string) catalogLoader {
@@ -204,7 +191,7 @@ func (r filmRoutes) library(library video.Library, active int, cursor string) ca
 		if result.Next != "" && len(result.Items) > 0 {
 			page.entries = append(page.entries, link("More", "", r.library(library, active, result.Next)))
 		}
-		return r.grid(page, active, library, cursor), nil
+		return r.grid(page, active, cursor != ""), nil
 	}
 }
 
@@ -226,18 +213,15 @@ func applyWideArtwork(client video.Catalog, entries []catalogEntry, items []vide
 func (r filmRoutes) landing(ctx context.Context) catalogPage {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	latest := r.newestLibrary()
 	var resume, next, recent video.Page
 	var resumeErr, nextErr, recentErr error
 	var group sync.WaitGroup
 	group.Go(func() { resume, resumeErr = r.client.ContinueWatching(ctx, "", theme.FilmResumeColumns) })
 	group.Go(func() { next, nextErr = r.client.NextUp(ctx, "", theme.FilmResumeColumns) })
-	if latest.ID != "" {
-		group.Go(func() { recent, recentErr = r.client.RecentlyAdded(ctx, latest.ID, "", theme.FilmResumeColumns) })
-	}
+	group.Go(func() { recent, _, recentErr = r.recentFeed().page(ctx, theme.FilmResumeColumns) })
 	group.Wait()
 
-	page := catalogPage{title: "Films and series", entries: r.tabs(video.Library{})}
+	page := catalogPage{title: "Films and series", entries: r.tabs()}
 	layout := &filmgallery.Landing{ResumeEmpty: r.emptyResume()}
 	page.gallery = &filmgallery.Layout{Navigation: len(page.entries), Active: 0, SideRail: true, Landing: layout}
 	appendShelf := func(items []video.Item, preferLandscape bool) int {
@@ -267,7 +251,6 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 	layout.ResumeEnd = appendShelf(resume.Items, true)
 	layout.NextEnd = appendShelf(next.Items, true)
 	appendShelf(recent.Items, false)
-	layout.LatestLibrary = latest.Name
 	layout.ResumeUnavailable, layout.NextUnavailable, layout.LatestUnavailable = resumeErr != nil, nextErr != nil, recentErr != nil
 	if first < len(page.entries) {
 		page.initialFocus = first

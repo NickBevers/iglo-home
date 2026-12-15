@@ -37,10 +37,6 @@ func (s *Screen) drawLanding(dst *image.RGBA, page browser.Page, layout Layout, 
 		heading := image.Rect(left, y-theme.FilmLabelSize-theme.FilmLandingHeadingGap, theme.Right, y)
 		baseline := y - theme.FilmLandingHeadingGap
 		s.line(dst, heading, baseline, theme.FilmLabelSize, title[i], false)
-		if i == 2 && rows.LatestLibrary != "" {
-			x := max(left+s.fonts.Width(theme.FilmLabelSize, title[i])+theme.FilmGap, theme.Right-s.fonts.Width(theme.MinText, rows.LatestLibrary))
-			s.line(dst, image.Rect(x, heading.Min.Y, theme.Right, y), baseline, theme.MinText, rows.LatestLibrary, true)
-		}
 		if shelves[i] == shelves[i+1] {
 			state := empty[i]
 			state.Heading = ""
