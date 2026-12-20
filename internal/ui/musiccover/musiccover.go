@@ -10,13 +10,18 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
+// DrawArtwork fits a cover inside its tile without drawing the placeholder.
+func DrawArtwork(dst *image.RGBA, box image.Rectangle, cover image.Image) {
+	if cover.Bounds().Size() == box.Size() {
+		draw.Draw(dst, box, cover, cover.Bounds().Min, draw.Over)
+	} else {
+		artwork.ContainClipped(dst, box, cover)
+	}
+}
+
 func Draw(dst *image.RGBA, box image.Rectangle, cover image.Image) {
 	if cover != nil {
-		if cover.Bounds().Size() == box.Size() {
-			draw.Draw(dst, box, cover, cover.Bounds().Min, draw.Src)
-		} else {
-			artwork.FillClipped(dst, box, cover)
-		}
+		DrawArtwork(dst, box, cover)
 		return
 	}
 	paint.Rounded(dst, box, theme.RowRadius, theme.MusicRaised)
