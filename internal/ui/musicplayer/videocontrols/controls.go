@@ -26,7 +26,7 @@ func Draw(focus Control, playing bool) string {
 	const radius = theme.MusicControlSize / 2
 	const icon = theme.MusicIconSize / 2
 	for control := Previous; control <= VideoOff; control++ {
-		x := theme.Width/2 + int(control-Toggle)*step
+		x := theme.Width/2 + (2*int(control)-int(VideoOff))*step/2
 		fill, ink := theme.MusicRaised, theme.MusicText
 		if control == focus {
 			fill, ink = theme.MusicMint, theme.MusicOnMint
