@@ -2,9 +2,11 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -139,7 +141,7 @@ func TestPlaybackDefaultsFromSettings(t *testing.T) {
 	close(actions)
 	screen := imagedisplay.New()
 	now := func() time.Time { return time.Unix(0, 0) }
-	if err := run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{}, dashboardSources{}, settingsPages(sections, Options{}), defaults, nil); err != nil {
+	if err := run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{}, dashboardSources{}, settingsPages(sections, Options{}), defaults, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := readPlaybackDefaults(path)
@@ -219,5 +221,35 @@ func TestIdleScreenSettingSavesAcrossRuns(t *testing.T) {
 		if err := look.loadIdle(path); err != nil || look.deep != want {
 			t.Fatalf("saved dark idle screen: %v, %v", look.deep, err)
 		}
+	}
+}
+
+func TestTVBrightnessAppliesOnlyOnOK(t *testing.T) {
+	sent := []int{}
+	options := Options{
+		TVBrightnessPath: filepath.Join(t.TempDir(), "tv-brightness"),
+		SetTVBrightness: func(_ context.Context, level int) error {
+			sent = append(sent, level)
+			return nil
+		},
+	}
+	b := readTVBrightness(options)
+	pane := settingsPane{pages: settingsPages(sections, options), look: &appearance{}, now: time.Now, brightness: b}
+	keys := []input.Kind{
+		input.Right, input.Down, input.Down, input.Down, input.Down, input.OK,
+		input.Right, input.Back,
+		input.OK, input.Left, input.Left, input.OK,
+		input.OK, input.Right, input.Back,
+	}
+	actions := make(chan input.Action, len(keys))
+	for _, key := range keys {
+		actions <- input.Action{Kind: key}
+	}
+	close(actions)
+	if _, err := pane.run(t.Context(), imagedisplay.New(), image.NewRGBA(display.Bounds()), actions, settings.General); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(sent, []int{40}) || readTVBrightness(options).level != 40 {
+		t.Fatalf("brightness requests: %v, remembered level: %d", sent, readTVBrightness(options).level)
 	}
 }

@@ -14,15 +14,16 @@ import (
 )
 
 type settingsPane struct {
-	screen    *settings.Screen
-	pages     settings.Pages
-	look      *appearance
-	playback  *playbackDefaults
-	idle      *oledcare.Screen
-	now       func() time.Time
-	control   func(context.Context, input.Kind) error
-	notice    func(string)
-	pairPhone func(context.Context) (bool, error)
+	screen     *settings.Screen
+	pages      settings.Pages
+	look       *appearance
+	playback   *playbackDefaults
+	idle       *oledcare.Screen
+	brightness *tvBrightness
+	now        func() time.Time
+	control    func(context.Context, input.Kind) error
+	notice     func(string)
+	pairPhone  func(context.Context) (bool, error)
 }
 
 func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *image.RGBA, actions <-chan input.Action, section int) (bool, error) {
@@ -123,8 +124,18 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 					changed = true
 				}
 			}
+			if view.Page == settings.Brightness && action.Kind == input.OK && !action.Repeat {
+				message = p.brightness.apply(ctx, view.BrightnessLevel)
+				if message == "" {
+					view = view.Move(input.Back, false, nil)
+				}
+				changed = true
+			}
 			if !changed {
 				view = view.Move(action.Kind, p.look.idle != nil, p.pages.Actions(view.Selected))
+				if prior.Page != settings.Brightness && view.Page == settings.Brightness {
+					view.BrightnessLevel = p.brightness.level
+				}
 				if !prior.PlaybackEditing && view.PlaybackEditing {
 					draft = p.playback.value(categories[view.ContentRow])
 				}

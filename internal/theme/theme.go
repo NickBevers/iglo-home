@@ -442,3 +442,8 @@ const (
 	OLEDFadeSteps          = 8
 	OLEDFadeInterval       = 110 * time.Millisecond
 )
+
+const (
+	SettingsBrightnessTrackHeight  = 8
+	SettingsBrightnessTrackPadding = 32
+)
