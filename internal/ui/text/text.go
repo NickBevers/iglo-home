@@ -1,4 +1,4 @@
-// Package text draws the bundled Atkinson Hyperlegible font.
+// Package text draws the bundled fonts used by Iglo Home.
 package text
 
 import (
@@ -47,15 +47,20 @@ func (f *Fonts) face(size int) font.Face {
 	if face, ok := f.faces[size]; ok {
 		return face
 	}
-	face, err := opentype.NewFace(f.base, &opentype.FaceOptions{
+	face := &fallbackFace{Face: sizedFace(f.base, size), size: size}
+	f.faces[size] = &cachedFace{Face: face, glyphs: make(map[glyphKey]glyph)}
+	return f.faces[size]
+}
+
+func sizedFace(base *opentype.Font, size int) font.Face {
+	face, err := opentype.NewFace(base, &opentype.FaceOptions{
 		Size: float64(size), DPI: 72, Hinting: font.HintingNone,
 	})
 	if err != nil {
 		// The bundled font was parsed and the theme sets the supported sizes.
 		panic(err)
 	}
-	f.faces[size] = &cachedFace{Face: face, glyphs: make(map[glyphKey]glyph)}
-	return f.faces[size]
+	return face
 }
 
 func (f *Fonts) Width(size int, label string) int {
