@@ -42,7 +42,7 @@ func (s Screen) Draw(dst *image.RGBA, value int, focused bool) {
 		paint.Rounded(dst, filled, filled.Dy()/2, theme.Focus)
 	}
 	y = track.Max.Y + theme.SettingsSectionHeight
-	s.regular.Draw(dst, image.Pt(x, y), theme.SettingsBodyText, theme.Secondary, "Left or Right adjusts · OK applies · Back cancels")
+	s.regular.Draw(dst, image.Pt(x, y), theme.SettingsBodyText, theme.Secondary, "Left or Right changes brightness · OK or Back closes")
 	y += theme.SettingsSectionHeight
 	s.regular.Draw(dst, image.Pt(x, y), theme.SettingsBodyText, theme.Secondary, "Iglo Home remembers the last level it applied.")
 }

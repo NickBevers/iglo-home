@@ -224,7 +224,7 @@ func TestIdleScreenSettingSavesAcrossRuns(t *testing.T) {
 	}
 }
 
-func TestTVBrightnessAppliesOnlyOnOK(t *testing.T) {
+func TestTVBrightnessAppliesAsArrowsMove(t *testing.T) {
 	sent := []int{}
 	options := Options{
 		TVBrightnessPath: filepath.Join(t.TempDir(), "tv-brightness"),
@@ -249,7 +249,7 @@ func TestTVBrightnessAppliesOnlyOnOK(t *testing.T) {
 	if _, err := pane.run(t.Context(), imagedisplay.New(), image.NewRGBA(display.Bounds()), actions, settings.General); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(sent, []int{40}) || readTVBrightness(options).level != 40 {
+	if !slices.Equal(sent, []int{55, 50, 45, 50}) || readTVBrightness(options).level != 50 {
 		t.Fatalf("brightness requests: %v, remembered level: %d", sent, readTVBrightness(options).level)
 	}
 }

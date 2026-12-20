@@ -124,12 +124,19 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 					changed = true
 				}
 			}
-			if view.Page == settings.Brightness && action.Kind == input.OK && !action.Repeat {
-				message = p.brightness.apply(ctx, view.BrightnessLevel)
-				if message == "" {
+			if view.Page == settings.Brightness {
+				switch {
+				case editKey:
+					next := view.Move(action.Kind, false, nil)
+					if next != view {
+						message = p.brightness.apply(ctx, next.BrightnessLevel)
+						view.BrightnessLevel = p.brightness.level
+					}
+					changed = true
+				case action.Kind == input.OK && !action.Repeat:
 					view = view.Move(input.Back, false, nil)
+					changed = true
 				}
-				changed = true
 			}
 			if !changed {
 				view = view.Move(action.Kind, p.look.idle != nil, p.pages.Actions(view.Selected))

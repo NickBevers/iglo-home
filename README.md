@@ -56,7 +56,7 @@ For LG televisions with Network IP Control, add a `tv_brightness` section
 with `ip` set to the TV's private IP address and `key_file` set to a mode
 0600 file containing its generated IP Control keycode. The Pi needs access
 to TCP port 9761 on the TV. Use Settings › General › TV brightness to set
-OLED Pixel Brightness. The slider starts at 50 the first time and remembers
+OLED Pixel Brightness with Left and Right. The slider starts at 50 the first time and remembers
 the last level it applied. Picture presets and manual changes on the TV
 can have different levels.
 
