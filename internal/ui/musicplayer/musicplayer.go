@@ -4,10 +4,10 @@ package musicplayer
 import (
 	"image"
 	"image/color"
-	"image/draw"
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/musiccover"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer/backdrop"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
@@ -144,8 +144,7 @@ func (s *Screen) DrawCover(dst *image.RGBA, cover image.Image) image.Rectangle {
 	s.fill(dst, box)
 	paint.Rounded(dst, box, theme.RowRadius, theme.MusicSurface)
 	if cover != nil {
-		at := box.Min.Add(box.Size().Sub(cover.Bounds().Size()).Div(2))
-		draw.Draw(dst, image.Rectangle{Min: at, Max: at.Add(cover.Bounds().Size())}.Intersect(box), cover, cover.Bounds().Min, draw.Src)
+		musiccover.DrawArtwork(dst, box, cover)
 		return box
 	}
 	center := box.Min.Add(box.Size().Div(2))

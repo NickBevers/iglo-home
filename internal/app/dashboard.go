@@ -144,7 +144,7 @@ func dashboardFilmArt(ctx context.Context, client video.Catalog, item video.Item
 		key := item.ID + "/backdrop/" + item.Backdrop
 		img := previous[key]
 		if img == nil {
-			img = dashboardCover(size, func() (io.ReadCloser, error) { return client.Artwork(ctx, item, video.Backdrop, 640, 360) })
+			img = dashboardCover(size, artwork.Crop, func() (io.ReadCloser, error) { return client.Artwork(ctx, item, video.Backdrop, 640, 360) })
 		}
 		if img != nil {
 			current[key] = img
@@ -157,7 +157,7 @@ func dashboardFilmArt(ctx context.Context, client video.Catalog, item video.Item
 	key := item.ID + "/primary/" + item.Art
 	img := previous[key]
 	if img == nil {
-		img = dashboardCover(size, func() (io.ReadCloser, error) { return client.Artwork(ctx, item, video.Primary, 640, 600) })
+		img = dashboardCover(size, artwork.Crop, func() (io.ReadCloser, error) { return client.Artwork(ctx, item, video.Primary, 640, 600) })
 	}
 	if img != nil {
 		current[key] = img
@@ -184,18 +184,18 @@ func loadDashboardMusic(ctx context.Context, client *music.Client, previous dash
 		}
 		if item.Artwork == nil {
 			size := image.Pt(theme.DashboardMusicCover, theme.DashboardMusicCover)
-			item.Artwork = dashboardCover(size, func() (io.ReadCloser, error) { return client.Cover(ctx, track.AlbumID) })
+			item.Artwork = dashboardCover(size, artwork.Contain, func() (io.ReadCloser, error) { return client.Cover(ctx, track.AlbumID) })
 		}
 	}
 	return dashboardMusic{item: item, album: track.AlbumID}
 }
 
-func dashboardCover(size image.Point, open func() (io.ReadCloser, error)) image.Image {
+func dashboardCover(size image.Point, resize func(io.Reader, image.Point) (image.Image, error), open func() (io.ReadCloser, error)) image.Image {
 	body, err := open()
 	if err != nil {
 		return nil
 	}
 	defer body.Close()
-	img, _ := artwork.Crop(io.LimitReader(body, coverLimit), size)
+	img, _ := resize(io.LimitReader(body, coverLimit), size)
 	return img
 }
