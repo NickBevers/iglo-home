@@ -188,8 +188,8 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 			if err != nil {
 				return options, fmt.Errorf("music backdrop: %w", err)
 			}
-			options.PlayMusicVideo = func(ctx context.Context, frame *image.RGBA, overlays <-chan string) error {
-				return player.MusicBackdrop(ctx, source, frame, overlays)
+			options.PlayMusicVideo = func(ctx context.Context, frame *image.RGBA, updates <-chan mpv.MusicBackdropState) error {
+				return player.MusicBackdrop(ctx, source, frame, updates)
 			}
 		}
 	}

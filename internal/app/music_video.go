@@ -10,23 +10,26 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer/videocontrols"
 )
 
-type musicVideoPlayer func(context.Context, *image.RGBA, <-chan string) error
+type musicVideoPlayer func(context.Context, *image.RGBA, <-chan mpv.MusicBackdropState) error
 
 type musicVideo struct {
 	play    musicVideoPlayer
 	state   func(context.Context) (api.PlayerState, error)
+	events  func(context.Context, func()) error
 	control func(context.Context, input.Kind) error
 }
 
 func (v musicVideo) run(ctx context.Context, frame *image.RGBA, actions <-chan input.Action, playing bool) (home bool, err error) {
 	ctx, cancel := context.WithCancel(ctx)
-	overlays := make(chan string, 1)
+	updates := make(chan mpv.MusicBackdropState, 1)
+	updates <- mpv.MusicBackdropState{Playing: playing}
 	done := make(chan error, 1)
-	go func() { done <- v.play(ctx, frame, overlays) }()
+	go func() { done <- v.play(ctx, frame, updates) }()
 	defer func() {
 		cancel()
 		if done != nil {
@@ -38,17 +41,12 @@ func (v musicVideo) run(ctx context.Context, frame *image.RGBA, actions <-chan i
 
 	focus := videocontrols.Toggle
 	send := func(overlay string) {
-		// Retain the newest overlay while mpv starts or finishes a redraw.
+		// Retain the newest state while mpv starts or finishes a redraw.
 		select {
-		case <-overlays:
+		case <-updates:
 		default:
 		}
-		overlays <- overlay
-	}
-	read := func() (api.PlayerState, error) {
-		poll, stop := context.WithTimeout(ctx, theme.MusicVideoRequestTimeout)
-		defer stop()
-		return v.state(poll)
+		updates <- mpv.MusicBackdropState{Playing: playing, Overlay: overlay}
 	}
 	timer := time.NewTimer(theme.MusicVideoControlsTime)
 	timer.Stop()
@@ -56,6 +54,38 @@ func (v musicVideo) run(ctx context.Context, frame *image.RGBA, actions <-chan i
 	var hide <-chan time.Time
 	refresh := time.NewTicker(theme.MusicVideoRefresh)
 	defer refresh.Stop()
+	changed := make(chan struct{}, 1)
+	if v.events != nil {
+		go func() {
+			_ = v.events(ctx, func() {
+				select {
+				case changed <- struct{}{}:
+				default:
+				}
+			})
+		}()
+	}
+	stopped := func() bool {
+		poll, stop := context.WithTimeout(ctx, theme.MusicVideoRequestTimeout)
+		defer stop()
+		state, err := v.state(poll)
+		if err != nil {
+			return false
+		}
+		if state.Track == nil || state.State == api.Stopped {
+			return true
+		}
+		active := state.State == api.Playing || state.State == api.Loading
+		if playing != active {
+			playing = active
+			overlay := ""
+			if hide != nil {
+				overlay = videocontrols.Draw(focus, playing)
+			}
+			send(overlay)
+		}
+		return false
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -68,19 +98,12 @@ func (v musicVideo) run(ctx context.Context, frame *image.RGBA, actions <-chan i
 			focus = videocontrols.Toggle
 			send("")
 		case <-refresh.C:
-			state, err := read()
-			if err != nil {
-				continue
-			}
-			if state.Track == nil || state.State == api.Stopped {
+			if stopped() {
 				return false, nil
 			}
-			active := state.State == api.Playing || state.State == api.Loading
-			if playing != active {
-				playing = active
-				if hide != nil {
-					send(videocontrols.Draw(focus, playing))
-				}
+		case <-changed:
+			if stopped() {
+				return false, nil
 			}
 		case action, ok := <-actions:
 			if !ok {

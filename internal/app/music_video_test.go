@@ -9,6 +9,7 @@ import (
 	"github.com/NickBevers/iglo-music/api"
 
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer/videocontrols"
 )
 
@@ -16,16 +17,16 @@ func TestMusicVideoShowsControlsOnInputAndDismissesThem(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 7*time.Second)
 	defer cancel()
 	actions := make(chan input.Action, 4)
-	drawn := make(chan string, 4)
+	drawn := make(chan mpv.MusicBackdropState, 4)
 	commands := make(chan input.Kind, 4)
 	video := musicVideo{
-		play: func(ctx context.Context, _ *image.RGBA, overlays <-chan string) error {
+		play: func(ctx context.Context, _ *image.RGBA, updates <-chan mpv.MusicBackdropState) error {
 			for {
 				select {
 				case <-ctx.Done():
 					return ctx.Err()
-				case overlay := <-overlays:
-					drawn <- overlay
+				case update := <-updates:
+					drawn <- update
 				}
 			}
 		},
@@ -46,13 +47,14 @@ func TestMusicVideoShowsControlsOnInputAndDismissesThem(t *testing.T) {
 		t.Helper()
 		select {
 		case got := <-drawn:
-			if got != want {
+			if !got.Playing || got.Overlay != want {
 				t.Fatal("unexpected transport overlay")
 			}
 		case <-ctx.Done():
 			t.Fatal("no transport update")
 		}
 	}
+	expect("")
 	actions <- input.Action{Kind: input.OK}
 	expect(videocontrols.Draw(videocontrols.Toggle, true))
 	select {

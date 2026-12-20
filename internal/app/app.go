@@ -137,7 +137,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	var ambient *musicVideo
 	if sources.musicVideo != nil && sources.music != nil {
-		ambient = &musicVideo{play: sources.musicVideo, state: sources.music.State, control: control}
+		ambient = &musicVideo{play: sources.musicVideo, state: sources.music.State, events: sources.music.Events, control: control}
 	}
 	openSettings := func(ctx context.Context, section int) (bool, error) {
 		return pane.run(ctx, screen, frame, actions, section)

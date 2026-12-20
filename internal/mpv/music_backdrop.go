@@ -12,9 +12,15 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 )
 
+// MusicBackdropState carries the music state and current transport overlay.
+type MusicBackdropState struct {
+	Playing bool
+	Overlay string
+}
+
 // MusicBackdrop plays a local clip silently while the music service owns audio.
 // An empty overlay clears the transport without interrupting the loop.
-func (p *Player) MusicBackdrop(ctx context.Context, source string, frame *image.RGBA, overlays <-chan string) error {
+func (p *Player) MusicBackdrop(ctx context.Context, source string, frame *image.RGBA, updates <-chan MusicBackdropState) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -58,7 +64,7 @@ func (p *Player) MusicBackdrop(ctx context.Context, source string, frame *image.
 		if err := s.call(ctx, "loadfile", source, "replace"); err != nil {
 			return err
 		}
-		return s.playMusicBackdrop(ctx, overlays)
+		return s.playMusicBackdrop(ctx, updates)
 	}
 	if park {
 		return display.WithLoadingFrame(output, frame, display.SDR, run)
@@ -73,17 +79,19 @@ func (p *Player) musicBackdropArguments(socket string) []string {
 		"--loop-file=inf", "--aid=no", "--sid=no", "--osc=no", "--osd-level=0")
 }
 
-func (s *session) playMusicBackdrop(ctx context.Context, overlays <-chan string) error {
+func (s *session) playMusicBackdrop(ctx context.Context, updates <-chan MusicBackdropState) error {
 	load := time.NewTimer(loadTimeout)
 	defer load.Stop()
 	loadAt := load.C
+	playing := true
+	var shown string
 	defer s.clearIdle(ctx)
 	for !s.ended {
 		if s.started && loadAt != nil {
 			load.Stop()
 			loadAt = nil
 		}
-		s.syncIdleWhen(ctx, s.started)
+		s.syncIdleWhen(ctx, s.started && !playing)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -96,22 +104,34 @@ func (s *session) playMusicBackdrop(ctx context.Context, overlays <-chan string)
 				return errConnectionClosed
 			}
 			s.dispatch(m)
-		case overlay, ok := <-overlays:
+		case update, ok := <-updates:
 			if !ok {
 				return nil
 			}
-			format := "none"
-			if overlay != "" {
-				format = "ass-events"
+			if update.Playing || update.Overlay != "" {
 				s.clearIdle(ctx)
+			}
+			if playing != update.Playing {
+				if err := s.call(ctx, "set_property", "pause", !update.Playing); err != nil {
+					return err
+				}
+				playing = update.Playing
+			}
+			if update.Overlay == shown {
+				continue
+			}
+			format := "none"
+			if update.Overlay != "" {
+				format = "ass-events"
 			}
 			err := s.callCommand(ctx, "osd-overlay", map[string]any{
 				"name": "osd-overlay", "id": timelineID, "format": format,
-				"data": overlay, "res_x": theme.Width, "res_y": theme.Height,
+				"data": update.Overlay, "res_x": theme.Width, "res_y": theme.Height,
 			})
 			if err != nil {
 				return err
 			}
+			shown = update.Overlay
 		}
 	}
 	if s.endReason == "error" {
