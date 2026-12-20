@@ -8,6 +8,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/display/oledcare"
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/settings"
 	"github.com/NickBevers/iglo-home/internal/ui/settings/playbackdefaults"
 	"github.com/NickBevers/iglo-home/internal/video"
@@ -58,11 +59,43 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 	}
 	clock := time.NewTimer(untilNextMinute(p.now()))
 	defer clock.Stop()
+	var brightnessTimer *time.Timer
+	var brightnessAt <-chan time.Time
+	defer func() {
+		if brightnessTimer != nil {
+			brightnessTimer.Stop()
+		}
+	}()
+	applyBrightness := func() string {
+		if brightnessAt == nil {
+			return ""
+		}
+		brightnessTimer.Stop()
+		brightnessAt = nil
+		if view.BrightnessLevel == p.brightness.level {
+			return ""
+		}
+		message := p.brightness.apply(ctx, view.BrightnessLevel)
+		view.BrightnessLevel = p.brightness.level
+		return message
+	}
 	hasNotice := false
+	showNotice := func(message string) error {
+		p.notice(message)
+		hasNotice = true
+		return screen.Present(frame)
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return false, nil
+		case <-brightnessAt:
+			if message := applyBrightness(); message != "" {
+				draw()
+				if err := showNotice(message); err != nil {
+					return false, err
+				}
+			}
 		case <-clock.C:
 			damage := p.screen.DrawTime(frame, p.now())
 			p.screen.DrawHome(frame, header == headerHome)
@@ -74,10 +107,14 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 			if !ok {
 				return false, nil
 			}
-			if action.Kind == input.Home {
-				return true, nil
-			}
-			if header == headerHome && action.Kind == input.OK && !action.Repeat {
+			if action.Kind == input.Home || header == headerHome && action.Kind == input.OK && !action.Repeat {
+				if message := applyBrightness(); message != "" {
+					draw()
+					if err := showNotice(message); err != nil {
+						return false, err
+					}
+					continue
+				}
 				return true, nil
 			}
 			atTop := action.Kind == input.Up &&
@@ -127,14 +164,25 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 			if view.Page == settings.Brightness {
 				switch {
 				case editKey:
-					next := view.Move(action.Kind, false, nil)
-					if next != view {
-						message = p.brightness.apply(ctx, next.BrightnessLevel)
-						view.BrightnessLevel = p.brightness.level
+					view = view.Move(action.Kind, false, nil)
+					if view != prior {
+						if brightnessTimer == nil {
+							brightnessTimer = time.NewTimer(theme.SettingsBrightnessSettle)
+						} else {
+							brightnessTimer.Reset(theme.SettingsBrightnessSettle)
+						}
+						brightnessAt = brightnessTimer.C
 					}
 					changed = true
-				case action.Kind == input.OK && !action.Repeat:
-					view = view.Move(input.Back, false, nil)
+				case confirmKey:
+					if !action.Repeat {
+						message = applyBrightness()
+						if message == "" {
+							view = view.Move(input.Back, false, nil)
+						} else {
+							draw()
+						}
+					}
 					changed = true
 				}
 			}
@@ -160,9 +208,7 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 				continue
 			}
 			if message != "" {
-				p.notice(message)
-				hasNotice = true
-				if err := screen.Present(frame); err != nil {
+				if err := showNotice(message); err != nil {
 					return false, err
 				}
 			} else if hasNotice && (changed || prior != view) {

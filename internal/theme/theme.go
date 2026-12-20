@@ -446,4 +446,5 @@ const (
 const (
 	SettingsBrightnessTrackHeight  = 8
 	SettingsBrightnessTrackPadding = 32
+	SettingsBrightnessSettle       = 250 * time.Millisecond
 )

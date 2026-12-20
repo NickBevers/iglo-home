@@ -6,7 +6,6 @@ import (
 	"image"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -224,32 +223,52 @@ func TestIdleScreenSettingSavesAcrossRuns(t *testing.T) {
 	}
 }
 
-func TestTVBrightnessAppliesAsArrowsMove(t *testing.T) {
-	sent := []int{}
+func TestTVBrightnessCoalescesQuickArrowPresses(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	sent := make(chan int, 8)
 	options := Options{
 		TVBrightnessPath: filepath.Join(t.TempDir(), "tv-brightness"),
 		SetTVBrightness: func(_ context.Context, level int) error {
-			sent = append(sent, level)
+			sent <- level
 			return nil
 		},
 	}
-	b := readTVBrightness(options)
-	pane := settingsPane{pages: settingsPages(sections, options), look: &appearance{}, now: time.Now, brightness: b}
-	keys := []input.Kind{
-		input.Right, input.Down, input.Down, input.Down, input.Down, input.OK,
-		input.Right, input.Back,
-		input.OK, input.Left, input.Left, input.OK,
-		input.OK, input.Right, input.Back,
+	pane := settingsPane{pages: settingsPages(sections, options), look: &appearance{}, now: time.Now, brightness: readTVBrightness(options)}
+	actions := make(chan input.Action, 16)
+	press := func(keys ...input.Kind) {
+		for _, kind := range keys {
+			actions <- input.Action{Kind: kind}
+		}
 	}
-	actions := make(chan input.Action, len(keys))
-	for _, key := range keys {
-		actions <- input.Action{Kind: key}
+	press(input.Right, input.Down, input.Down, input.Down, input.Down, input.OK)
+	press(input.Left, input.Left, input.Left, input.Left, input.Left)
+	done := make(chan error, 1)
+	go func() {
+		_, err := pane.run(ctx, imagedisplay.New(), image.NewRGBA(display.Bounds()), actions, settings.General)
+		done <- err
+	}()
+	expect := func(want int) {
+		t.Helper()
+		select {
+		case got := <-sent:
+			if got != want {
+				t.Fatalf("brightness command = %d, want %d", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatal("no brightness command")
+		}
 	}
+	expect(25)
+	press(input.Right)
+	expect(30)
+	press(input.Right, input.Right, input.Back)
+	expect(40)
 	close(actions)
-	if _, err := pane.run(t.Context(), imagedisplay.New(), image.NewRGBA(display.Bounds()), actions, settings.General); err != nil {
+	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(sent, []int{55, 50, 45, 50}) || readTVBrightness(options).level != 50 {
-		t.Fatalf("brightness requests: %v, remembered level: %d", sent, readTVBrightness(options).level)
+	if len(sent) != 0 || readTVBrightness(options).level != 40 {
+		t.Fatalf("extra requests: %d, remembered level: %d", len(sent), readTVBrightness(options).level)
 	}
 }
