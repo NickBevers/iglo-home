@@ -52,6 +52,15 @@ For HDMI audio that drops out after seeking, set `mpv.audio_stream_silence`
 to `true` to keep the audio output active during seeks and pauses. Check
 audio sync on your TV after enabling it. This option defaults to off.
 
+For LG televisions with Network IP Control, add a `tv_brightness` section
+with `ip` set to the TV's private IP address and `key_file` set to a mode
+0600 file containing its generated IP Control keycode. The Pi needs access
+to TCP port 9761 on the TV. Use Settings › General › TV brightness to set
+OLED Pixel Brightness with Left and Right. A quick series of presses sends
+one adjustment. The slider starts at 50 the first time and remembers
+the last level it applied. Picture presets and manual changes on the TV
+can have different levels.
+
 To use a local video on the Music Now Playing screen, set
 `music.backdrop_video` to an MP4 file the Iglo Home service can read.
 Select Video in Now Playing to start the silent loop. The first playback

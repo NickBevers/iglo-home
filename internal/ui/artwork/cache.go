@@ -21,8 +21,9 @@ const (
 )
 
 type key struct {
-	id   string
-	size image.Point
+	id      string
+	size    image.Point
+	contain bool
 }
 
 type entry struct {
@@ -46,10 +47,20 @@ func New(maxBytes int64) *Cache {
 
 // Get scales the image to size. It calls open only when no decoded copy remains.
 func (c *Cache) Get(id string, size image.Point, open func() (io.ReadCloser, error)) (image.Image, error) {
+	return c.scaled(id, size, false, open)
+}
+
+// GetContained keeps the entire image centered in a viewport of the given size.
+// Any padding is transparent so the surface behind it can show through.
+func (c *Cache) GetContained(id string, size image.Point, open func() (io.ReadCloser, error)) (image.Image, error) {
+	return c.scaled(id, size, true, open)
+}
+
+func (c *Cache) scaled(id string, size image.Point, contain bool, open func() (io.ReadCloser, error)) (image.Image, error) {
 	if !valid(size) {
 		return nil, fmt.Errorf("invalid artwork size %v", size)
 	}
-	scaledKey := key{id: id, size: size}
+	scaledKey := key{id: id, size: size, contain: contain}
 	if existing := c.get(scaledKey); existing != nil {
 		return existing, nil
 	}
@@ -71,7 +82,11 @@ func (c *Cache) Get(id string, size image.Point, open func() (io.ReadCloser, err
 		return source, nil
 	}
 	scaled := image.NewRGBA(image.Rectangle{Max: size})
-	draw.BiLinear.Scale(scaled, scaled.Bounds(), source, source.Bounds(), draw.Src, nil)
+	if contain {
+		scaleToContain(draw.BiLinear, scaled, scaled.Bounds(), source)
+	} else {
+		draw.BiLinear.Scale(scaled, scaled.Bounds(), source, source.Bounds(), draw.Src, nil)
+	}
 	c.put(scaledKey, scaled, pixelBytes(size, 4))
 	return scaled, nil
 }
@@ -162,6 +177,41 @@ func Crop(reader io.Reader, size image.Point) (image.Image, error) {
 	scaled := image.NewRGBA(image.Rectangle{Max: size})
 	scaleToFill(draw.BiLinear, scaled, scaled.Bounds(), source)
 	return scaled, nil
+}
+
+// Contain scales artwork to fit inside size with transparent padding.
+func Contain(reader io.Reader, size image.Point) (image.Image, error) {
+	if !valid(size) {
+		return nil, fmt.Errorf("invalid artwork size %v", size)
+	}
+	source, err := decode(reader)
+	if err != nil {
+		return nil, err
+	}
+	scaled := image.NewRGBA(image.Rectangle{Max: size})
+	scaleToContain(draw.BiLinear, scaled, scaled.Bounds(), source)
+	return scaled, nil
+}
+
+// ContainClipped centers the entire image in area, clipping to dst.
+func ContainClipped(dst *image.RGBA, area image.Rectangle, source image.Image) {
+	scaleToContain(draw.ApproxBiLinear, dst, area, source)
+}
+
+func scaleToContain(scaler draw.Scaler, dst *image.RGBA, area image.Rectangle, source image.Image) {
+	bounds := source.Bounds()
+	if area.Empty() || bounds.Empty() {
+		return
+	}
+	size := area.Size()
+	width, height := int64(bounds.Dx()), int64(bounds.Dy())
+	if width*int64(size.Y) > height*int64(size.X) {
+		size.Y = max(1, int(height*int64(size.X)/width))
+	} else {
+		size.X = max(1, int(width*int64(size.Y)/height))
+	}
+	at := area.Min.Add(area.Size().Sub(size).Div(2))
+	scaler.Scale(dst, image.Rectangle{Min: at, Max: at.Add(size)}, source, bounds, draw.Over, nil)
 }
 
 // Fill scales existing artwork to cover dst and preserves its aspect ratio.

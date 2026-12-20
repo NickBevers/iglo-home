@@ -29,6 +29,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/iglovideo"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/jellyfin"
+	"github.com/NickBevers/iglo-home/internal/lgtv"
 	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/music"
 	"github.com/NickBevers/iglo-home/internal/video"
@@ -158,6 +159,18 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 	options.AppearancePath = filepath.Join(stateDir, "animated-background")
 	options.IdlePath = filepath.Join(stateDir, "idle-dimming")
 	options.PlaybackDefaultsPath = filepath.Join(stateDir, "playback-defaults.json")
+	if tv && cfg.TVBrightness != (config.TVBrightness{}) {
+		key, err := config.ReadSecret(cfg.TVBrightness.KeyFile)
+		if err != nil {
+			return options, fmt.Errorf("LG brightness key: %w", err)
+		}
+		brightness, err := lgtv.NewBrightness(cfg.TVBrightness.IP, key)
+		if err != nil {
+			return options, err
+		}
+		options.SetTVBrightness = brightness.Set
+		options.TVBrightnessPath = filepath.Join(stateDir, "tv-brightness")
+	}
 	player := &mpv.Player{
 		Display: screen, DRM: tv, Binary: cfg.MPV.Binary,
 		DRMDevice: cfg.DRM.Device, DRMConnector: cfg.DRM.Connector, DRMMode: cfg.MPV.DRMMode,

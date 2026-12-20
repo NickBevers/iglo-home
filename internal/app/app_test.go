@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"os"
 	"path/filepath"
@@ -139,7 +140,7 @@ func TestPlaybackDefaultsFromSettings(t *testing.T) {
 	close(actions)
 	screen := imagedisplay.New()
 	now := func() time.Time { return time.Unix(0, 0) }
-	if err := run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{}, dashboardSources{}, settingsPages(sections, Options{}), defaults, nil); err != nil {
+	if err := run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{}, dashboardSources{}, settingsPages(sections, Options{}), defaults, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := readPlaybackDefaults(path)
@@ -219,5 +220,55 @@ func TestIdleScreenSettingSavesAcrossRuns(t *testing.T) {
 		if err := look.loadIdle(path); err != nil || look.deep != want {
 			t.Fatalf("saved dark idle screen: %v, %v", look.deep, err)
 		}
+	}
+}
+
+func TestTVBrightnessCoalescesQuickArrowPresses(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	sent := make(chan int, 8)
+	options := Options{
+		TVBrightnessPath: filepath.Join(t.TempDir(), "tv-brightness"),
+		SetTVBrightness: func(_ context.Context, level int) error {
+			sent <- level
+			return nil
+		},
+	}
+	pane := settingsPane{pages: settingsPages(sections, options), look: &appearance{}, now: time.Now, brightness: readTVBrightness(options)}
+	actions := make(chan input.Action, 16)
+	press := func(keys ...input.Kind) {
+		for _, kind := range keys {
+			actions <- input.Action{Kind: kind}
+		}
+	}
+	press(input.Right, input.Down, input.Down, input.Down, input.Down, input.OK)
+	press(input.Left, input.Left, input.Left, input.Left, input.Left)
+	done := make(chan error, 1)
+	go func() {
+		_, err := pane.run(ctx, imagedisplay.New(), image.NewRGBA(display.Bounds()), actions, settings.General)
+		done <- err
+	}()
+	expect := func(want int) {
+		t.Helper()
+		select {
+		case got := <-sent:
+			if got != want {
+				t.Fatalf("brightness command = %d, want %d", got, want)
+			}
+		case <-ctx.Done():
+			t.Fatal("no brightness command")
+		}
+	}
+	expect(25)
+	press(input.Right)
+	expect(30)
+	press(input.Right, input.Right, input.Back)
+	expect(40)
+	close(actions)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 0 || readTVBrightness(options).level != 40 {
+		t.Fatalf("extra requests: %d, remembered level: %d", len(sent), readTVBrightness(options).level)
 	}
 }

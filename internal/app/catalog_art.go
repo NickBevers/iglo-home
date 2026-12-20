@@ -160,7 +160,11 @@ func (a *catalogArt) load(entry catalogEntry, size image.Point, data []byte) ima
 	if !entry.artStable {
 		key = temporaryArtPrefix + entry.artID
 	}
-	img, _ := a.cache.Get(key, size, func() (io.ReadCloser, error) {
+	get := a.cache.Get
+	if entry.artContain {
+		get = a.cache.GetContained
+	}
+	img, _ := get(key, size, func() (io.ReadCloser, error) {
 		if len(data) == 0 {
 			return nil, errCoverMiss
 		}

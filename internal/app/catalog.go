@@ -63,6 +63,7 @@ type catalogEntry struct {
 	play       func(context.Context, <-chan input.Action, image.Image) error
 	artID      string
 	artStable  bool
+	artContain bool
 	artSize    image.Point
 	artPreview image.Point
 	art        func(context.Context) (io.ReadCloser, error)

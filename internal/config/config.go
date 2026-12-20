@@ -21,11 +21,17 @@ type Config struct {
 	InvalidJellyfin bool `json:"-"`
 	// VideoProvider picks the service behind Films and series: "jellyfin"
 	// (the default) or "iglo-video".
-	VideoProvider string    `json:"video_provider"`
-	IgloVideo     IgloVideo `json:"iglo_video"`
-	DRM           DRM       `json:"drm"`
-	Input         Input     `json:"input"`
-	MPV           MPV       `json:"mpv"`
+	VideoProvider string       `json:"video_provider"`
+	IgloVideo     IgloVideo    `json:"iglo_video"`
+	DRM           DRM          `json:"drm"`
+	Input         Input        `json:"input"`
+	MPV           MPV          `json:"mpv"`
+	TVBrightness  TVBrightness `json:"tv_brightness"`
+}
+
+type TVBrightness struct {
+	IP      string `json:"ip"`
+	KeyFile string `json:"key_file"`
 }
 
 type Phone struct {

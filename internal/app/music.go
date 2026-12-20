@@ -378,6 +378,7 @@ func (m musicScreen) trackLink(track api.Track, ids []string, index int) catalog
 func (m musicScreen) cover(album string, entry catalogEntry) catalogEntry {
 	if album != "" {
 		entry.artID = album
+		entry.artContain = true
 		entry.artSize = image.Pt(theme.BrowserPosterWidth, theme.BrowserPosterWidth)
 		entry.art = func(ctx context.Context) (io.ReadCloser, error) { return m.client.Cover(ctx, album) }
 	}

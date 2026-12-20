@@ -12,6 +12,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/homebutton"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
+	"github.com/NickBevers/iglo-home/internal/ui/settings/brightness"
 	"github.com/NickBevers/iglo-home/internal/ui/settings/playbackdefaults"
 	"github.com/NickBevers/iglo-home/internal/ui/settings/sidebar"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
@@ -37,6 +38,7 @@ const (
 	About
 	PlaybackDefaults
 	PairPhone
+	Brightness
 )
 
 type Row struct {
@@ -89,11 +91,23 @@ type View struct {
 	PlaybackEditing bool
 	HeaderFocused   bool
 	PlaybackField   int
+	BrightnessLevel int
 }
 
 func (v View) Move(kind input.Kind, hasIdle bool, actions []Page) View {
 	if v.PlaybackEditing {
 		return v.movePlayback(kind)
+	}
+	if v.Page == Brightness {
+		switch kind {
+		case input.Left:
+			v.BrightnessLevel = max(0, v.BrightnessLevel-5)
+		case input.Right:
+			v.BrightnessLevel = min(100, v.BrightnessLevel+5)
+		case input.Back:
+			v.Page, v.ContentRow = Overview, v.EntryRow
+		}
+		return v
 	}
 	if v.Page != Overview && (kind == input.Left || kind == input.Back) {
 		v.Page, v.ContentRow = Overview, v.EntryRow
@@ -171,6 +185,7 @@ type Screen struct {
 	regular, bold *text.Fonts
 	sidebar       sidebar.Screen
 	playback      playbackdefaults.Screen
+	brightness    brightness.Screen
 	icons         *brandicon.Set
 }
 
@@ -187,7 +202,7 @@ func New() (*Screen, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Screen{regular: regular, bold: bold, icons: icons, playback: playbackdefaults.New(regular, bold), sidebar: sidebar.New(regular, bold)}, nil
+	return &Screen{regular: regular, bold: bold, icons: icons, playback: playbackdefaults.New(regular, bold), brightness: brightness.New(regular, bold), sidebar: sidebar.New(regular, bold)}, nil
 }
 
 func (s *Screen) Draw(dst *image.RGBA, pages Pages, view View, appearance AppearanceOptions, defaults playbackdefaults.Categories, now time.Time) image.Rectangle {
@@ -244,6 +259,10 @@ func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance
 	paint.Fill(dst, area, theme.Background)
 	if view.Page == PlaybackDefaults {
 		s.playback.Draw(dst, defaults, playbackdefaults.View{Focused: view.InContent && !view.HeaderFocused, Editing: view.PlaybackEditing, Category: view.ContentRow, Field: view.PlaybackField})
+		return area
+	}
+	if view.Page == Brightness {
+		s.brightness.Draw(dst, view.BrightnessLevel, view.InContent && !view.HeaderFocused)
 		return area
 	}
 	if view.Page == Appearance {
