@@ -99,7 +99,7 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 	send(input.Right)
 	expectOverlay("ass-events", "+10 s")
 	actions <- input.Action{Kind: input.Right, Repeat: true}
-	send(input.Right)
+	actions <- input.Action{Kind: input.Right, Repeat: true, PossibleTap: true}
 	expectOverlay("ass-events", "+30 s")
 	send(input.Right)
 	expectOverlay("ass-events", "+1:00")
@@ -116,7 +116,7 @@ func TestTapBurstsSeekOnceAndTimelineDismiss(t *testing.T) {
 	}
 	send(input.Left)
 	expectOverlay("ass-events", "-10 s")
-	send(input.Left)
+	actions <- input.Action{Kind: input.Left, Repeat: true, PossibleTap: true}
 	expectOverlay("ass-events", "-30 s")
 	send(input.Down)
 	expectOverlay("none", "")

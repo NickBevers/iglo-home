@@ -483,3 +483,17 @@ func TestPlaybackModeKeepsExplicitOverride(t *testing.T) {
 		t.Errorf("SDR unexpectedly used the HDR mode: %v", args)
 	}
 }
+
+func TestAudioStreamSilenceIsOptIn(t *testing.T) {
+	const option = "--audio-stream-silence=yes"
+	player := Player{DRM: true}
+	if slices.Contains(player.argumentsFor("ipc", Request{}, false), option) {
+		t.Fatal("audio stream silence must default to off")
+	}
+	player.AudioStreamSilence = true
+	for _, scanout := range []bool{false, true} {
+		if !slices.Contains(player.argumentsFor("ipc", Request{}, scanout), option) {
+			t.Errorf("missing audio keepalive with scanout=%v", scanout)
+		}
+	}
+}

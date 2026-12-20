@@ -508,7 +508,7 @@ func (s *session) play(ctx context.Context, actions <-chan input.Action) error {
 			case input.Down:
 				hide()
 			case input.Left, input.Right:
-				if action.Repeat {
+				if action.Repeat && !action.PossibleTap {
 					continue
 				}
 				direction := 1

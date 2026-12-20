@@ -99,6 +99,7 @@ type Player struct {
 	HWDec               string
 	AudioDevice         string
 	AudioSPDIF          string
+	AudioStreamSilence  bool
 
 	mu sync.Mutex
 }
@@ -300,6 +301,11 @@ func (p *Player) argumentsFor(socket string, request Request, scanout bool) []st
 	}
 	if p.AudioSPDIF != "" {
 		args = append(args, "--audio-spdif="+p.AudioSPDIF)
+	}
+	if p.AudioStreamSilence {
+		// mpv 0.40.0 options.rst documents keeping HDMI audio active
+		// during seeks and pauses. Checked on 2026-12-20.
+		args = append(args, "--audio-stream-silence=yes")
 	}
 	if request.TLSCAFile != "" {
 		// mpv 0.40.0 DOCS/man/options.rst, checked on 2026-12-11.

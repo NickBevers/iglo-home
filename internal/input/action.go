@@ -23,6 +23,8 @@ type Action struct {
 	Kind   Kind
 	Text   string
 	Repeat bool
+	// PossibleTap marks a repeated CEC arrow that may be a new press.
+	PossibleTap bool
 	// VerticalSteps is a navigation hint for a held arrow. Zero moves one row.
 	VerticalSteps uint8
 }

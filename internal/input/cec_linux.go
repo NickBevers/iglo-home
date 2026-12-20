@@ -329,7 +329,7 @@ func (held *cecPress) press(code byte, timestamp uint64) Action {
 		if !repeatable(kind) {
 			return Action{}
 		}
-		action := Action{Kind: kind, Repeat: true}
+		action := Action{Kind: kind, Repeat: true, PossibleTap: kind == Left || kind == Right}
 		elapsed := timestamp - held.started
 		if held.repeated && (kind == Up || kind == Down) {
 			switch {
