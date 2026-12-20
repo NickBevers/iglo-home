@@ -18,6 +18,7 @@ type settingsPane struct {
 	screen     *settings.Screen
 	pages      settings.Pages
 	look       *appearance
+	musicVideo bool
 	playback   *playbackDefaults
 	idle       *oledcare.Screen
 	brightness *tvBrightness
@@ -47,7 +48,7 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 		return page
 	}
 	appearance := func() settings.AppearanceOptions {
-		return settings.AppearanceOptions{Animated: p.look.animated, Idle: p.look.idle, Deep: p.look.deep}
+		return settings.AppearanceOptions{Animated: p.look.animated, Idle: p.look.idle, Deep: p.look.deep, MusicVideo: p.musicVideo}
 	}
 	draw := func() image.Rectangle {
 		shown := view

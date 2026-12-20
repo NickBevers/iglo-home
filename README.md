@@ -61,6 +61,14 @@ one adjustment. The slider starts at 50 the first time and remembers
 the last level it applied. Picture presets and manual changes on the TV
 can have different levels.
 
+To use a local video on the Music Now Playing screen, set
+`music.backdrop_video` to an MP4 file the Iglo Home service can read.
+Select Video in Now Playing to start the silent loop. The first playback
+button press reveals the controls without changing the music. Select the
+screen icon or press Back to return to Now Playing. The video stays
+undimmed while music plays. Pausing music also pauses the video and
+allows OLED idle care to dim it.
+
 On a Pi 4 with an HDR10 TV, compatible HEVC HDR10 and HDR10+ video uses the
 same direct scanout path at the source resolution. HDR10+ uses its HDR10
 base layer. Iglo Video and local files also use direct HLG output for

@@ -76,9 +76,10 @@ const (
 )
 
 type AppearanceOptions struct {
-	Animated bool
-	Idle     *oledcare.Level
-	Deep     bool
+	Animated   bool
+	Idle       *oledcare.Level
+	Deep       bool
+	MusicVideo bool
 }
 
 type View struct {
@@ -302,7 +303,11 @@ func (s *Screen) drawAppearance(dst *image.RGBA, view View, appearance Appearanc
 	focused := view.InContent && !view.HeaderFocused && view.ContentRow == AnimatedBackground
 	s.preferenceRow(dst, row, focused)
 	s.toggleSwitch(dst, row, appearance.Animated)
-	s.rowLabel(dst, row.Inset(theme.SettingsRowPad), "Animated background", "Animate the Home dashboard and Now Playing backgrounds.")
+	detail := "Animate the Home dashboard and Now Playing backgrounds."
+	if appearance.MusicVideo {
+		detail = "Animate the Home dashboard background."
+	}
+	s.rowLabel(dst, row.Inset(theme.SettingsRowPad), "Animated background", detail)
 	if appearance.Idle != nil {
 		s.drawOLEDCare(dst, row.Max.Y+theme.SettingsGroupGap/2, appearance, view)
 	}

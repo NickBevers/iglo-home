@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
 	"log"
 	"net"
 	"net/http"
@@ -195,6 +196,15 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 			return options, err
 		}
 		options.Music = client
+		if tv && cfg.Music.BackdropVideo != "" {
+			source, err := filepath.Abs(cfg.Music.BackdropVideo)
+			if err != nil {
+				return options, fmt.Errorf("music backdrop: %w", err)
+			}
+			options.PlayMusicVideo = func(ctx context.Context, frame *image.RGBA, updates <-chan mpv.MusicBackdropState) error {
+				return player.MusicBackdrop(ctx, source, frame, updates)
+			}
+		}
 	}
 	if cfg.Games.Host != "" {
 		client, err := games.New(games.Options{

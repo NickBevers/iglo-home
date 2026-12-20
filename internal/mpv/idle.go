@@ -36,8 +36,12 @@ func (i *pausedIdle) schedule(delay time.Duration) {
 // Playback startup can briefly use pause to validate the HDR decoder.
 // Start counting only once the player has begun showing the film.
 func (s *session) syncIdle(ctx context.Context) {
+	s.syncIdleWhen(ctx, s.started && s.timeline.state.Paused)
+}
+
+func (s *session) syncIdleWhen(ctx context.Context, eligible bool) {
 	i := &s.idle
-	if !s.started || !s.timeline.state.Paused {
+	if !eligible {
 		if !i.since.IsZero() {
 			s.clearIdle(ctx)
 		}
