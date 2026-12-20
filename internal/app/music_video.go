@@ -22,7 +22,7 @@ type musicVideo struct {
 	control func(context.Context, input.Kind) error
 }
 
-func (v musicVideo) run(ctx context.Context, frame *image.RGBA, actions <-chan input.Action) (home bool, err error) {
+func (v musicVideo) run(ctx context.Context, frame *image.RGBA, actions <-chan input.Action, playing bool) (home bool, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	overlays := make(chan string, 1)
 	done := make(chan error, 1)
@@ -36,7 +36,7 @@ func (v musicVideo) run(ctx context.Context, frame *image.RGBA, actions <-chan i
 		}
 	}()
 
-	focus, playing := videocontrols.Toggle, true
+	focus := videocontrols.Toggle
 	send := func(overlay string) {
 		// Retain the newest overlay while mpv starts or finishes a redraw.
 		select {
@@ -92,15 +92,29 @@ func (v musicVideo) run(ctx context.Context, frame *image.RGBA, actions <-chan i
 				return true, nil
 			case input.Back, input.Menu:
 				return false, nil
+			case input.Left, input.Right, input.OK, input.PlayPause, input.Previous, input.Next, input.Stop, input.Up, input.Down:
+			default:
+				continue
+			}
+			if hide == nil {
+				send(videocontrols.Draw(focus, playing))
+				timer.Reset(theme.MusicVideoControlsTime)
+				hide = timer.C
+				continue
+			}
+			switch kind {
 			case input.Left:
 				focus = max(videocontrols.Previous, focus-1)
 			case input.Right:
-				focus = min(videocontrols.Next, focus+1)
+				focus = min(videocontrols.VideoOff, focus+1)
 			case input.OK:
+				if action.Repeat {
+					continue
+				}
+				if focus == videocontrols.VideoOff {
+					return false, nil
+				}
 				kind = [...]input.Kind{input.Previous, input.PlayPause, input.Next}[focus]
-			case input.PlayPause, input.Previous, input.Next, input.Stop, input.Up, input.Down:
-			default:
-				continue
 			}
 			if mediaKey(kind) && !action.Repeat {
 				request, stop := context.WithTimeout(ctx, theme.MusicVideoRequestTimeout)

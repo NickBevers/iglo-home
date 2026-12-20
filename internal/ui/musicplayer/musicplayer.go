@@ -20,15 +20,17 @@ const (
 	Toggle
 	Next
 	Stop
+	Video
 )
 
-var labels = [...]string{"Queue", "Library", "Previous", "Play", "Next", "Stop"}
+var labels = [...]string{"Queue", "Library", "Previous", "Play", "Next", "Stop", "Video"}
 
 type State struct {
 	Title, Artist, Album string
 	Position, Duration   string
 	Progress             int
 	Playing, Connected   bool
+	VideoAvailable       bool
 	Upcoming, Notice     string
 }
 
@@ -106,6 +108,9 @@ func (s *Screen) Draw(dst *image.RGBA, state State, focus int, cover image.Image
 	if state.Title != "" {
 		for entry := Previous; entry <= Stop; entry++ {
 			s.drawEntry(dst, state, entry, focus)
+		}
+		if state.VideoAvailable {
+			s.drawEntry(dst, state, Video, focus)
 		}
 	}
 	s.drawFooter(dst, state)

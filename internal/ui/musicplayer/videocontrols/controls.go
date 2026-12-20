@@ -16,6 +16,7 @@ const (
 	Previous Control = iota
 	Toggle
 	Next
+	VideoOff
 )
 
 func Draw(focus Control, playing bool) string {
@@ -24,7 +25,7 @@ func Draw(focus Control, playing bool) string {
 	const step = theme.MusicControlSize + theme.MusicControlGap
 	const radius = theme.MusicControlSize / 2
 	const icon = theme.MusicIconSize / 2
-	for control := Previous; control <= Next; control++ {
+	for control := Previous; control <= VideoOff; control++ {
 		x := theme.Width/2 + int(control-Toggle)*step
 		fill, ink := theme.MusicRaised, theme.MusicText
 		if control == focus {
@@ -38,6 +39,11 @@ func Draw(focus Control, playing bool) string {
 		case Next:
 			ass.Rect(&out, x+icon-theme.FocusRing, y-icon, x+icon, y+icon, ink, 0)
 			triangle(&out, x-theme.FocusRing, y, icon, icon, ink)
+		case VideoOff:
+			stroke := theme.FocusRing
+			ass.RoundRect(&out, x-icon-stroke, y-icon, x+icon+stroke, y+icon, stroke, ink)
+			ass.Rect(&out, x-icon, y-icon+stroke, x+icon, y+icon-stroke, fill, 0)
+			ass.Rect(&out, x-icon/2, y-stroke/2, x+icon/2, y+stroke/2, ink, 0)
 		case Toggle:
 			if playing {
 				bar := icon / 2

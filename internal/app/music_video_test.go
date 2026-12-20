@@ -39,7 +39,7 @@ func TestMusicVideoShowsControlsOnInputAndDismissesThem(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := video.run(ctx, nil, actions)
+		_, err := video.run(ctx, nil, actions, true)
 		done <- err
 	}()
 	expect := func(want string) {
@@ -52,6 +52,13 @@ func TestMusicVideoShowsControlsOnInputAndDismissesThem(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("no transport update")
 		}
+	}
+	actions <- input.Action{Kind: input.OK}
+	expect(videocontrols.Draw(videocontrols.Toggle, true))
+	select {
+	case got := <-commands:
+		t.Fatalf("opening hidden controls sent music command %v", got)
+	default:
 	}
 	actions <- input.Action{Kind: input.Right}
 	expect(videocontrols.Draw(videocontrols.Next, true))
@@ -66,7 +73,18 @@ func TestMusicVideoShowsControlsOnInputAndDismissesThem(t *testing.T) {
 		t.Fatal("no music command")
 	}
 	expect("")
-	actions <- input.Action{Kind: input.Back}
+	actions <- input.Action{Kind: input.PlayPause}
+	expect(videocontrols.Draw(videocontrols.Toggle, true))
+	select {
+	case got := <-commands:
+		t.Fatalf("waking hidden controls sent music command %v", got)
+	default:
+	}
+	actions <- input.Action{Kind: input.Right}
+	expect(videocontrols.Draw(videocontrols.Next, true))
+	actions <- input.Action{Kind: input.Right}
+	expect(videocontrols.Draw(videocontrols.VideoOff, true))
+	actions <- input.Action{Kind: input.OK}
 	select {
 	case err := <-done:
 		if err != nil {

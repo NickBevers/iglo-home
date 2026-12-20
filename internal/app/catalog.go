@@ -69,16 +69,15 @@ type catalogEntry struct {
 }
 
 type catalogRoute struct {
-	loader           catalogLoader
-	page             catalogPage
-	rows             []browser.Row
-	focus            int
-	resumeGrid       int
-	resumeFirst      int
-	first            int
-	query            string
-	search           *catalogSearch
-	musicVideoOpened bool
+	loader      catalogLoader
+	page        catalogPage
+	rows        []browser.Row
+	focus       int
+	resumeGrid  int
+	resumeFirst int
+	first       int
+	query       string
+	search      *catalogSearch
 }
 
 // Keep the current viewport as the starting point for the next focus.
@@ -542,6 +541,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					route.focus = result.page.initialFocus
 				}
 				route.page = result.page
+				if route.page.player != nil && route.page.player.Title != "" && c.musicVideo != nil {
+					route.page.player.VideoAvailable = true
+					entry := route.page.entries[musicplayer.Stop]
+					entry.run = nil
+					entry.row = browser.Row{Title: "Video"}
+					route.page.entries = append(route.page.entries, entry)
+				}
 				if route.page.refreshLoader != nil {
 					route.loader = route.page.refreshLoader
 				}
@@ -580,24 +586,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			schedule(route.page.refresh)
 			updateBackdrop()
 			art.sync(ctx, route)
-			if state := route.page.player; state != nil && state.Playing && !route.musicVideoOpened && c.musicVideo != nil {
-				route.musicVideoOpened = true
-				toHome, backdropErr := c.musicVideo.run(ctx, c.frame, c.actions)
-				if errors.Is(backdropErr, display.ErrRestore) {
-					return false, backdropErr
-				}
-				if toHome || ctx.Err() != nil {
-					return toHome, nil
-				}
-				if backdropErr != nil {
-					log.Print("Music backdrop unavailable. Showing Now Playing.")
-				}
-				schedule(time.Millisecond)
-				if err := paint(); err != nil {
-					return false, err
-				}
-				continue
-			}
 			if wasRefreshing && wasPlayer && route.page.player != nil && beforeFocus == route.focus && (beforePlayer.Title == "") == (route.page.player.Title == "") {
 				damage := playerScreen.DrawChanges(c.frame, beforePlayer, playerView(), route.focus)
 				if oldArt != selectedArt(route) {
@@ -1023,6 +1011,24 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 
 			case input.OK, input.Right:
 				if pending != nil && !refreshing {
+					continue
+				}
+				if state := route.page.player; action.Kind == input.OK && !action.Repeat && state != nil && state.VideoAvailable && route.focus == musicplayer.Video {
+					toHome, backdropErr := c.musicVideo.run(ctx, c.frame, c.actions, state.Playing)
+					if errors.Is(backdropErr, display.ErrRestore) {
+						return false, backdropErr
+					}
+					if toHome || ctx.Err() != nil {
+						return toHome, nil
+					}
+					if backdropErr != nil {
+						log.Print("Music backdrop unavailable. Showing Now Playing.")
+						route.page.notice = "Could not play the background video."
+					}
+					schedule(time.Millisecond)
+					if err := paint(); err != nil {
+						return false, err
+					}
 					continue
 				}
 				if len(route.page.entries) > 0 {
