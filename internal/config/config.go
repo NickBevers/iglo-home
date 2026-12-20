@@ -66,6 +66,7 @@ type MPV struct {
 	AudioDevice         string `json:"audio_device"`
 	DRMFormat           string `json:"drm_format"`
 	AudioSPDIF          string `json:"audio_spdif"`
+	AudioStreamSilence  bool   `json:"audio_stream_silence"`
 }
 
 type LanguagePreference struct {

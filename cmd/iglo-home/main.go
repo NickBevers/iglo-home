@@ -162,6 +162,7 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		DRMDevice: cfg.DRM.Device, DRMConnector: cfg.DRM.Connector, DRMMode: cfg.MPV.DRMMode,
 		SDRVideoOverlay: cfg.MPV.SDRVideoOverlay, DisableHDR10Scanout: cfg.MPV.DisableHDR10Scanout, HDRRenderSize: cfg.MPV.HDRRenderSize,
 		HWDec: cfg.MPV.HWDec, AudioDevice: cfg.MPV.AudioDevice, DRMFormat: cfg.MPV.DRMFormat, AudioSPDIF: cfg.MPV.AudioSPDIF,
+		AudioStreamSilence: cfg.MPV.AudioStreamSilence,
 	}
 	films, err := filmsOptions(cfg, stateDir, options.Version)
 	if err != nil {

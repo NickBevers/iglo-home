@@ -208,8 +208,10 @@ func TestCECAcceleratesOnlySustainedVerticalHolds(t *testing.T) {
 		{2000 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x01}, Action{Kind: Up, Repeat: true, VerticalSteps: 2}},
 		{2700 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x01}, Action{Kind: Up}},
 		{2800 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x03}, Action{Kind: Left}},
-		{3300 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x03}, Action{Kind: Left, Repeat: true}},
-		{3400 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x03}, Action{Kind: Left, Repeat: true}},
+		{3300 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x03}, Action{Kind: Left, Repeat: true, PossibleTap: true}},
+		{3400 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x03}, Action{Kind: Left, Repeat: true, PossibleTap: true}},
+		{3455 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x04}, Action{Kind: Right}},
+		{3510 * time.Millisecond, []byte{0x04, cecKeyPressed, 0x04}, Action{Kind: Right, Repeat: true, PossibleTap: true}},
 	} {
 		if got := c.message(test.frame, start+uint64(test.at)); got != test.want {
 			t.Errorf("at %s, got %+v, want %+v", test.at, got, test.want)
