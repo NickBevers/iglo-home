@@ -20,11 +20,11 @@ func DrawArtwork(dst *image.RGBA, box image.Rectangle, cover image.Image) {
 }
 
 func Draw(dst *image.RGBA, box image.Rectangle, cover image.Image) {
+	paint.Rounded(dst, box, theme.RowRadius, theme.MusicRaised)
 	if cover != nil {
 		DrawArtwork(dst, box, cover)
 		return
 	}
-	paint.Rounded(dst, box, theme.RowRadius, theme.MusicRaised)
 	unit := theme.MusicBrowseDot
 	x, y := box.Min.X+box.Dx()/2, box.Min.Y+box.Dy()/2
 	paint.Rounded(dst, image.Rect(x-3*unit, y+unit, x+unit, y+4*unit), unit, theme.MusicMuted)
