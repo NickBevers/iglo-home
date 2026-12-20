@@ -51,6 +51,11 @@ func settingsPages(sections []home.Section, options Options) settings.Pages {
 		{Label: "Remote", Detail: "Phone remote and supported input", Target: settings.Remote},
 		{Label: "About", Detail: "Version and platform", Target: settings.About},
 	}}}
+	if options.SetTVBrightness != nil {
+		pages.Sections[settings.General][0].Rows = append(pages.Sections[settings.General][0].Rows, settings.Row{
+			Label: "TV brightness", Detail: "Adjust OLED Pixel Brightness", Target: settings.Brightness,
+		})
+	}
 	pages.Sections[settings.Films] = []settings.Group{
 		{Rows: []settings.Row{settingsService(videoName, videoDetail, options.Films.Provider != nil)}},
 		{Rows: []settings.Row{{Label: "Playback defaults", Detail: "Audio and subtitles by category", Target: settings.PlaybackDefaults}}},

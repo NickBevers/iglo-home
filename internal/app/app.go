@@ -38,6 +38,8 @@ type Options struct {
 	PlaybackDefaultsPath string
 	IdlePath             string
 	IdleDisplay          *oledcare.Screen
+	SetTVBrightness      func(context.Context, int) error
+	TVBrightnessPath     string
 }
 
 func Run(ctx context.Context, screen display.Display, actions <-chan input.Action, options Options) error {
@@ -92,8 +94,9 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		return err
 	}
 	pages := settingsPages(sections, options)
+	brightness := readTVBrightness(options)
 	if options.IdleDisplay == nil {
-		return run(ctx, screen, actions, sections, time.Now, options.Play, media, control, look, sources, pages, playback, nil)
+		return run(ctx, screen, actions, sections, time.Now, options.Play, media, control, look, sources, pages, playback, nil, brightness)
 	}
 	if err := look.loadIdle(options.IdlePath); err != nil {
 		return err
@@ -111,12 +114,12 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		}
 		filterErrors <- filterErr
 	}()
-	err = run(ctx, screen, filtered, sections, time.Now, options.Play, media, control, look, sources, pages, playback, options.IdleDisplay)
+	err = run(ctx, screen, filtered, sections, time.Now, options.Play, media, control, look, sources, pages, playback, options.IdleDisplay, brightness)
 	stop()
 	return errors.Join(err, <-filterErrors)
 }
 
-func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error, look appearance, sources dashboardSources, preferences settings.Pages, playback *playbackDefaults, idle *oledcare.Screen) error {
+func run(ctx context.Context, screen display.Display, actions <-chan input.Action, sections []home.Section, now func() time.Time, play func(context.Context, <-chan input.Action) error, media [home.SectionCount]catalogLoader, control func(context.Context, input.Kind) error, look appearance, sources dashboardSources, preferences settings.Pages, playback *playbackDefaults, idle *oledcare.Screen, brightness *tvBrightness) error {
 	shell, err := home.New(sections)
 	if err != nil {
 		return err
@@ -127,7 +130,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	frame := image.NewRGBA(display.Bounds())
 	var view home.View
-	pane := settingsPane{pages: preferences, look: &look, playback: playback, idle: idle, now: now, control: control,
+	pane := settingsPane{pages: preferences, look: &look, playback: playback, idle: idle, brightness: brightness, now: now, control: control,
 		notice: func(message string) { shell.DrawNotice(frame, message) }}
 	if sources.music != nil {
 		pane.pairPhone = func(ctx context.Context) (bool, error) {
