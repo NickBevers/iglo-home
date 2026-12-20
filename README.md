@@ -52,6 +52,13 @@ For HDMI audio that drops out after seeking, set `mpv.audio_stream_silence`
 to `true` to keep the audio output active during seeks and pauses. Check
 audio sync on your TV after enabling it. This option defaults to off.
 
+To use a local video on the Music Now Playing screen, set
+`music.backdrop_video` to an MP4 file the Iglo Home service can read. A silent 1080p H.264 file
+is a good fit for the Pi. The video fills the screen while the music service
+plays audio. Remote input shows Previous, Play or Pause, and Next for a
+few seconds. Back returns to the Music screen. OLED idle dimming still
+applies.
+
 On a Pi 4 with an HDR10 TV, compatible HEVC HDR10 and HDR10+ video uses the
 same direct scanout path at the source resolution. HDR10+ uses its HDR10
 base layer. Iglo Video and local files also use direct HLG output for

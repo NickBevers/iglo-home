@@ -14,15 +14,16 @@ import (
 )
 
 type settingsPane struct {
-	screen    *settings.Screen
-	pages     settings.Pages
-	look      *appearance
-	playback  *playbackDefaults
-	idle      *oledcare.Screen
-	now       func() time.Time
-	control   func(context.Context, input.Kind) error
-	notice    func(string)
-	pairPhone func(context.Context) (bool, error)
+	screen     *settings.Screen
+	pages      settings.Pages
+	look       *appearance
+	musicVideo bool
+	playback   *playbackDefaults
+	idle       *oledcare.Screen
+	now        func() time.Time
+	control    func(context.Context, input.Kind) error
+	notice     func(string)
+	pairPhone  func(context.Context) (bool, error)
 }
 
 func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *image.RGBA, actions <-chan input.Action, section int) (bool, error) {
@@ -45,7 +46,7 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 		return page
 	}
 	appearance := func() settings.AppearanceOptions {
-		return settings.AppearanceOptions{Animated: p.look.animated, Idle: p.look.idle, Deep: p.look.deep}
+		return settings.AppearanceOptions{Animated: p.look.animated, Idle: p.look.idle, Deep: p.look.deep, MusicVideo: p.musicVideo}
 	}
 	draw := func() image.Rectangle {
 		shown := view

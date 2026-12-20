@@ -18,8 +18,9 @@ import (
 )
 
 type dashboardSources struct {
-	films *films
-	music *music.Client
+	films      *films
+	music      *music.Client
+	musicVideo musicVideoPlayer
 }
 
 type dashboardFilms struct {

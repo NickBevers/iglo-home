@@ -5,6 +5,7 @@ import (
 	"errors"
 	"image"
 	"io"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -68,15 +69,16 @@ type catalogEntry struct {
 }
 
 type catalogRoute struct {
-	loader      catalogLoader
-	page        catalogPage
-	rows        []browser.Row
-	focus       int
-	resumeGrid  int
-	resumeFirst int
-	first       int
-	query       string
-	search      *catalogSearch
+	loader           catalogLoader
+	page             catalogPage
+	rows             []browser.Row
+	focus            int
+	resumeGrid       int
+	resumeFirst      int
+	first            int
+	query            string
+	search           *catalogSearch
+	musicVideoOpened bool
 }
 
 // Keep the current viewport as the starting point for the next focus.
@@ -117,6 +119,7 @@ type catalogContext struct {
 	control             func(context.Context, input.Kind) error
 	settings            func(context.Context) (bool, error)
 	musicBackdrop       func() bool
+	musicVideo          *musicVideo
 	allowBackdropMotion func() bool
 }
 
@@ -241,9 +244,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	backdropTimer.Stop()
 	defer backdropTimer.Stop()
 	var backdropAt <-chan time.Time
+	animationEnabled := func() bool { return c.musicBackdrop != nil && c.musicBackdrop() }
+	forestEnabled := func() bool { return c.musicVideo == nil && animationEnabled() }
 	updateBackdrop := func() {
 		state := current().page.player
-		play := c.musicBackdrop != nil && c.musicBackdrop() && state != nil && state.Playing && state.Title != ""
+		play := forestEnabled() && state != nil && state.Playing && state.Title != ""
 		if play && backdropAt == nil {
 			backdropTimer.Reset(theme.MusicBackdropFrame)
 			backdropAt = backdropTimer.C
@@ -299,7 +304,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 			}
 			state := playerView()
-			if err := playerScreen.SetBackdrop(c.musicBackdrop != nil && c.musicBackdrop() && state.Title != ""); err != nil {
+			if err := playerScreen.SetBackdrop(forestEnabled() && state.Title != ""); err != nil {
 				return err
 			}
 			return present(playerScreen.Draw(c.frame, state, current().focus, art.poster))
@@ -575,6 +580,24 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			schedule(route.page.refresh)
 			updateBackdrop()
 			art.sync(ctx, route)
+			if state := route.page.player; state != nil && state.Playing && !route.musicVideoOpened && c.musicVideo != nil {
+				route.musicVideoOpened = true
+				toHome, backdropErr := c.musicVideo.run(ctx, c.frame, c.actions)
+				if errors.Is(backdropErr, display.ErrRestore) {
+					return false, backdropErr
+				}
+				if toHome || ctx.Err() != nil {
+					return toHome, nil
+				}
+				if backdropErr != nil {
+					log.Print("Music backdrop unavailable. Showing Now Playing.")
+				}
+				schedule(time.Millisecond)
+				if err := paint(); err != nil {
+					return false, err
+				}
+				continue
+			}
 			if wasRefreshing && wasPlayer && route.page.player != nil && beforeFocus == route.focus && (beforePlayer.Title == "") == (route.page.player.Title == "") {
 				damage := playerScreen.DrawChanges(c.frame, beforePlayer, playerView(), route.focus)
 				if oldArt != selectedArt(route) {

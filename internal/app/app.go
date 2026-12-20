@@ -32,6 +32,7 @@ type Options struct {
 	Play                 func(context.Context, <-chan input.Action) error
 	Films                FilmsOptions
 	Music                *music.Client
+	PlayMusicVideo       musicVideoPlayer
 	Games                *games.Client
 	Phone                string
 	AppearancePath       string
@@ -52,7 +53,7 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	setSetup(sections, home.Music, "Set the Iglo Music player address in your Iglo Home config.")
 	setSetup(sections, home.Games, "Install Moonlight and set games.host in the settings file to connect to Wolf.")
 	var media [home.SectionCount]catalogLoader
-	sources := dashboardSources{music: options.Music}
+	sources := dashboardSources{music: options.Music, musicVideo: options.PlayMusicVideo}
 	playback, err := readPlaybackDefaults(options.PlaybackDefaultsPath)
 	if err != nil {
 		log.Print("Could not read playback defaults. Using category defaults.")
@@ -127,12 +128,16 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	frame := image.NewRGBA(display.Bounds())
 	var view home.View
-	pane := settingsPane{pages: preferences, look: &look, playback: playback, idle: idle, now: now, control: control,
+	pane := settingsPane{pages: preferences, look: &look, musicVideo: sources.musicVideo != nil, playback: playback, idle: idle, now: now, control: control,
 		notice: func(message string) { shell.DrawNotice(frame, message) }}
 	if sources.music != nil {
 		pane.pairPhone = func(ctx context.Context) (bool, error) {
 			return (musicScreen{sources.music}).runPairing(ctx, screen, frame, actions, now)
 		}
+	}
+	var ambient *musicVideo
+	if sources.musicVideo != nil && sources.music != nil {
+		ambient = &musicVideo{play: sources.musicVideo, state: sources.music.State, control: control}
 	}
 	openSettings := func(ctx context.Context, section int) (bool, error) {
 		return pane.run(ctx, screen, frame, actions, section)
@@ -364,7 +369,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				if section == home.Music && view.Section == homecards.NowPlaying && sources.music != nil {
 					loader = (musicScreen{sources.music}).nowPlaying
 				}
-				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, artCache: artCache, musicBackdrop: func() bool {
+				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, artCache: artCache, musicVideo: ambient, musicBackdrop: func() bool {
 					return look.animated
 				}, allowBackdropMotion: func() bool {
 					return idle == nil || idle.AllowMotion()

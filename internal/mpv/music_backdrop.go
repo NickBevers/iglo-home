@@ -1,0 +1,121 @@
+package mpv
+
+import (
+	"context"
+	"errors"
+	"image"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/NickBevers/iglo-home/internal/display"
+	"github.com/NickBevers/iglo-home/internal/theme"
+)
+
+// MusicBackdrop plays a local clip silently while the music service owns audio.
+// An empty overlay clears the transport without interrupting the loop.
+func (p *Player) MusicBackdrop(ctx context.Context, source string, frame *image.RGBA, overlays <-chan string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !p.DRM || p.Display == nil || !filepath.IsAbs(source) {
+		return errors.New("music backdrop requires a local file and TV display")
+	}
+	if info, err := os.Stat(source); err != nil || !info.Mode().IsRegular() {
+		return errors.New("music backdrop file is unavailable")
+	}
+	if !p.mu.TryLock() {
+		return errors.New("mpv is already playing")
+	}
+	defer p.mu.Unlock()
+
+	dir, err := os.MkdirTemp("", "iglo-music-backdrop-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	socket := filepath.Join(dir, "ipc")
+	output, park := p.Display.(display.LoadingDisplay)
+	run := func() error {
+		proc, err := startProcess(p.Binary, p.musicBackdropArguments(socket))
+		if err != nil {
+			return err
+		}
+		defer proc.stop()
+		conn, err := proc.connect(ctx, socket)
+		if err != nil {
+			return err
+		}
+		s := newSession(conn, func(event Event) {
+			if event.Kind == PlaybackStarted && park {
+				output.UpdateReleasedFrame(nil)
+			}
+		})
+		defer s.close()
+		if screen, ok := p.Display.(idleSettings); ok {
+			s.idle.level, s.idle.deep = screen.OLEDSettings()
+		}
+		if err := s.call(ctx, "loadfile", source, "replace"); err != nil {
+			return err
+		}
+		return s.playMusicBackdrop(ctx, overlays)
+	}
+	if park {
+		return display.WithLoadingFrame(output, frame, display.SDR, run)
+	}
+	return display.WithRelease(p.Display, run)
+}
+
+func (p *Player) musicBackdropArguments(socket string) []string {
+	// mpv 0.40.0 options.rst documents file looping and audio selection.
+	// Checked on 2026-12-20.
+	return append(p.argumentsFor(socket, Request{}, false),
+		"--loop-file=inf", "--aid=no", "--sid=no", "--osc=no", "--osd-level=0")
+}
+
+func (s *session) playMusicBackdrop(ctx context.Context, overlays <-chan string) error {
+	load := time.NewTimer(loadTimeout)
+	defer load.Stop()
+	loadAt := load.C
+	defer s.clearIdle(ctx)
+	for !s.ended {
+		if s.started && loadAt != nil {
+			load.Stop()
+			loadAt = nil
+		}
+		s.syncIdleWhen(ctx, s.started)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-loadAt:
+			return errors.New("timed out waiting for the music backdrop")
+		case <-s.idle.tick:
+			s.drawIdle(ctx)
+		case m, ok := <-s.messages:
+			if !ok {
+				return errConnectionClosed
+			}
+			s.dispatch(m)
+		case overlay, ok := <-overlays:
+			if !ok {
+				return nil
+			}
+			format := "none"
+			if overlay != "" {
+				format = "ass-events"
+				s.clearIdle(ctx)
+			}
+			err := s.callCommand(ctx, "osd-overlay", map[string]any{
+				"name": "osd-overlay", "id": timelineID, "format": format,
+				"data": overlay, "res_x": theme.Width, "res_y": theme.Height,
+			})
+			if err != nil {
+				return err
+			}
+		}
+	}
+	if s.endReason == "error" {
+		return errors.New("mpv could not play the music backdrop")
+	}
+	return nil
+}
