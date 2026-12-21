@@ -2,7 +2,7 @@
 
 ## TV flow
 
-1. Open Games and choose a console. Use the same header, text scale, focus outline and couch-safe spacing as Films and series. Give the console picker a Search action.
+1. Open Games and choose a console in a horizontal carousel with hardware photos and console marks. Use the same header, text scale, focus outline and couch-safe spacing as Films and series. Left and Right scroll the carousel. Up reaches Search and Down restores the selected console.
 2. Browse a left-aligned cover grid with a fallback tile for missing art. Search from a console to filter it, or from the picker to search all games. Reuse the TV keyboard and update results as the query changes. Keep focus on the keyboard while the list updates, cancel stale loads and label cross-console results with their console.
 3. Press OK on a game to start it. Preserve its game ID, current focus, search query and scroll. Feed the selected game to the server launcher, then give Moonlight the TV for the stream.
 4. Press Plus and Minus together in RetroArch to quit the whole game and flush normal saves. After the stream ends, restore the selected tile or search result. Back from search returns to its source, Back from a console returns to the picker, and Back from the picker returns to the dashboard. Test the TV remote and the 8BitDo from the couch.

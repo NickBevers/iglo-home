@@ -20,6 +20,7 @@ const (
 	Landscape
 	Squares
 	Rows
+	Consoles
 )
 
 type Layout struct {
@@ -52,6 +53,8 @@ func (l Layout) Columns() int {
 		return theme.FilmResumeColumns
 	case Rows:
 		return 2
+	case Consoles:
+		return theme.GameConsoleColumns
 	default:
 		return theme.FilmColumns
 	}
@@ -123,6 +126,11 @@ func (l Layout) Visible(count, focus int) (start, end int) {
 	}
 	index := max(0, focus-l.Navigation)
 	columns, rows := l.Columns(), 2
+	if l.Cards == Consoles {
+		first := viewport.Reveal(l.GridFirst-l.Navigation, index, index+1, columns, count-l.Navigation)
+		start = l.Navigation + first
+		return start, min(start+columns, count)
+	}
 	if l.Cards == Rows {
 		rows = theme.FilmListRows
 	}
@@ -201,6 +209,17 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 	}
 	if l.Results != nil {
 		return l.Results.move(focus, l.Navigation, key)
+	}
+	if l.Cards == Consoles {
+		switch key {
+		case input.Up:
+			return l.SearchIndex()
+		case input.Left:
+			return max(l.Navigation, focus-1)
+		case input.Right:
+			return min(count-1, focus+1)
+		}
+		return focus
 	}
 	index := focus - l.Navigation
 	switch key {

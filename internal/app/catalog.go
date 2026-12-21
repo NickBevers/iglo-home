@@ -800,7 +800,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						route.page.notice = ""
 					}
 					vertical := action.Kind == input.Up || action.Kind == input.Down
-					if moved > 1 || vertical && scrollAt != nil {
+					if moved > 1 || (vertical || layout.Cards == filmgallery.Consoles) && scrollAt != nil {
 						currentFirst, _ := layout.Visible(len(route.rows), next)
 						var damage []image.Rectangle
 						if scrollAt != nil || oldFirst != currentFirst {

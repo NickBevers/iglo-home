@@ -25,7 +25,7 @@ type gameLibrary struct {
 func (g gamesScreen) consoles(ctx context.Context) (catalogPage, error) {
 	systems, err := g.catalog.Systems(ctx)
 	library := gameLibrary{g, make(map[string]string)}
-	page := catalogPage{title: "Games", gallery: &filmgallery.Layout{HeaderSearch: true, Cards: filmgallery.Rows, Active: -1}}
+	page := catalogPage{title: "Games", gallery: &filmgallery.Layout{HeaderSearch: true, Cards: filmgallery.Consoles, Active: -1}}
 	if g.client != nil {
 		page.entries = append(page.entries, link("Wolf apps", "", g.root))
 	}
@@ -47,7 +47,9 @@ func (g gamesScreen) consoles(ctx context.Context) (catalogPage, error) {
 		if system.Count == 1 {
 			detail = "1 game"
 		}
-		page.entries = append(page.entries, link(system.Label, detail, library.list(system.ID, "", "")))
+		entry := link(system.Label, detail, library.list(system.ID, "", ""))
+		entry.row.ConsoleID = system.ID
+		page.entries = append(page.entries, entry)
 	}
 	return page, nil
 }
@@ -69,7 +71,7 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 			return catalogPage{}, err
 		}
 		page := catalogPage{title: g.labels[system]}
-		size := theme.FilmSquareSize
+		size := theme.GameCoverSize
 		if query == "" {
 			page.gallery = &filmgallery.Layout{HeaderSearch: true, Navigation: 1, Active: -1, Cards: filmgallery.Squares}
 			page.entries = []catalogEntry{g.search(system)}

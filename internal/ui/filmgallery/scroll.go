@@ -35,7 +35,9 @@ func (l Layout) ScrollDelta(count, before, focus int) int {
 func (l Layout) cardHeight() int {
 	switch l.Cards {
 	case Squares:
-		return theme.FilmGridHeight - theme.FilmPosterHeight + theme.FilmSquareSize
+		return theme.GameCardHeight
+	case Consoles:
+		return theme.GameConsoleHeight
 	case Landscape:
 		return theme.FilmLandscapeHeight
 	case Rows:
@@ -94,6 +96,16 @@ func (l Layout) ScrollRegion(count, before, focus, previousNavFirst int) (image.
 		}
 		area := image.Rect(theme.Left, theme.FilmNavTop, right, theme.FilmNavTop+theme.FilmNavHeight)
 		return area, image.Pt(area.Dx()*(l.NavFirst-previousNavFirst)/theme.FilmNavColumns, 0)
+	}
+	if l.Cards == Consoles {
+		oldFirst, _ := l.Visible(count, before)
+		newFirst, _ := l.Visible(count, focus)
+		if shift := newFirst - oldFirst; shift != 0 {
+			top := l.gridTop() + theme.MinText
+			area := image.Rect(l.contentLeft(), top, theme.Right, top+l.cardHeight())
+			return area, image.Pt(shift*(l.cardWidth(l.Columns())+theme.FilmGap), 0)
+		}
+		return image.Rectangle{}, image.Point{}
 	}
 	if delta := l.ScrollDelta(count, before, focus); delta != 0 {
 		return l.scrollBounds(), image.Pt(0, delta)

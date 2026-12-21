@@ -18,14 +18,15 @@ import (
 )
 
 type Row struct {
-	ArtKey   string
-	Kind     string
-	Wide     bool
-	Title    string
-	Detail   string
-	Summary  string
-	Progress float64
-	Watched  bool
+	ConsoleID string
+	ArtKey    string
+	Kind      string
+	Wide      bool
+	Title     string
+	Detail    string
+	Summary   string
+	Progress  float64
+	Watched   bool
 }
 
 type Page struct {
