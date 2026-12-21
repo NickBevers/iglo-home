@@ -206,6 +206,16 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 			}
 		}
 	}
+	if cfg.Games.URL != "" || cfg.Games.TokenFile != "" || cfg.Games.CAFile != "" {
+		token, err := config.ReadSecret(cfg.Games.TokenFile)
+		if err != nil {
+			return options, fmt.Errorf("games: %w", err)
+		}
+		options.GameCatalog, err = games.NewCatalog(cfg.Games.URL, token, cfg.Games.CAFile)
+		if err != nil {
+			return options, err
+		}
+	}
 	if cfg.Games.Host != "" {
 		client, err := games.New(games.Options{
 			Host: cfg.Games.Host, Executable: cfg.Games.Moonlight, DRM: tv,

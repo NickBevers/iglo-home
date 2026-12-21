@@ -18,13 +18,16 @@ type Cards uint8
 const (
 	Posters Cards = iota
 	Landscape
+	Squares
 	Rows
+	Consoles
 )
 
 type Layout struct {
 	Navigation, Active int
 	NavFirst           int
 	SideRail           bool
+	HeaderSearch       bool
 	GridFocus          int
 	GridFirst          int
 	TabsOnly           bool
@@ -50,9 +53,15 @@ func (l Layout) Columns() int {
 		return theme.FilmResumeColumns
 	case Rows:
 		return 2
+	case Consoles:
+		return theme.GameConsoleColumns
 	default:
 		return theme.FilmColumns
 	}
+}
+
+func (l Layout) HasHeaderSearch() bool {
+	return l.SideRail || l.HeaderSearch
 }
 
 func (l Layout) SearchIndex() int {
@@ -71,6 +80,9 @@ func (l *Layout) FollowNav(focus int) {
 			l.NavFirst = focus / theme.FilmSeriesNavCount * theme.FilmSeriesNavCount
 		}
 		return
+	}
+	if l.HeaderSearch && focus >= l.Navigation {
+		l.GridFocus = focus
 	}
 	if l.SideRail {
 		if focus >= l.Navigation {
@@ -109,11 +121,16 @@ func (l Layout) Visible(count, focus int) (start, end int) {
 	if l.Results != nil {
 		return l.Results.visible(l.GridFirst, focus)
 	}
-	if l.SideRail && focus < l.Navigation {
+	if l.HasHeaderSearch() && focus < l.Navigation {
 		focus = max(l.Navigation, min(count-1, l.GridFocus))
 	}
 	index := max(0, focus-l.Navigation)
 	columns, rows := l.Columns(), 2
+	if l.Cards == Consoles {
+		first := viewport.Reveal(l.GridFirst-l.Navigation, index, index+1, columns, count-l.Navigation)
+		start = l.Navigation + first
+		return start, min(start+columns, count)
+	}
 	if l.Cards == Rows {
 		rows = theme.FilmListRows
 	}
@@ -134,6 +151,15 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 		return l.moveSeries(count, focus, key)
 	}
 	columns := l.Columns()
+	if l.HeaderSearch {
+		search := l.SearchIndex()
+		switch {
+		case key == input.Up && focus != search && focus < l.Navigation+columns:
+			return search
+		case key == input.Down && focus == search && count > l.Navigation:
+			return max(l.Navigation, min(count-1, l.GridFocus))
+		}
+	}
 	if l.SideRail {
 		if focus < l.Navigation {
 			return l.moveRail(count, focus, key)
@@ -183,6 +209,17 @@ func (l Layout) Move(count, focus int, key input.Kind) int {
 	}
 	if l.Results != nil {
 		return l.Results.move(focus, l.Navigation, key)
+	}
+	if l.Cards == Consoles {
+		switch key {
+		case input.Up:
+			return l.SearchIndex()
+		case input.Left:
+			return max(l.Navigation, focus-1)
+		case input.Right:
+			return min(count-1, focus+1)
+		}
+		return focus
 	}
 	index := focus - l.Navigation
 	switch key {

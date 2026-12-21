@@ -34,6 +34,7 @@ type Options struct {
 	Music                *music.Client
 	PlayMusicVideo       musicVideoPlayer
 	Games                *games.Client
+	GameCatalog          games.Catalog
 	Phone                string
 	AppearancePath       string
 	PlaybackDefaultsPath string
@@ -72,8 +73,12 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		enableSection(sections, home.Music, "iglo-music-player", "Browse your library, manage the queue and see what is playing.")
 		control = func(ctx context.Context, action input.Kind) error { return ControlMusic(ctx, options.Music, action) }
 	}
-	if options.Games != nil {
-		media[home.Games] = (gamesScreen{options.Games}).root
+	screenGames := gamesScreen{client: options.Games, catalog: options.GameCatalog}
+	if options.GameCatalog != nil {
+		media[home.Games] = screenGames.consoles
+		enableSection(sections, home.Games, "Games", "Choose a console or search for a game.")
+	} else if options.Games != nil {
+		media[home.Games] = screenGames.root
 		enableSection(sections, home.Games, "Wolf", "Pair Moonlight and launch games offered by Wolf.")
 	}
 	setup := [home.SectionCount]*setupcard.State{

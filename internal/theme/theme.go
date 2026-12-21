@@ -252,6 +252,22 @@ const (
 	FilmScrollInterval = 30 * time.Millisecond
 )
 
+// Games use deeper insets around covers, titles and console brands.
+const (
+	GameTileInset          = 20
+	GameCoverSize          = FilmTileWidth - 2*GameTileInset
+	GameCardHeight         = GameCoverSize + FilmLabelSize + MinText + 4*GameTileInset
+	GameConsoleColumns     = 3
+	GameConsoleHeight      = 480
+	GameConsoleInset       = 24
+	GameConsolePhotoHeight = 272
+	GameConsoleLogoWidth   = 230
+	GameConsoleLogoHeight  = 56
+	GameConsoleLogoInset   = 12
+)
+
+var GameConsoleLogoSurface = color.RGBA{R: 228, G: 233, B: 240, A: 255}
+
 // Film galleries place artwork above two lines of readable metadata.
 const (
 	FilmColumns         = 5

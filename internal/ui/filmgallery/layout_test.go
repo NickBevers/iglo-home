@@ -139,3 +139,30 @@ func TestLandingUsesTheHeightOfEachShelf(t *testing.T) {
 		}
 	}
 }
+
+func TestConsoleCarouselScrollsHorizontallyAndRestoresFocus(t *testing.T) {
+	layout := Layout{Navigation: 2, HeaderSearch: true, Cards: Consoles, GridFirst: 2}
+	const count = 7
+	lastVisible := layout.Navigation + layout.Columns() - 1
+	next := layout.Move(count, lastVisible, input.Right)
+	if next != lastVisible+1 {
+		t.Fatalf("Right selected %d, want %d", next, lastVisible+1)
+	}
+	first, end := layout.Visible(count, next)
+	if first != layout.Navigation+1 || end-first != layout.Columns() {
+		t.Fatalf("visible range = %d to %d", first, end)
+	}
+	_, shift := layout.ScrollRegion(count, lastVisible, next, layout.NavFirst)
+	if shift.X <= 0 || shift.Y != 0 {
+		t.Fatalf("expected a horizontal scroll, got %v", shift)
+	}
+	layout.GridFirst = first
+	layout.FollowNav(next)
+	search := layout.SearchIndex()
+	if got := layout.Move(count, next, input.Up); got != search {
+		t.Fatalf("Up selected %d, want search at %d", got, search)
+	}
+	if got := layout.Move(count, search, input.Down); got != next {
+		t.Fatalf("Down selected %d, want %d", got, next)
+	}
+}

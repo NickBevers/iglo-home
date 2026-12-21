@@ -32,6 +32,7 @@ type catalogLoader func(context.Context) (catalogPage, error)
 type catalogAction func(context.Context, <-chan input.Action) error
 
 type catalogPage struct {
+	gameScope     string
 	initialFocus  int
 	refreshLoader catalogLoader
 	player        *musicplayer.State
@@ -50,6 +51,8 @@ type catalogPage struct {
 }
 
 type catalogEntry struct {
+	keepPage   bool
+	appendGrid bool
 	drawer     bool
 	reload     bool
 	tab        bool
@@ -710,7 +713,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return true, nil
 			}
 			layout, musicLayout := route.page.gallery, route.page.musicBrowse
-			filmSearchFocused := layout != nil && layout.SideRail && route.focus == layout.SearchIndex()
+			gallerySearchFocused := layout != nil && layout.HasHeaderSearch() && route.focus == layout.SearchIndex()
 			musicSearchFocused := musicLayout != nil && musicLayout.HeaderSearch && route.focus == musicLayout.SearchIndex()
 			hasSettings := c.settings != nil && !route.page.inQueue()
 			if !action.Repeat && action.Kind == input.OK && header == headerHome {
@@ -726,7 +729,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
-			fromSearch := (filmSearchFocused || musicSearchFocused) && action.Kind == input.Right
+			fromSearch := (gallerySearchFocused || musicSearchFocused) && action.Kind == input.Right
 			inQueue := route.page.inQueue()
 			if inQueue && action.Kind == input.Back {
 				header = headerNone
@@ -740,7 +743,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if hasSettings {
 					damage = append(damage, settingsgear.Bounds())
 				}
-				if filmSearchFocused {
+				if gallerySearchFocused {
 					damage = append(damage, galleryScreen.DrawSearch(c.frame, view(), *layout, route.focus))
 				}
 				if musicSearchFocused {
@@ -793,8 +796,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					}
 					art.sync(ctx, route)
 					next := route.focus
+					if layout.Cards == filmgallery.Squares {
+						route.page.notice = ""
+					}
 					vertical := action.Kind == input.Up || action.Kind == input.Down
-					if moved > 1 || vertical && scrollAt != nil {
+					if moved > 1 || (vertical || layout.Cards == filmgallery.Consoles) && scrollAt != nil {
 						currentFirst, _ := layout.Visible(len(route.rows), next)
 						var damage []image.Rectangle
 						if scrollAt != nil || oldFirst != currentFirst {
@@ -861,7 +867,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
-			if state := route.search; state != nil && pending == nil {
+			if state := route.search; state != nil && pending == nil && !(route.page.gameScope != "" && action.Kind == input.Back) {
 				before := route.searchView(section, art.thumbs)
 				beforeQuery := route.query
 				changed, redraw, focusChanged := false, false, false
@@ -922,6 +928,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					}
 				}
 				if changed {
+					if focusChanged && route.page.gameScope != "" && route.page.notice != "" {
+						route.page.notice = ""
+						redraw = true
+					}
 					view := route.searchView(section, art.thumbs)
 					damage := searchScreen.DrawInput(c.frame, before.Key, view, beforeQuery != route.query || redraw)
 					if redraw {
@@ -1049,7 +1059,21 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						load()
 					} else if entry.open != nil {
 						layout := route.page.gallery
-						if entry.drawer || route.page.inQueue() {
+						if entry.appendGrid {
+							previous, original := route.page, route.loader
+							route.loader = func(ctx context.Context) (catalogPage, error) {
+								next, err := entry.open(ctx)
+								if err != nil {
+									previous.refreshLoader = original
+									previous.notice = err.Error()
+									return previous, nil
+								}
+								next.refreshLoader = original
+								next.entries = append(slices.Clip(previous.entries[:len(previous.entries)-1]), next.entries[next.gallery.Navigation:]...)
+								return next, nil
+							}
+							load()
+						} else if entry.drawer || route.page.inQueue() {
 							push(entry.open, entry.row.Title)
 							current().page = queueActions(entry.row.Title, "")
 							if entry.drawer {
@@ -1142,6 +1166,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							}
 							if entry.after != nil {
 								push(entry.after, "Now playing")
+							} else if entry.keepPage {
+								route.page.notice = ""
 							} else if route.page.player != nil {
 								schedule(time.Millisecond)
 								continue

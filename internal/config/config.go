@@ -40,6 +40,9 @@ type Phone struct {
 }
 
 type Games struct {
+	URL       string `json:"url"`
+	TokenFile string `json:"token_file"`
+	CAFile    string `json:"ca_file"`
 	Host      string `json:"host"`
 	Moonlight string `json:"moonlight"`
 }
