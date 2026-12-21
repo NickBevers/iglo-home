@@ -34,6 +34,8 @@ func (l Layout) ScrollDelta(count, before, focus int) int {
 
 func (l Layout) cardHeight() int {
 	switch l.Cards {
+	case Squares:
+		return theme.FilmGridHeight - theme.FilmPosterHeight + theme.FilmSquareSize
 	case Landscape:
 		return theme.FilmLandscapeHeight
 	case Rows:

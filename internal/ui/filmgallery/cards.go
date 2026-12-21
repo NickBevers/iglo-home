@@ -23,7 +23,9 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 		return s.drawListCard(dst, resultBox(layout.Results, index, first), row, cover, focused, true)
 	}
 	columns, height, artHeight := layout.Columns(), layout.cardHeight(), theme.FilmPosterHeight
-	if layout.Cards == Landscape {
+	if layout.Cards == Squares {
+		artHeight = theme.FilmSquareSize
+	} else if layout.Cards == Landscape {
 		artHeight = theme.FilmResumeArtHeight
 	}
 	width := layout.cardWidth(columns)

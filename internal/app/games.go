@@ -8,7 +8,10 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 )
 
-type gamesScreen struct{ client *games.Client }
+type gamesScreen struct {
+	client  *games.Client
+	catalog games.Catalog
+}
 
 var errReturnHome = errors.New("return to home")
 

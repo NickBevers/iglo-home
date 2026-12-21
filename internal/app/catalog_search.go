@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
 	"image"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/catalogsearch"
@@ -32,7 +34,7 @@ func (r *catalogRoute) searchView(section string, art map[string]image.Image) ca
 		notice = r.page.notice
 	}
 	return catalogsearch.View{
-		Music: section == "Music" || section == "Iglo Music",
+		GameScope: r.page.gameScope, Music: section == "Music" || section == "Iglo Music",
 		Query: r.query, Count: state.count, Partial: state.partial, Key: state.keyFocus(), Focus: state.resultFocus(r.focus), Selected: r.focus,
 		Status: state.status, Notice: notice, Rows: r.rows, Art: art, Layout: state.layout,
 	}
@@ -59,6 +61,10 @@ func (r *catalogRoute) updateSearch(page catalogPage, err error) {
 	state.status, state.notice = "", ""
 	r.page.notice = ""
 	if err != nil {
+		if errors.Is(err, games.ErrTVToken) {
+			state.status, state.notice = "Could not load results", games.ErrTVToken.Error()
+			return
+		}
 		if more {
 			state.notice = "Could not load more matches. Choose More to retry."
 			return
@@ -170,7 +176,11 @@ func splitSearchResults(page catalogPage) ([]catalogsearch.Group, []catalogEntry
 			titles = append(titles, entry)
 		}
 	}
-	appendGroup("Films and series", false, titles)
+	if page.gameScope != "" {
+		appendGroup("Games", true, titles)
+	} else {
+		appendGroup("Films and series", false, titles)
+	}
 	appendGroup("Episodes", true, episodes)
 	appendGroup("", true, more)
 	return groups, entries

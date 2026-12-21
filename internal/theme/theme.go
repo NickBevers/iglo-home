@@ -269,6 +269,7 @@ const (
 	FilmNavSearchWidth  = 164
 	FilmTileInset       = 12
 	FilmTileWidth       = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns
+	FilmSquareSize      = FilmTileWidth - 2*FilmTileInset
 	FilmGridTop         = 226
 	FilmGridHeight      = 530
 	FilmPosterHeight    = 400

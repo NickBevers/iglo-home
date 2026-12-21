@@ -1,4 +1,4 @@
-// Package catalogsearch draws the shared search screen for film and music.
+// Package catalogsearch draws the shared search screen for films, music and games.
 package catalogsearch
 
 import (
@@ -16,18 +16,19 @@ import (
 )
 
 type View struct {
-	Music    bool
-	Query    string
-	Count    int
-	Partial  bool
-	Key      int
-	Focus    int
-	Selected int
-	Status   string
-	Notice   string
-	Rows     []browser.Row
-	Art      map[string]image.Image
-	Layout   Layout
+	GameScope string
+	Music     bool
+	Query     string
+	Count     int
+	Partial   bool
+	Key       int
+	Focus     int
+	Selected  int
+	Status    string
+	Notice    string
+	Rows      []browser.Row
+	Art       map[string]image.Image
+	Layout    Layout
 }
 
 type Screen struct {
@@ -50,7 +51,11 @@ func New() (*Screen, error) {
 func (s *Screen) Draw(dst *image.RGBA, view View, now time.Time) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.Background)
 	section, title, instruction := "Films and series", "Search films and series", "Enter a title with the remote or keyboard."
-	if view.Music {
+	back := "Return or delete"
+	if view.GameScope != "" {
+		section, title, instruction = "Games", "Search games", fit(s.fonts, theme.MinText, theme.SearchResultsLeft-theme.Left, view.GameScope)
+		back = "Return"
+	} else if view.Music {
 		section, title, instruction = "Iglo Music", "Search music", "Enter a song, album or artist."
 	}
 	topbar.DrawLocation(dst, s.fonts, section+theme.Separator+"Search")
@@ -60,7 +65,7 @@ func (s *Screen) Draw(dst *image.RGBA, view View, now time.Time) image.Rectangle
 	s.drawQuery(dst, view)
 	searchkeys.Draw(dst, s.fonts, view.Key)
 	s.DrawResults(dst, view)
-	hints.Draw(dst, s.fonts, []hints.Hint{{Key: "OK", Action: "Choose key or open"}, {Key: "Right", Action: "Jump to results"}, {Key: "Back", Action: "Return or delete"}})
+	hints.Draw(dst, s.fonts, []hints.Hint{{Key: "OK", Action: "Choose key or open"}, {Key: "Right", Action: "Jump to results"}, {Key: "Back", Action: back}})
 	return dst.Bounds()
 }
 
