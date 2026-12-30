@@ -80,7 +80,7 @@ type gameAutosave struct {
 
 func addGameAutosave(pages *settings.Pages, autosave *gameAutosave) {
 	pages.Sections[settings.Games] = append(pages.Sections[settings.Games], settings.Group{Rows: []settings.Row{{
-		Label: "Game autosave", Detail: "Save a checkpoint every minute in RetroArch games.",
+		Label: "Game autosave", Detail: "Checkpoint every minute. In-game menu: hold Select, then R.",
 		Target: settings.GameAutosave, Toggle: &autosave.enabled,
 	}}})
 }

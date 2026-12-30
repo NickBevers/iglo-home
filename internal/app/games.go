@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"time"
 
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
@@ -13,6 +14,9 @@ type gamesScreen struct {
 	client   *games.Client
 	catalog  games.Catalog
 	autosave *gameAutosave
+	// Tests set these. Zero means the wall clock and two seconds.
+	now   func() time.Time
+	limit time.Duration
 }
 
 var errReturnHome = errors.New("return to home")

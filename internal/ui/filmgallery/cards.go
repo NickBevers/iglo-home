@@ -100,7 +100,9 @@ func (s *Screen) drawGameCard(dst *image.RGBA, box image.Rectangle, row browser.
 	}
 	titleBaseline := art.Max.Y + theme.FilmLabelSize + theme.GameTileInset
 	s.line(dst, inner, titleBaseline, theme.FilmLabelSize, row.Title, false)
-	s.line(dst, inner, titleBaseline+theme.MinText+theme.GameTileInset, theme.MinText, row.Detail, true)
+	// The last baseline is the inset's edge, so descenders need the inset too.
+	below := image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, box.Max.Y)
+	s.line(dst, below, titleBaseline+theme.MinText+theme.GameTileInset, theme.MinText, row.Detail, true)
 	return box.Intersect(dst.Bounds())
 }
 

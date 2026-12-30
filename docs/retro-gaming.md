@@ -7,7 +7,7 @@
 3. Press OK on a game to start it. Preserve its game ID, current focus, search query and scroll. Feed the selected game to the server launcher, then give Moonlight the TV for the stream.
 4. Press Plus and Minus together in RetroArch to quit the whole game and flush normal saves. After the stream ends, restore the selected tile or search result. Back from search returns to its source, Back from a console returns to the picker, and Back from the picker returns to the dashboard. Test the TV remote and the 8BitDo from the couch.
 
-The first card in the console row opens **Recently played**. Games appear in the order they were last started on this TV. Use OK to play a game again. Back returns to the console picker.
+The first card in the console row opens **Recently played**. Games appear in the order they were last started on this TV. A game shows once for its main save and once for its event save, marked **Event save**. OK opens the choices for that save. The last row, **Remove from Recently played**, asks first and keeps every save and checkpoint. Back returns to the console picker.
 
 ## Boundaries
 
@@ -19,7 +19,7 @@ iglo-games serves the TV API over HTTPS with an Iglo-OS CA trusted by the TV, ei
 
 Use base path `/api/gaming/tv/v1`. List systems with `GET /systems`, returning `{"systems":[{"id":"gba","label":"Game Boy Advance","count":24}]}`. Browse and search with `GET /games?system=gba&q=emerald&cursor=...`, returning `{"games":[{"id":"opaque","system_id":"gba","title":"Pokémon Emerald","has_cover":true}],"next_cursor":"opaque"}`. An omitted system searches across consoles and an omitted query browses. Sort consistently, bound result size and keep IDs stable across refresh. Fetch one cover with `GET /games/{id}/cover`. A missing cover returns 404.
 
-Read `GET /recent` to show the last 20 distinct playable games for this TV. It returns the same game objects as `GET /games`, newest first, without a cursor. Only the host records a start. Older services can return 404.
+Read `GET /recent` to show the last 20 entries for this TV. It returns the same game objects as `GET /games`, newest first, without a cursor. An event save entry also has `"save":"event"`. Only the host records a start. `DELETE /recent/{id}` removes the main entry and `?save=event` the event entry. Both answer 204. Older services can return 404.
 
 Prepare a game with `POST /launches` and JSON `{"game_id":"opaque","request_id":"client-generated"}`. On success return `{"id":"launch-id","app":"Iglo game session"}`. Use `DELETE /launches/{id}` after Moonlight exits or a launch fails. The host checks the launch ID and TV before it releases the reservation or closes that game. The TV can repeat this request after a temporary failure. Use stable non-secret error codes for offline host, busy session, missing game, unsupported console and missing core. A running session remains protected from a second writer.
 

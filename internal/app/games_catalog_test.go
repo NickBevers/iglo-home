@@ -45,6 +45,19 @@ func (f gameFixture) Games(_ context.Context, system, query, cursor string) (gam
 	return games.Page{Games: matches[1:]}, nil
 }
 
+// The plain fixture is a catalog with nothing to choose from.
+func (gameFixture) Checkpoints(context.Context, string, games.Save) ([]games.Checkpoint, error) {
+	return nil, nil
+}
+
+func (gameFixture) Events(context.Context, string) (games.EventList, error) {
+	return games.EventList{}, games.ErrNoRoute
+}
+
+func (gameFixture) SaveBackups(context.Context, string) ([]games.SaveBackup, error) {
+	return nil, games.ErrNoRoute
+}
+
 func (f gameFixture) Prepare(_ context.Context, id, request string, _ games.LaunchOptions) (games.Launch, error) {
 	if request == "" {
 		return games.Launch{}, context.Canceled
@@ -69,6 +82,8 @@ type recentFixture struct {
 func (f *recentFixture) Recent(context.Context) ([]games.Game, error) {
 	return f.recent, f.err
 }
+
+func (f *recentFixture) RemoveRecent(context.Context, string, games.Save) error { return f.err }
 
 func TestRecentCardNavigation(t *testing.T) {
 	screen := &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 20)}
@@ -160,7 +175,16 @@ func TestRecentlyPlayed(t *testing.T) {
 	if entry.row.Detail != "Game Boy Advance" || entry.artID != "game:second" || entry.art == nil || !entry.keepPage {
 		t.Fatalf("recent tile: %+v", entry.row)
 	}
-	if err := entry.play(t.Context(), nil, nil); err != nil {
+	// A recent game shows its choices first, also with nothing to continue from.
+	var next openPage
+	if err := entry.play(t.Context(), nil, nil); !errors.As(err, &next) {
+		t.Fatal("no choice", err)
+	}
+	choice, err := next.loader(t.Context())
+	if err != nil || choice.start != nil || len(choice.entries) != 2 {
+		t.Fatalf("choice page: %+v, %v", choice, err)
+	}
+	if err := choice.entries[0].run(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"second", "Second", "prepared"} {
@@ -191,7 +215,7 @@ func TestHomeReleasesTheDirectLaunchAfterMoonlightExits(t *testing.T) {
 	actions := make(chan input.Action)
 	done := make(chan error, 1)
 	go func() {
-		done <- (gamesScreen{client: client, catalog: f}).launch(ctx, actions, games.Game{ID: "second"}, nil)
+		done <- (gamesScreen{client: client, catalog: f}).launch(ctx, actions, games.Game{ID: "second"}, nil, games.LaunchOptions{})
 	}()
 	assertReceived(t, f.launches, "second")
 	assertReceived(t, f.launches, "starting")
@@ -248,7 +272,8 @@ func TestGamesReturnToTileAndSearch(t *testing.T) {
 			assertReceived(t, f.launches, "second")
 			assertReceived(t, f.launches, "Second")
 			assertReceived(t, f.launches, "prepared")
-			frame()
+			frame() // looking up
+			frame() // back on the page
 		}
 	}
 	screen.waitForPage(t)

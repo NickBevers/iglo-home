@@ -33,6 +33,9 @@ func (r *catalogRoute) searchView(section string, art map[string]image.Image) ca
 	if r.page.notice != "" {
 		notice = r.page.notice
 	}
+	if r.failed != "" {
+		notice = r.failed
+	}
 	return catalogsearch.View{
 		GameScope: r.page.gameScope, Music: section == "Music" || section == "Iglo Music",
 		Query: r.query, Count: state.count, Partial: state.partial, Key: state.keyFocus(), Focus: state.resultFocus(r.focus), Selected: r.focus,
@@ -246,7 +249,7 @@ func (r *catalogRoute) clearSearch() {
 	r.page.entries, r.rows, r.focus = nil, nil, 0
 	state := r.search
 	state.layout, state.inResults, state.more = catalogsearch.Layout{}, false, false
-	r.page.notice = ""
+	r.page.notice, r.failed = "", ""
 	state.count = -1
 	state.status, state.notice = "Matches appear as you type", ""
 	if strings.TrimSpace(r.query) != "" {

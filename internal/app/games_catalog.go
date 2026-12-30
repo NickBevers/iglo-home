@@ -87,35 +87,46 @@ func (g gameLibrary) recent(history games.RecentCatalog) catalogLoader {
 			}
 			return catalogPage{}, err
 		}
-		seen := make(map[string]bool)
+		// A game can show twice, once for each of its saves.
+		seen := make(map[[2]string]bool)
 		available := make([]games.Game, 0, len(matches))
 		for _, game := range matches {
-			if !seen[game.ID] && g.labels[game.SystemID] != "" {
+			key := [2]string{game.ID, string(game.Save)}
+			if !seen[key] && g.labels[game.SystemID] != "" {
 				available = append(available, game)
-				seen[game.ID] = true
+				seen[key] = true
 			}
 		}
 		if len(available) == 0 {
 			page.gallery.Empty = &filmempty.State{Heading: page.title, Title: "No games played yet", Body: "Play a game from the console picker to see it here."}
 		}
-		g.addGames(&page, available, theme.GameCoverSize)
+		remover, _ := history.(games.RecentRemover)
+		g.addGames(&page, available, theme.GameCoverSize, remover)
 		return page, nil
 	}
 }
 
-func (g gameLibrary) addGames(page *catalogPage, matches []games.Game, size int) {
+func (g gameLibrary) addGames(page *catalogPage, matches []games.Game, size int, remover games.RecentRemover) {
 	for _, game := range matches {
 		title := game.Title
 		if page.gameScope != "" && game.FullTitle != "" {
 			title = game.FullTitle
 		}
-		entry := catalogEntry{row: browser.Row{Kind: "Game", Title: title}, keepPage: true}
-		entry.play = func(ctx context.Context, actions <-chan input.Action, artwork image.Image) error {
-			return g.launch(ctx, actions, game, artwork)
+		// A held OK must not start a game, also after one has closed.
+		entry := catalogEntry{row: browser.Row{Kind: "Game", Title: title}, keepPage: true, fresh: true}
+		var forget func(context.Context) error
+		if remover != nil {
+			forget = func(ctx context.Context) error { return remover.RemoveRecent(ctx, game.ID, game.Save) }
+		}
+		entry.play = func(_ context.Context, _ <-chan input.Action, artwork image.Image) error {
+			return g.choose(game, game.Save, artwork, forget)
 		}
 		entry.row.Detail = g.labels[game.SystemID]
 		if entry.row.Detail == "" {
 			entry.row.Detail = game.SystemID
+		}
+		if game.Save == games.EventSave {
+			entry.row.Detail = "Event save"
 		}
 		if game.HasCover {
 			entry.artID = "game:" + game.ID
@@ -144,7 +155,10 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 			page.gameScope = "Games"
 			size = theme.SearchSquareArt
 		}
-		g.addGames(&page, results.Games, size)
+		for i := range results.Games {
+			results.Games[i].Save = games.MainSave
+		}
+		g.addGames(&page, results.Games, size, nil)
 		if next := results.NextCursor; next != "" && next != cursor {
 			more := link("More", "", g.list(system, query, next))
 			more.searchMore = query != ""
@@ -155,30 +169,82 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 	}
 }
 
-func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, game games.Game, artwork image.Image) error {
+func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, game games.Game, artwork image.Image, options games.LaunchOptions) error {
 	if g.client == nil {
 		return errors.New("Set up Moonlight and a Wolf host to play games.")
 	}
+	launch, ready, err := g.prepare(ctx, actions, game.ID, options)
+	if !ready {
+		return err
+	}
+	// The service releases unused requests and leaves claimed sessions alone.
+	defer g.release(ctx, launch.ID)
 	return withMoonlight(ctx, actions, false, func(session context.Context) error {
-		var autosave bool
-		switch game.SystemID {
-		case "gb", "gbc", "gba", "n64", "nds":
-			autosave = g.autosave != nil && g.autosave.enabled
-		}
-		launch, err := g.catalog.Prepare(session, game.ID, rand.Text(), games.LaunchOptions{AutoSave: autosave})
-		if err != nil {
-			return err
-		}
-		// Release this launch after Moonlight exits, even when Home
-		// cancelled the stream. The service owns the save and shutdown.
-		defer func() {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			defer cancel()
-			_ = g.catalog.Cancel(cleanup, launch.ID)
-		}()
-		if err := session.Err(); err != nil {
-			return err
-		}
 		return g.client.PlayGame(session, games.App{Name: launch.App}, game.Title, artwork)
 	})
+}
+
+func (g gamesScreen) release(ctx context.Context, launchID string) {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	_ = g.catalog.Cancel(cleanup, launchID)
+}
+
+// prepareLimit is the catalog client's own request timeout.
+const prepareLimit = 15 * time.Second
+
+type prepared struct {
+	launch games.Launch
+	err    error
+}
+
+// prepare reserves the session. The stream has not taken the screen yet, so
+// Back still cancels, as Home and Stop do. ready says to go on and stream.
+func (g gamesScreen) prepare(ctx context.Context, actions <-chan input.Action, id string, options games.LaunchOptions) (games.Launch, bool, error) {
+	done := make(chan prepared, 1)
+	// A cancelled request can still reserve the session, and its ID would be
+	// lost. So the request outlives the page, and only the wait for it ends.
+	go func() {
+		request, cancel := context.WithTimeout(context.WithoutCancel(ctx), prepareLimit)
+		defer cancel()
+		launch, err := g.catalog.Prepare(request, id, rand.Text(), options)
+		done <- prepared{launch, err}
+	}()
+	abandon := func(home bool) (games.Launch, bool, error) {
+		go func() {
+			if reply := <-done; reply.err == nil {
+				g.release(ctx, reply.launch.ID)
+			}
+		}()
+		if home {
+			return games.Launch{}, false, errReturnHome
+		}
+		return games.Launch{}, false, nil
+	}
+	stops := func(action input.Action) bool {
+		// The controller mode button does not end a game, also before it starts.
+		if action.Kind == input.Home {
+			return action.Source != input.ControllerMode
+		}
+		return action.Kind == input.Back || action.Kind == input.Stop
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return abandon(false)
+		case action, open := <-actions:
+			if !open || stops(action) {
+				return abandon(action.Kind == input.Home)
+			}
+		case reply := <-done:
+			// A key pressed before the reply still counts.
+			for len(actions) > 0 {
+				if action := <-actions; stops(action) {
+					done <- reply
+					return abandon(action.Kind == input.Home)
+				}
+			}
+			return reply.launch, reply.err == nil, reply.err
+		}
+	}
 }

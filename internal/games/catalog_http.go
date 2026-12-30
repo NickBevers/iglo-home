@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -25,7 +26,33 @@ var (
 	ErrCoreMissing        = errors.New("The emulator for this console is missing")
 	errCatalogOffline     = errors.New("Cannot reach the games service")
 	errCatalogResponse    = errors.New("Invalid reply from the games service")
+
+	// ErrNoRoute is an older catalog, which answers a plain 404.
+	ErrNoRoute = errors.New("The games service does not offer this yet")
+	// ErrRemoveUnsupported is a service that cannot remove recent games.
+	ErrRemoveUnsupported = errors.New("The game service needs an update")
 )
+
+// catalogErrors holds our own text for each error code.
+var catalogErrors = map[string]error{
+	"host_offline":            ErrHostOffline,
+	"session_busy":            ErrSessionBusy,
+	"game_missing":            ErrGameMissing,
+	"unsupported_console":     ErrUnsupportedConsole,
+	"core_missing":            ErrCoreMissing,
+	"checkpoints_unavailable": errors.New("Checkpoints are not available"),
+	"checkpoint_missing":      errors.New("This checkpoint is no longer available"),
+	"core_mismatch":           errors.New("This checkpoint needs a different emulator version"),
+	"checkpoint_limit":        errors.New("There are too many checkpoints for this game"),
+	"event_applied":           errors.New("This save already has this gift"),
+	"event_missing":           errors.New("This event is no longer available"),
+	"events_unavailable":      errors.New("Events are not available right now"),
+	"save_changed":            errors.New("The save changed. Open the preview again."),
+	"save_missing":            errors.New("Save in the game first, then try again"),
+	"save_unsupported":        errors.New("This save does not work with events"),
+	"backup_missing":          errors.New("This backup is no longer available"),
+	"invalid_request":         errors.New("The games service refused the request"),
+}
 
 type catalogClient struct {
 	base, token string
@@ -96,18 +123,12 @@ func (c *catalogClient) request(ctx context.Context, method, path string, body i
 		Error string `json:"error"`
 	}
 	if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&reply) == nil {
-		switch reply.Error {
-		case "host_offline":
-			return nil, ErrHostOffline
-		case "session_busy":
-			return nil, ErrSessionBusy
-		case "game_missing":
-			return nil, ErrGameMissing
-		case "unsupported_console":
-			return nil, ErrUnsupportedConsole
-		case "core_missing":
-			return nil, ErrCoreMissing
+		if known := catalogErrors[reply.Error]; known != nil {
+			return nil, known
 		}
+	}
+	if res.StatusCode == http.StatusNotFound {
+		return nil, ErrNoRoute
 	}
 	return nil, errors.New("The games service could not complete the request")
 }
@@ -117,6 +138,19 @@ func (c *catalogClient) json(ctx context.Context, method, path string, body io.R
 	if err != nil {
 		return err
 	}
+	return decode(ctx, res, dst)
+}
+
+// only refuses a success that is not the one the route promises.
+func only(res *http.Response, status int) error {
+	if res.StatusCode != status {
+		res.Body.Close()
+		return errCatalogResponse
+	}
+	return nil
+}
+
+func decode(ctx context.Context, res *http.Response, dst any) error {
 	defer res.Body.Close()
 	const limit = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
@@ -176,6 +210,30 @@ func (c *catalogClient) Recent(ctx context.Context) ([]Game, error) {
 	return page.Games, nil
 }
 
+// RemoveRecent takes one save of a game off the list. Removing an entry that
+// is not there also succeeds.
+func (c *catalogClient) RemoveRecent(ctx context.Context, gameID string, save Save) error {
+	if !validID(gameID) || save != MainSave && save != EventSave {
+		return errCatalogResponse
+	}
+	path := "/recent/" + url.PathEscape(gameID)
+	if save == EventSave {
+		path += "?save=event"
+	}
+	res, err := c.request(ctx, http.MethodDelete, path, nil)
+	// A service without the history or the verb answers 404.
+	if errors.Is(err, ErrNoRoute) {
+		return ErrRemoveUnsupported
+	}
+	if err != nil {
+		return err
+	}
+	if err := only(res, http.StatusNoContent); err != nil {
+		return err
+	}
+	return res.Body.Close()
+}
+
 func (c *catalogClient) gamePage(ctx context.Context, path, cursor string) (Page, error) {
 	var page Page
 	if err := c.json(ctx, http.MethodGet, path, nil, &page); err != nil {
@@ -184,6 +242,8 @@ func (c *catalogClient) gamePage(ctx context.Context, path, cursor string) (Page
 	if page.Games == nil || len(page.Games) > 48 || (page.NextCursor != "" && page.NextCursor == cursor) {
 		return Page{}, errCatalogResponse
 	}
+	// An entry for a save this TV does not know would start the wrong one.
+	page.Games = slices.DeleteFunc(page.Games, func(game Game) bool { return game.Save != MainSave && game.Save != EventSave })
 	for i, game := range page.Games {
 		if !validID(game.ID) || !validName(game.SystemID) || !validName(game.Title) {
 			return Page{}, errCatalogResponse
@@ -217,11 +277,25 @@ func (c *catalogClient) Cover(ctx context.Context, id string) (io.ReadCloser, er
 }
 
 func (c *catalogClient) Prepare(ctx context.Context, gameID, requestID string, options LaunchOptions) (Launch, error) {
-	body, err := json.Marshal(struct {
-		GameID    string `json:"game_id"`
-		RequestID string `json:"request_id"`
-		LaunchOptions
-	}{gameID, requestID, options})
+	// The catalog refuses unknown fields, so send only what is asked for.
+	fields := map[string]any{"game_id": gameID, "request_id": requestID}
+	if options.AutoSave {
+		fields["auto_save"] = true
+	}
+	if options.CheckpointID != "" {
+		if !options.AutoSave || !routeID.MatchString(options.CheckpointID) {
+			return Launch{}, errCatalogResponse
+		}
+		fields["checkpoint_id"] = options.CheckpointID
+	}
+	switch options.Save {
+	case MainSave:
+	case EventSave:
+		fields["save"] = options.Save
+	default:
+		return Launch{}, errCatalogResponse
+	}
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return Launch{}, err
 	}

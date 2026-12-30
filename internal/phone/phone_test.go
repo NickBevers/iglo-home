@@ -91,10 +91,10 @@ func TestRemoteActions(t *testing.T) {
 	if len(actions) != 2 {
 		t.Fatalf("got %d actions, want two", len(actions))
 	}
-	if action := <-actions; action != (input.Action{Kind: input.Up}) {
+	if action := <-actions; action.At.IsZero() || action != (input.Action{Kind: input.Up, At: action.At}) {
 		t.Errorf("got %+v, want Up", action)
 	}
-	if action := <-actions; action != (input.Action{Kind: input.Text, Text: "Déjà vu"}) {
+	if action := <-actions; action.At.IsZero() || action != (input.Action{Kind: input.Text, Text: "Déjà vu", At: action.At}) {
 		t.Errorf("got %+v, want search text", action)
 	}
 }

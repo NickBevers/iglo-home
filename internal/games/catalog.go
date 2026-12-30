@@ -3,6 +3,7 @@ package games
 import (
 	"context"
 	"io"
+	"time"
 )
 
 // Catalog is the iglo-games TV API v1 in docs/retro-gaming.md, 2026-12-21.
@@ -12,6 +13,16 @@ type Catalog interface {
 	Cover(context.Context, string) (io.ReadCloser, error)
 	Prepare(ctx context.Context, gameID, requestID string, options LaunchOptions) (Launch, error)
 	Cancel(context.Context, string) error
+	// Checkpoints, events and save backups are the routes in
+	// docs/game-checkpoints-events.md, 2026-12-30. Lists are newest first.
+	Checkpoints(ctx context.Context, gameID string, save Save) ([]Checkpoint, error)
+	// Events, previews and backups all act on the event save.
+	Events(ctx context.Context, gameID string) (EventList, error)
+	PreviewEvent(ctx context.Context, gameID, eventID string) (EventPreview, error)
+	// ApplyEvent returns where to collect the gift in game.
+	ApplyEvent(ctx context.Context, gameID, eventID, digest string) (string, error)
+	SaveBackups(ctx context.Context, gameID string) ([]SaveBackup, error)
+	RestoreBackup(ctx context.Context, gameID, backupID string) error
 }
 
 // RecentCatalog lists games started on this TV, newest first. Checked
@@ -19,6 +30,11 @@ type Catalog interface {
 // on 2026-12-21.
 type RecentCatalog interface {
 	Recent(context.Context) ([]Game, error)
+}
+
+// RecentRemover takes entries off that list. Saves and checkpoints stay.
+type RecentRemover interface {
+	RemoveRecent(ctx context.Context, gameID string, save Save) error
 }
 
 type System struct {
@@ -38,13 +54,61 @@ type Game struct {
 	Title     string `json:"title"`
 	FullTitle string `json:"full_title,omitempty"`
 	HasCover  bool   `json:"has_cover"`
-}
-
-type LaunchOptions struct {
-	AutoSave bool `json:"auto_save,omitempty"`
+	// Save is set on a recent entry for the event save.
+	Save Save `json:"save,omitempty"`
 }
 
 type Launch struct {
 	ID  string `json:"id"`
 	App string `json:"app"`
+}
+
+// LaunchOptions asks for automatic checkpoints, and may resume from one.
+// CheckpointID needs AutoSave, and must be a checkpoint of the same Save.
+type LaunchOptions struct {
+	AutoSave     bool
+	CheckpointID string
+	Save         Save
+}
+
+// Save picks one of a game's saves. Each has its own checkpoints.
+type Save string
+
+const (
+	MainSave Save = ""
+	// EventSave is the copy that events change. The main save stays as it is.
+	EventSave Save = "event"
+)
+
+type EventList struct {
+	Events []Event `json:"events"`
+	// EventSave says that the event save exists.
+	EventSave bool `json:"event_save"`
+}
+
+type Checkpoint struct {
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"` // "auto" or "manual"
+	Name       string    `json:"name"`
+	Created    time.Time `json:"created_at"`
+	Compatible bool      `json:"compatible"`
+}
+
+type Event struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+}
+
+type EventPreview struct {
+	Digest  string   `json:"digest"`
+	Title   string   `json:"title"`
+	Changes []string `json:"changes"`
+	Collect string   `json:"collect"`
+}
+
+type SaveBackup struct {
+	ID      string    `json:"id"`
+	Created time.Time `json:"created_at"`
+	Reason  string    `json:"reason"` // "event" or "restore"
 }

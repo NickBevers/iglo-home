@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -250,5 +251,55 @@ func TestPrepareWithGameAutosave(t *testing.T) {
 	})
 	if _, err := client.Prepare(t.Context(), "test-game", "request", LaunchOptions{AutoSave: true}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCatalogRemoveRecent(t *testing.T) {
+	status, reply := http.StatusNoContent, ""
+	var requests []string
+	client := testCatalog(t, func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.RequestURI())
+		w.WriteHeader(status)
+		io.WriteString(w, reply)
+	})
+	remover := client.(RecentRemover)
+	for _, save := range []Save{MainSave, EventSave} {
+		if err := remover.RemoveRecent(t.Context(), "test-game", save); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"DELETE /api/gaming/tv/v1/recent/test-game", "DELETE /api/gaming/tv/v1/recent/test-game?save=event"}
+	if !slices.Equal(requests, want) {
+		t.Fatalf("requests %q, want %q", requests, want)
+	}
+	for name, test := range map[string]struct {
+		status int
+		reply  string
+		want   error
+	}{
+		"old supervisor": {404, `{"error":"unavailable"}`, ErrRemoveUnsupported},
+		"old service":    {404, "404 page not found", ErrRemoveUnsupported},
+		"missing":        {404, `{"error":"game_missing"}`, ErrGameMissing},
+		"offline":        {503, `{"error":"host_offline"}`, errCatalogOffline},
+		"not 204":        {200, "{}", errCatalogResponse},
+	} {
+		status, reply = test.status, test.reply
+		if err := remover.RemoveRecent(t.Context(), "test-game", MainSave); !errors.Is(err, test.want) {
+			t.Errorf("%s: %v, want %v", name, err, test.want)
+		}
+	}
+	sent := len(requests)
+	if remover.RemoveRecent(t.Context(), "..", MainSave) == nil || remover.RemoveRecent(t.Context(), "game", "other") == nil || len(requests) != sent {
+		t.Error("sent a request it should refuse")
+	}
+}
+
+func TestCatalogRecentSaves(t *testing.T) {
+	client := testCatalog(t, func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `{"games":[{"id":"a","system_id":"gba","title":"A","save":"event"},{"id":"a","system_id":"gba","title":"A"},{"id":"b","system_id":"gba","title":"B","save":"other"}]}`)
+	})
+	found, err := client.(RecentCatalog).Recent(t.Context())
+	if err != nil || len(found) != 2 || found[0].Save != EventSave || found[1].Save != MainSave {
+		t.Fatalf("recent: %+v, %v", found, err)
 	}
 }

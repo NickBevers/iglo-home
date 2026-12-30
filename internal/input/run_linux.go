@@ -177,7 +177,7 @@ func sendAction(ctx context.Context, actions chan<- Action, action Action) {
 		return
 	}
 	select {
-	case actions <- action:
+	case actions <- action.Now():
 	case <-ctx.Done():
 	}
 }
