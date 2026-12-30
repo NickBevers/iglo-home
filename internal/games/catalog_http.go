@@ -127,7 +127,9 @@ func (c *catalogClient) request(ctx context.Context, method, path string, body i
 			return nil, known
 		}
 	}
-	if res.StatusCode == http.StatusNotFound {
+	// An older service can also refuse the verb on a path it knows.
+	if res.StatusCode == http.StatusNotFound ||
+		res.StatusCode == http.StatusMethodNotAllowed && method == http.MethodDelete && strings.HasPrefix(path, "/recent/") {
 		return nil, ErrNoRoute
 	}
 	return nil, errors.New("The games service could not complete the request")

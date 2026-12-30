@@ -80,7 +80,7 @@ type gameAutosave struct {
 
 func addGameAutosave(pages *settings.Pages, autosave *gameAutosave) {
 	pages.Sections[settings.Games] = append(pages.Sections[settings.Games], settings.Group{Rows: []settings.Row{{
-		Label: "Game autosave", Detail: "Checkpoint every minute. In-game menu: hold Select, then R.",
+		Label: "Game autosave", Detail: "Each minute, not GameCube. Resumed games always save. Menu: hold Select, then R.",
 		Target: settings.GameAutosave, Toggle: &autosave.enabled,
 	}}})
 }

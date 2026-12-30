@@ -10,6 +10,9 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 )
 
+// removals is held by each removal from Recently played until it has ended.
+var removals sync.RWMutex
+
 // changeLimit bounds a save change that must finish once it is sent.
 const changeLimit = 20 * time.Second
 
@@ -24,7 +27,10 @@ func (g gamesScreen) events(game games.Game) catalogLoader {
 			page.notice = "No events for this game."
 		}
 		for _, event := range list.Events {
-			page.entries = append(page.entries, link(event.Title, event.Detail, g.preview(game, event.ID)))
+			// A row clips a long description. The pane beside it wraps.
+			entry := link(event.Title, "", g.preview(game, event.ID))
+			entry.row.Summary = event.Detail
+			page.entries = append(page.entries, entry)
 		}
 		return page, nil
 	}
@@ -105,7 +111,9 @@ func confirmPage(title, notice, action, summary string, change func(context.Cont
 func removePage(title, notice string, remove func(context.Context) error) catalogPage {
 	cancel := command("Cancel", func(context.Context, <-chan input.Action) error { return openPage{} })
 	confirm := command("Remove", func(ctx context.Context, _ <-chan input.Action) error {
+		removals.RLock()
 		sent := sync.OnceValue(func() catalogPage {
+			defer removals.RUnlock()
 			ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), changeLimit)
 			defer stop()
 			if err := remove(ctx); err != nil {

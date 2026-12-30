@@ -1,10 +1,16 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
+	"image/color"
+	"image/draw"
+	"image/png"
+	"io"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +19,9 @@ import (
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/settings"
+	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
 // historyFixture keeps a recent list that entries can leave.
@@ -197,7 +206,10 @@ func TestRemoveFromRecentlyPlayed(t *testing.T) {
 				confirmable()
 				r.page(input.OK) // still the confirmation, on Cancel
 				r.expect("checkpoints")
-				r.back(2)
+				r.back(1)
+				r.expect("recent") // the list loads again on return
+				r.frame()
+				r.back(1)
 				r.finish()
 				return
 			}
@@ -218,5 +230,227 @@ func TestRemoveFromRecentlyPlayed(t *testing.T) {
 			r.back(1)
 			r.finish()
 		})
+	}
+}
+
+// flakyEvents fails the event lookup on demand.
+type flakyEvents struct {
+	extrasFixture
+	down *atomic.Bool
+}
+
+func (f flakyEvents) Events(ctx context.Context, id string) (games.EventList, error) {
+	if f.down.Load() {
+		return games.EventList{}, games.ErrHostOffline
+	}
+	return f.extrasFixture.Events(ctx, id)
+}
+
+func TestFailedEventLaunchNeverStartsMainSave(t *testing.T) {
+	f := testExtras()
+	f.eventSave, f.busy = true, new(atomic.Bool)
+	f.busy.Store(true)
+	g := testGames(t, f)
+	down := new(atomic.Bool)
+	g.catalog = flakyEvents{f, down}
+	r := startGames(t, g, f, make(chan input.Action, 20))
+	r.page(input.OK)
+	r.expect("checkpoints")
+	r.actions <- input.Action{Kind: input.Down} // Event save
+	down.Store(true)
+	for range 2 {
+		r.page(input.OK) // looks up, fails to start, loads the list again
+		r.expect("checkpoints event", "launch g auto  event", "checkpoints")
+		r.frame()
+	}
+	r.back(1)
+	r.finish()
+}
+
+func (f flakyEvents) Checkpoints(ctx context.Context, id string, save games.Save) ([]games.Checkpoint, error) {
+	list, err := f.extrasFixture.Checkpoints(ctx, id, save)
+	if f.down.Load() {
+		return nil, games.ErrHostOffline
+	}
+	return list, err
+}
+
+func TestFailedEventCardLaunchStaysOnEventSave(t *testing.T) {
+	f := testExtras()
+	f.eventPoints = []games.Checkpoint{{ID: "c", Kind: "auto", Created: testNow, Compatible: true}}
+	g := testGames(t, f)
+	down := new(atomic.Bool)
+	g.catalog = flakyEvents{f, down}
+	r := startList(t, f.calls, func(context.Context) (catalogPage, error) {
+		return catalogPage{title: "Recently played", entries: []catalogEntry{command("Emerald", func(context.Context, <-chan input.Action) error {
+			return g.choose(eventEntry, games.EventSave, nil, func(context.Context) error { return nil })
+		})}}, nil
+	})
+	r.page(input.OK)
+	r.expect("checkpoints event")
+	r.actions <- input.Action{Kind: input.Down} // Latest checkpoint
+	down.Store(true)
+	for range 2 {
+		r.page(input.OK) // the list loads again after the game
+		r.expect("launch g auto c event", "checkpoints event")
+	}
+}
+
+func TestRecentReloadsOnReturn(t *testing.T) {
+	// A launch from Search moves a game to the front, and a gift adds one.
+	f := testHistory(mainEntry, games.Game{ID: "h", SystemID: "gba", Title: "Ruby"})
+	g := testGames(t, f.extrasFixture)
+	g.catalog = f
+	var failed atomic.Bool
+	library := gameLibrary{g, map[string]string{"gba": "Game Boy Advance"}}
+	load := library.recent(f)
+	r := startList(t, f.calls, func(ctx context.Context) (catalogPage, error) {
+		if failed.CompareAndSwap(true, false) {
+			return catalogPage{}, games.ErrHostOffline
+		}
+		page, err := load(ctx)
+		if len(page.entries) > 0 {
+			page.entries[0] = link("Search", "", func(context.Context) (catalogPage, error) {
+				return catalogPage{title: "Other", entries: []catalogEntry{{row: browser.Row{Title: "Row"}}}}, nil
+			})
+		}
+		return page, err
+	})
+	r.expect("recent")
+	r.actions <- input.Action{Kind: input.Right} // Ruby
+	r.page(input.OK)
+	r.expect("checkpoints")
+	*f.list = []games.Game{eventEntry, (*f.list)[0], (*f.list)[1]}
+	r.back(1)
+	r.expect("recent")
+	r.frame()
+	r.page(input.OK) // the focus followed Ruby to the third card
+	r.expect("checkpoints")
+	if title := (*f.list)[2].Title; title != "Ruby" {
+		t.Fatal(title)
+	}
+	// A failed reload, then Retry, lands on a card and not on Search.
+	failed.Store(true)
+	r.back(1)
+	r.frame()
+	r.page(input.OK) // Retry
+	r.expect("recent")
+	r.page(input.OK)
+	r.expect("checkpoints event")
+}
+
+// startList runs the catalogue on one list.
+func startList(t *testing.T, calls chan string, root catalogLoader) extrasRun {
+	t.Helper()
+	r := extrasRun{t: t, screen: &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 100)},
+		actions: make(chan input.Action, 20), done: make(chan error, 1), calls: calls}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	t.Cleanup(cancel)
+	go func() {
+		_, err := (catalogContext{display: r.screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions}).run(ctx, "Games", root)
+		r.done <- err
+	}()
+	r.screen.waitForPage(t)
+	return r
+}
+
+func TestHistoryWaitsForARunningRemoval(t *testing.T) {
+	release := make(chan struct{})
+	confirm := removePage("Emerald", "", func(context.Context) error { <-release; return nil })
+	var next openPage
+	if !errors.As(confirm.entries[1].run(t.Context(), nil), &next) {
+		t.Fatal("no removal")
+	}
+	go func() { _, _ = next.loader(context.Background()) }()
+	f := testHistory(mainEntry)
+	loaded := make(chan struct{})
+	go func() {
+		defer close(loaded)
+		_, _ = gameLibrary{gamesScreen{catalog: f}, nil}.recent(f)(context.Background())
+	}()
+	f.quietCalls(t)
+	close(release)
+	assertReceived(t, f.calls, "recent")
+	<-loaded
+}
+
+func (f historyFixture) quietCalls(t *testing.T) {
+	t.Helper()
+	select {
+	case call := <-f.calls:
+		t.Fatal("asked too early:", call)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// coverFixture has one game with a red cover.
+type coverFixture struct{ gameFixture }
+
+func (coverFixture) Games(context.Context, string, string, string) (games.Page, error) {
+	return games.Page{Games: []games.Game{{ID: "first", SystemID: "gba", Title: "First", HasCover: true}}}, nil
+}
+
+func (coverFixture) Cover(context.Context, string) (io.ReadCloser, error) {
+	cover := image.NewRGBA(image.Rect(0, 0, 64, 64))
+	draw.Draw(cover, cover.Bounds(), image.NewUniform(color.RGBA{R: 255, A: 255}), image.Point{}, draw.Src)
+	var data bytes.Buffer
+	err := png.Encode(&data, cover)
+	return io.NopCloser(&data), err
+}
+
+func TestCardCoverReachesTheStream(t *testing.T) {
+	covers := make(chan image.Image, 1)
+	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(_ string, cover image.Image, _ func() error) error {
+		covers <- cover
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := coverFixture{gameFixture{launches: make(chan string, 8)}}
+	library := gameLibrary{gamesScreen{client: client, catalog: f}, map[string]string{"gba": "Game Boy Advance"}}
+	r := startList(t, make(chan string), library.list("gba", "", ""))
+	waitFor(t, "the card's cover", func() bool {
+		frame := r.screen.Snapshot(display.Bounds())
+		for i := 0; i < len(frame.Pix); i += 4 {
+			if frame.Pix[i] == 255 && frame.Pix[i+1] == 0 && frame.Pix[i+2] == 0 {
+				return true
+			}
+		}
+		return false
+	})
+	r.actions <- input.Action{Kind: input.OK}
+	select {
+	case cover := <-covers:
+		if cover == nil {
+			t.Fatal("the stream start has no artwork")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no stream")
+	}
+}
+
+func TestLongEventDescriptionWraps(t *testing.T) {
+	long := "Take the ferry from Lilycove City to Navel Rock to battle Ho-Oh and Lugia."
+	f := testExtras()
+	f.events = []games.Event{{ID: "e", Title: "Ticket", Detail: long}}
+	page, err := testGames(t, f).events(mainEntry)(t.Context())
+	if err != nil || page.entries[0].row.Summary != long || page.entries[0].row.Detail != "" {
+		t.Fatal(page.entries, err)
+	}
+}
+
+func TestAutosaveTextFitsItsRow(t *testing.T) {
+	fonts, err := text.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages := settings.Pages{}
+	addGameAutosave(&pages, &gameAutosave{})
+	detail := pages.Sections[settings.Games][0].Rows[0].Detail
+	// The row keeps this much for its On or Off value and switch.
+	const value = 240
+	if width, room := fonts.Width(theme.MinText, detail), theme.Right-theme.FilmRailContentLeft-value; width > room {
+		t.Errorf("%q is %d pixels wide, room %d", detail, width, room)
 	}
 }

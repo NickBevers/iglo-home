@@ -79,6 +79,11 @@ func (g gameLibrary) grid(title, system string) catalogPage {
 func (g gameLibrary) recent(history games.RecentCatalog) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
 		page := g.grid("Recently played", "")
+		// A launch or a gift changes this list, also one made through Search.
+		page.reloadOnReturn = true
+		// A removal can outlive its visit. Its time limit bounds this wait.
+		removals.Lock()
+		removals.Unlock()
 		matches, err := history.Recent(ctx)
 		if err != nil {
 			if errors.Is(err, games.ErrRecentUnavailable) {
@@ -113,7 +118,8 @@ func (g gameLibrary) addGames(page *catalogPage, matches []games.Game, size int,
 			title = game.FullTitle
 		}
 		// A held OK must not start a game, also after one has closed.
-		entry := catalogEntry{row: browser.Row{Kind: "Game", Title: title}, keepPage: true, fresh: true}
+		entry := catalogEntry{row: browser.Row{Kind: "Game", Title: title}, keepPage: true, fresh: true, thumbArt: true}
+		entry.key = game.ID + "/" + string(game.Save)
 		var forget func(context.Context) error
 		if remover != nil {
 			forget = func(ctx context.Context) error { return remover.RemoveRecent(ctx, game.ID, game.Save) }

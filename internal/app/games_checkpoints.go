@@ -44,17 +44,17 @@ func (x gameExtras) empty() bool {
 	return len(x.checkpoints)+len(x.events)+len(x.backups) == 0 && !x.eventSave
 }
 
-// extras asks for everything at once. A failed or late answer counts as
-// nothing, because it must never stop a game from starting. Events and backups
-// belong to the game, so only the main list asks for them.
-func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Save) gameExtras {
+// extras asks for everything at once. A failed or late answer keeps what found
+// already holds, and must never stop a game from starting. So a reload never
+// drops the row under the focus and leaves OK on another save. Events and
+// backups belong to the game, so only the main list asks for them.
+func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Save, found gameExtras) gameExtras {
 	limit := g.limit
 	if limit == 0 {
 		limit = gameExtrasLimit
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	var found gameExtras
 	results := make(chan func(), 3)
 	ask := func(fetch func() func()) { go func() { results <- fetch() }() }
 	asked := 0
@@ -86,6 +86,7 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 				if err != nil {
 					return
 				}
+				found.checkpoints = nil
 				for _, point := range list {
 					if point.Compatible {
 						found.checkpoints = append(found.checkpoints, point)
@@ -116,15 +117,20 @@ func (g gamesScreen) autoSave(game games.Game) bool {
 // game from Recently played has forget, and then always gets the list.
 func (g gamesScreen) choose(game games.Game, save games.Save, artwork image.Image, forget func(context.Context) error) error {
 	// A list that was shown once must never start a game on a later load.
-	var listed atomic.Bool
+	var shown atomic.Pointer[gameExtras]
 	return openPage{title: game.Title, wait: waitBack, loader: func(ctx context.Context) (catalogPage, error) {
-		found := g.extras(ctx, game, save)
-		if forget == nil && found.empty() && !listed.Load() {
+		var before gameExtras
+		last := shown.Load()
+		if last != nil {
+			before = *last
+		}
+		found := g.extras(ctx, game, save, before)
+		if forget == nil && found.empty() && last == nil {
 			return catalogPage{title: game.Title, start: func(ctx context.Context, actions <-chan input.Action) error {
 				return g.launch(ctx, actions, game, artwork, games.LaunchOptions{AutoSave: g.autoSave(game), Save: save})
 			}}, nil
 		}
-		listed.Store(true)
+		shown.Store(&found)
 		return g.startPage(game, save, artwork, found, forget), nil
 	}}
 }

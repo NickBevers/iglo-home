@@ -9,6 +9,8 @@
 
 The first card in the console row opens **Recently played**. Games appear in the order they were last started on this TV. A game shows once for its main save and once for its event save, marked **Event save**. OK opens the choices for that save. The last row, **Remove from Recently played**, asks first and keeps every save and checkpoint. Back returns to the console picker.
 
+**Game autosave** saves a checkpoint every minute. GameCube has no checkpoints. A game resumed from a checkpoint always keeps saving, also with the setting off.
+
 ## Boundaries
 
 Iglo Home owns the native TV interface and navigation. A standalone iglo-games Go service owns the game catalog, launch API, emulator selection and save profile conventions. Iglo-OS installs and manages the service, mounts the library and provisions TV access. Wolf streams video and presents virtual input. Moonlight keeps hardware decoding on the Pi. Keep the existing paired Retro games app accessible during rollout. Build the first direct-launch path for GBA before adding other consoles.

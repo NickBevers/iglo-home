@@ -56,6 +56,8 @@ type catalogPage struct {
 	// closes drops this many pages, this one included, and loads the one then
 	// on top again.
 	closes int
+	// retry marks the page of a failed load. The next one starts afresh.
+	retry bool
 	// confirms marks a page that changes a save. It ignores OK for a moment,
 	// so a press made before the page was on screen is not an answer to it.
 	confirms      bool
@@ -68,6 +70,7 @@ type catalogEntry struct {
 	key        string // names an entry across reloads
 	fresh      bool   // a repeated OK does not run it
 	keepPage   bool
+	thumbArt   bool // play gets the card's cover, not the poster
 	appendGrid bool
 	drawer     bool
 	reload     bool
@@ -608,12 +611,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				route.page.musicBrowse.Shelves = queueRows(0, 1)
 				route.focus = 0
 			} else if result.err != nil {
-				route.page = catalogPage{title: route.page.title, notice: result.err.Error(), entries: []catalogEntry{
+				route.page = catalogPage{title: route.page.title, notice: result.err.Error(), retry: true, entries: []catalogEntry{
 					{row: browser.Row{Title: "Retry"}, reload: true},
 				}}
 				route.focus = 0
 			} else {
-				if route.rows == nil || (wasPlayer && beforePlayer.Title == "" && result.page.player != nil && result.page.player.Title != "" && beforeFocus == musicplayer.Queue) {
+				fresh := route.rows == nil || route.page.retry
+				if fresh || (wasPlayer && beforePlayer.Title == "" && result.page.player != nil && result.page.player.Title != "" && beforeFocus == musicplayer.Queue) {
 					route.focus = result.page.initialFocus
 				}
 				var key string
@@ -621,9 +625,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					key = route.page.entries[route.focus].key
 				}
 				route.page = result.page
-				// Rows move between loads. Follow the entry, or take the first.
-				if route.page.reloadOnReturn && route.rows != nil {
-					route.focus = max(0, slices.IndexFunc(route.page.entries, func(e catalogEntry) bool { return e.key == key }))
+				// Rows move between loads. Follow the entry. When it is gone, a
+				// list takes the first row and a grid keeps the position.
+				if route.page.reloadOnReturn && !fresh {
+					if i := slices.IndexFunc(route.page.entries, func(e catalogEntry) bool { return e.key == key }); i >= 0 {
+						route.focus = i
+					} else if route.page.gallery == nil {
+						route.focus = 0
+					}
 				}
 				if route.page.player != nil && route.page.player.Title != "" && c.musicVideo != nil {
 					route.page.player.VideoAvailable = true
@@ -1227,7 +1236,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					} else if action.Kind == input.OK && !(entry.fresh && action.Repeat) && (entry.run != nil || entry.play != nil) {
 						var err error
 						if entry.play != nil {
-							err = entry.play(ctx, c.actions, art.poster)
+							cover := art.poster
+							if entry.thumbArt {
+								cover = art.thumbs[entry.artID]
+							}
+							err = entry.play(ctx, c.actions, cover)
 						} else {
 							err = entry.run(ctx, c.actions)
 						}

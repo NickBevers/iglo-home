@@ -279,6 +279,7 @@ func TestCatalogRemoveRecent(t *testing.T) {
 	}{
 		"old supervisor": {404, `{"error":"unavailable"}`, ErrRemoveUnsupported},
 		"old service":    {404, "404 page not found", ErrRemoveUnsupported},
+		"old verb":       {405, "Method Not Allowed", ErrRemoveUnsupported},
 		"missing":        {404, `{"error":"game_missing"}`, ErrGameMissing},
 		"offline":        {503, `{"error":"host_offline"}`, errCatalogOffline},
 		"not 204":        {200, "{}", errCatalogResponse},
