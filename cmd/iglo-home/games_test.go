@@ -9,7 +9,59 @@ import (
 	"testing"
 
 	"github.com/NickBevers/iglo-home/internal/config"
+	imagedisplay "github.com/NickBevers/iglo-home/internal/display/image"
+	"github.com/NickBevers/iglo-home/internal/games"
 )
+
+func TestGameStreamHosts(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "moonlight-qt")
+	const fake = `#!/bin/sh
+case "$1" in
+    pair|list) [ "$2" = -- ] && [ "$3" = wolf:47989 ] ;;
+    stream)
+        [ "$#" = 9 ] && [ "$7" = -- ] || exit 1
+        case "$9" in
+            Steam) [ "$8" = wolf:47989 ] ;;
+            "Game session") [ "$8" = "$CATALOG_HOST" ] ;;
+            *) exit 1 ;;
+        esac ;;
+    *) exit 1 ;;
+esac
+`
+	if err := os.WriteFile(path, []byte(fake), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, direct := range []string{"", "wolf:48989"} {
+		settings := fmt.Sprintf(`{"games":{"host":"wolf:47989","direct_host":%q,"moonlight":%q}}`, direct, path)
+		name := filepath.Join(dir, "config.json")
+		if err := os.WriteFile(name, []byte(settings), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Load(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.StateDir = dir
+		options, err := appOptions(imagedisplay.New(), cfg, "", "web", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if direct == "" {
+			direct = "wolf:47989"
+		}
+		t.Setenv("CATALOG_HOST", direct)
+		if err := options.Games.Pair(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := options.Games.Play(t.Context(), games.App{Name: "Steam"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := options.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, "Game", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestOptionalGameCatalog(t *testing.T) {
 	dir := t.TempDir()
@@ -42,6 +94,19 @@ func TestOptionalGameCatalog(t *testing.T) {
 	native, err := appOptions(nil, cfg, "", "web", false)
 	if err != nil || native.Games == nil || native.GameCatalog == nil {
 		t.Fatalf("native games setup failed: %v", err)
+	}
+	cfg.Games.Host = ""
+	cfg.Games.DirectHost = "wolf:48989"
+	cfg.Games.Moonlight = file("moonlight-qt", "#!/bin/sh\n[ \"$1\" = stream ] && [ \"$8\" = wolf:48989 ]\n")
+	if err := os.Chmod(cfg.Games.Moonlight, 0700); err != nil {
+		t.Fatal(err)
+	}
+	direct, err := appOptions(imagedisplay.New(), cfg, "", "web", false)
+	if err != nil || direct.Games == nil || direct.Games.HasWolfApps() || direct.GameCatalog == nil {
+		t.Fatalf("direct games setup failed: %v", err)
+	}
+	if err := direct.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, "Game", nil); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.Chmod(token, 0644); err != nil {
 		t.Fatal(err)

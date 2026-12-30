@@ -26,7 +26,7 @@ func (g gamesScreen) consoles(ctx context.Context) (catalogPage, error) {
 	systems, err := g.catalog.Systems(ctx)
 	library := gameLibrary{g, make(map[string]string)}
 	page := catalogPage{title: "Games", gallery: &filmgallery.Layout{HeaderSearch: true, Cards: filmgallery.Consoles, Active: -1}}
-	if g.client != nil {
+	if g.client.HasWolfApps() {
 		page.entries = append(page.entries, link("Wolf apps", "", g.root))
 	}
 	page.entries = append(page.entries, library.search(""))
@@ -40,6 +40,11 @@ func (g gamesScreen) consoles(ctx context.Context) (catalogPage, error) {
 		}
 		page.entries = append(page.entries, catalogEntry{row: browser.Row{Title: "Refresh"}, reload: true})
 		return page, nil
+	}
+	if history, ok := g.catalog.(games.RecentCatalog); ok {
+		entry := link("Recently played", "", library.recent(history))
+		entry.row.Kind = browser.RecentGames
+		page.entries = append(page.entries, entry)
 	}
 	for _, system := range systems {
 		library.labels[system.ID] = system.Label
@@ -64,6 +69,64 @@ func (g gameLibrary) search(system string) catalogEntry {
 	})
 }
 
+func (g gameLibrary) grid(title, system string) catalogPage {
+	return catalogPage{
+		title: title, entries: []catalogEntry{g.search(system)}, initialFocus: 1,
+		gallery: &filmgallery.Layout{HeaderSearch: true, Navigation: 1, Active: -1, Cards: filmgallery.Squares},
+	}
+}
+
+func (g gameLibrary) recent(history games.RecentCatalog) catalogLoader {
+	return func(ctx context.Context) (catalogPage, error) {
+		page := g.grid("Recently played", "")
+		matches, err := history.Recent(ctx)
+		if err != nil {
+			if errors.Is(err, games.ErrRecentUnavailable) {
+				page.gallery.Empty = &filmempty.State{Heading: page.title, Title: err.Error()}
+				return page, nil
+			}
+			return catalogPage{}, err
+		}
+		seen := make(map[string]bool)
+		available := make([]games.Game, 0, len(matches))
+		for _, game := range matches {
+			if !seen[game.ID] && g.labels[game.SystemID] != "" {
+				available = append(available, game)
+				seen[game.ID] = true
+			}
+		}
+		if len(available) == 0 {
+			page.gallery.Empty = &filmempty.State{Heading: page.title, Title: "No games played yet", Body: "Play a game from the console picker to see it here."}
+		}
+		g.addGames(&page, available, theme.GameCoverSize)
+		return page, nil
+	}
+}
+
+func (g gameLibrary) addGames(page *catalogPage, matches []games.Game, size int) {
+	for _, game := range matches {
+		title := game.Title
+		if page.gameScope != "" && game.FullTitle != "" {
+			title = game.FullTitle
+		}
+		entry := catalogEntry{row: browser.Row{Kind: "Game", Title: title}, keepPage: true}
+		entry.play = func(ctx context.Context, actions <-chan input.Action, artwork image.Image) error {
+			return g.launch(ctx, actions, game, artwork)
+		}
+		entry.row.Detail = g.labels[game.SystemID]
+		if entry.row.Detail == "" {
+			entry.row.Detail = game.SystemID
+		}
+		if game.HasCover {
+			entry.artID = "game:" + game.ID
+			entry.artPreview = image.Pt(size, size)
+			entry.artContain = true
+			entry.art = func(ctx context.Context) (io.ReadCloser, error) { return g.catalog.Cover(ctx, game.ID) }
+		}
+		page.entries = append(page.entries, entry)
+	}
+}
+
 func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
 		results, err := g.catalog.Games(ctx, system, query, cursor)
@@ -73,9 +136,7 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 		page := catalogPage{title: g.labels[system]}
 		size := theme.GameCoverSize
 		if query == "" {
-			page.gallery = &filmgallery.Layout{HeaderSearch: true, Navigation: 1, Active: -1, Cards: filmgallery.Squares}
-			page.entries = []catalogEntry{g.search(system)}
-			page.initialFocus = 1
+			page = g.grid(page.title, system)
 			if len(results.Games) == 0 && cursor == "" && results.NextCursor == "" {
 				page.gallery.Empty = &filmempty.State{Heading: page.title, Title: "No games yet"}
 			}
@@ -83,24 +144,7 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 			page.gameScope = "Games"
 			size = theme.SearchSquareArt
 		}
-		for _, game := range results.Games {
-			entry := command(game.Title, func(ctx context.Context, actions <-chan input.Action) error {
-				return g.launch(ctx, actions, game.ID)
-			})
-			entry.keepPage = true
-			entry.row.Kind = "Game"
-			entry.row.Detail = g.labels[game.SystemID]
-			if entry.row.Detail == "" {
-				entry.row.Detail = game.SystemID
-			}
-			if game.HasCover {
-				entry.artID = "game:" + game.ID
-				entry.artPreview = image.Pt(size, size)
-				entry.artContain = true
-				entry.art = func(ctx context.Context) (io.ReadCloser, error) { return g.catalog.Cover(ctx, game.ID) }
-			}
-			page.entries = append(page.entries, entry)
-		}
+		g.addGames(&page, results.Games, size)
 		if next := results.NextCursor; next != "" && next != cursor {
 			more := link("More", "", g.list(system, query, next))
 			more.searchMore = query != ""
@@ -111,16 +155,22 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 	}
 }
 
-func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, id string) error {
+func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, game games.Game, artwork image.Image) error {
 	if g.client == nil {
 		return errors.New("Set up Moonlight and a Wolf host to play games.")
 	}
 	return withMoonlight(ctx, actions, false, func(session context.Context) error {
-		launch, err := g.catalog.Prepare(session, id, rand.Text())
+		var autosave bool
+		switch game.SystemID {
+		case "gb", "gbc", "gba", "n64", "nds":
+			autosave = g.autosave != nil && g.autosave.enabled
+		}
+		launch, err := g.catalog.Prepare(session, game.ID, rand.Text(), games.LaunchOptions{AutoSave: autosave})
 		if err != nil {
 			return err
 		}
-		// The service releases unused requests and leaves claimed sessions alone.
+		// Release this launch after Moonlight exits, even when Home
+		// cancelled the stream. The service owns the save and shutdown.
 		defer func() {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 			defer cancel()
@@ -129,6 +179,6 @@ func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, id
 		if err := session.Err(); err != nil {
 			return err
 		}
-		return g.client.Play(session, games.App{Name: launch.App})
+		return g.client.PlayGame(session, games.App{Name: launch.App}, game.Title, artwork)
 	})
 }

@@ -35,6 +35,7 @@ type Options struct {
 	PlayMusicVideo       musicVideoPlayer
 	Games                *games.Client
 	GameCatalog          games.Catalog
+	GameAutosavePath     string
 	Phone                string
 	AppearancePath       string
 	PlaybackDefaultsPath string
@@ -73,11 +74,18 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		enableSection(sections, home.Music, "iglo-music-player", "Browse your library, manage the queue and see what is playing.")
 		control = func(ctx context.Context, action input.Kind) error { return ControlMusic(ctx, options.Music, action) }
 	}
-	screenGames := gamesScreen{client: options.Games, catalog: options.GameCatalog}
+	if options.GameCatalog != nil {
+		enabled, err := readToggle(options.GameAutosavePath)
+		if err != nil {
+			log.Print("Could not read game autosave setting. Using Off.")
+		}
+		sources.gameAutosave = &gameAutosave{path: options.GameAutosavePath, enabled: enabled}
+	}
+	screenGames := gamesScreen{client: options.Games, catalog: options.GameCatalog, autosave: sources.gameAutosave}
 	if options.GameCatalog != nil {
 		media[home.Games] = screenGames.consoles
 		enableSection(sections, home.Games, "Games", "Choose a console or search for a game.")
-	} else if options.Games != nil {
+	} else if options.Games.HasWolfApps() {
 		media[home.Games] = screenGames.root
 		enableSection(sections, home.Games, "Wolf", "Pair Moonlight and launch games offered by Wolf.")
 	}
@@ -100,6 +108,9 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		return err
 	}
 	pages := settingsPages(sections, options)
+	if sources.gameAutosave != nil {
+		addGameAutosave(&pages, sources.gameAutosave)
+	}
 	brightness := readTVBrightness(options)
 	if options.IdleDisplay == nil {
 		return run(ctx, screen, actions, sections, time.Now, options.Play, media, control, look, sources, pages, playback, nil, brightness)
@@ -136,7 +147,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	frame := image.NewRGBA(display.Bounds())
 	var view home.View
-	pane := settingsPane{pages: preferences, look: &look, musicVideo: sources.musicVideo != nil, playback: playback, idle: idle, brightness: brightness, now: now, control: control,
+	pane := settingsPane{pages: preferences, gameAutosave: sources.gameAutosave, look: &look, musicVideo: sources.musicVideo != nil, playback: playback, idle: idle, brightness: brightness, now: now, control: control,
 		notice: func(message string) { shell.DrawNotice(frame, message) }}
 	if sources.music != nil {
 		pane.pairPhone = func(ctx context.Context) (bool, error) {

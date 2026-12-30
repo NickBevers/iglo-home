@@ -272,3 +272,29 @@ func TestTVBrightnessCoalescesQuickArrowPresses(t *testing.T) {
 		t.Fatalf("extra requests: %d, remembered level: %d", len(sent), readTVBrightness(options).level)
 	}
 }
+
+func TestGameAutosavePreference(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "game-autosave")
+	enabled, err := readToggle(path)
+	if err != nil || enabled {
+		t.Fatalf("new preference is %v, %v", enabled, err)
+	}
+	pref := &gameAutosave{path: path}
+	pane := settingsPane{pages: settingsPages(sections, Options{}), look: &appearance{}, gameAutosave: pref, now: time.Now}
+	addGameAutosave(&pane.pages, pref)
+	for _, want := range []bool{true, false} {
+		actions := make(chan input.Action, 3)
+		actions <- input.Action{Kind: input.Right}
+		actions <- input.Action{Kind: input.OK}
+		actions <- input.Action{Kind: input.OK, Repeat: true}
+		close(actions)
+		screen := imagedisplay.New()
+		if _, err := pane.run(t.Context(), screen, image.NewRGBA(display.Bounds()), actions, settings.Games); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := readToggle(path)
+		if err != nil || saved != want || pref.enabled != want {
+			t.Fatalf("wanted %v, stored %v, current %v, error %v", want, saved, pref.enabled, err)
+		}
+	}
+}

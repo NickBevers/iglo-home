@@ -19,7 +19,23 @@ const (
 	Text      Kind = "text"
 )
 
+type Source string
+
+const (
+	CEC            Source = "CEC remote"
+	ControllerMode Source = "controller mode button"
+	LinuxKey       Source = "Linux input key"
+)
+
+func (s Source) String() string {
+	if s == "" {
+		return "unknown"
+	}
+	return string(s)
+}
+
 type Action struct {
+	Source Source
 	Kind   Kind
 	Text   string
 	Repeat bool

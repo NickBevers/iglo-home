@@ -483,7 +483,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				continue
 			}
 			before := route.search.keyFocus()
-			route.updateSearch(result.page, result.err)
+			route.updateSearch(result.page, result.err, searchScreen)
 			art.sync(ctx, route)
 			state := route.searchView(section, art.thumbs)
 			damage := searchScreen.DrawInput(c.frame, before, state, true)

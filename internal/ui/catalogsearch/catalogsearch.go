@@ -131,7 +131,7 @@ func (s *Screen) DrawResultFocus(dst *image.RGBA, before View, view View) []imag
 			box := view.Layout.cards[i].Sub(image.Pt(0, view.Layout.Scroll(view.Selected)))
 			if box.In(resultsBounds) {
 				row := view.Rows[i]
-				s.drawCard(dst, box, row, view.Art[row.ArtKey], i == view.Focus)
+				s.drawCard(dst, box, row, view.Art[row.ArtKey], i == view.Focus, view.Layout.titles[i])
 				damage = append(damage, box)
 			}
 		}
@@ -154,13 +154,13 @@ func (s *Screen) drawCards(dst *image.RGBA, view View, key string) []image.Recta
 		if !box.In(resultsBounds) {
 			continue
 		}
-		s.drawCard(dst, box, view.Rows[i], view.Art[view.Rows[i].ArtKey], i == view.Focus)
+		s.drawCard(dst, box, view.Rows[i], view.Art[view.Rows[i].ArtKey], i == view.Focus, view.Layout.titles[i])
 		damage = append(damage, box)
 	}
 	return damage
 }
 
-func (s *Screen) drawCard(dst *image.RGBA, box image.Rectangle, row browser.Row, cover image.Image, focused bool) {
+func (s *Screen) drawCard(dst *image.RGBA, box image.Rectangle, row browser.Row, cover image.Image, focused bool, titleLines []string) {
 	border, fill, width := theme.DashboardBorder, theme.SelectedSurface, theme.HintCapBorder
 	if focused {
 		border, fill, width = theme.Focus, theme.FocusSurface, theme.FocusRing
@@ -188,6 +188,18 @@ func (s *Screen) drawCard(dst *image.RGBA, box image.Rectangle, row browser.Row,
 		labelX = slot.Max.X + theme.SearchCardGap
 	}
 	clip := dst.SubImage(image.Rect(labelX, content.Min.Y, content.Max.X, content.Max.Y)).(*image.RGBA)
+	if len(titleLines) != 0 {
+		height := gameTitleHeight(row, len(titleLines))
+		y := content.Min.Y + (content.Dy()-height)/2 + theme.StatusSize
+		for _, line := range titleLines {
+			s.bold.Draw(clip, image.Pt(labelX, y), theme.StatusSize, theme.Text, line)
+			y += theme.SearchGameTitleLine
+		}
+		if row.Detail != "" {
+			s.fonts.Draw(clip, image.Pt(labelX, y), theme.MinText, theme.Secondary, fit(s.fonts, theme.MinText, clip.Bounds().Dx(), row.Detail))
+		}
+		return
+	}
 	at := image.Pt(labelX, s.fonts.CenteredBaseline(theme.StatusSize, (box.Min.Y+box.Max.Y)/2, row.Title))
 	if row.Detail != "" {
 		at.Y -= theme.MinText / 2

@@ -27,7 +27,7 @@ var photos = sync.OnceValue(func() map[string]image.Image {
 
 func load(dir, extension string, decode func(io.Reader) (image.Image, error)) map[string]image.Image {
 	images := make(map[string]image.Image)
-	for _, id := range []string{"gb", "gbc", "gba", "n64", "gc"} {
+	for _, id := range []string{"gb", "gbc", "gba", "n64", "gc", "nds"} {
 		file, err := assets.Open(dir + id + extension)
 		if err != nil {
 			continue

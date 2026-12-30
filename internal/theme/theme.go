@@ -264,9 +264,18 @@ const (
 	GameConsoleLogoWidth   = 230
 	GameConsoleLogoHeight  = 56
 	GameConsoleLogoInset   = 12
+	GameHistoryIconSize    = 168
+	GameHistoryGap         = 40
 )
 
-var GameConsoleLogoSurface = color.RGBA{R: 228, G: 233, B: 240, A: 255}
+var (
+	GameConsoleSurface      = color.RGBA{R: 159, G: 26, B: 38, A: 255}
+	GameConsoleFocusSurface = color.RGBA{R: 200, G: 31, B: 42, A: 255}
+	GameConsoleDetail       = color.RGBA{R: 255, G: 228, B: 222, A: 255}
+	GameConsoleLogoSurface  = color.RGBA{R: 228, G: 233, B: 240, A: 255}
+	GameHistorySurface      = color.RGBA{R: 61, G: 65, B: 72, A: 255}
+	GameHistoryFocusSurface = color.RGBA{R: 84, G: 88, B: 96, A: 255}
+)
 
 // Film galleries place artwork above two lines of readable metadata.
 const (

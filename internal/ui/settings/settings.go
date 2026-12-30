@@ -39,11 +39,13 @@ const (
 	PlaybackDefaults
 	PairPhone
 	Brightness
+	GameAutosave
 )
 
 type Row struct {
 	Label, Detail, Value string
 	Accent, Badge        bool
+	Toggle               *bool
 	Target               Page
 }
 
@@ -286,7 +288,11 @@ func (s *Screen) DrawContent(dst *image.RGBA, pages Pages, view View, appearance
 				s.preferenceRow(dst, box, view.InContent && !view.HeaderFocused && view.ContentRow == action)
 				content := box.Inset(theme.SettingsRowPad)
 				s.rowLabel(dst, content, row.Label, row.Detail)
-				s.line(s.bold, dst, content, theme.SettingsBodyText, theme.Focus, "Open", true)
+				if row.Toggle != nil {
+					s.toggleSwitch(dst, box, *row.Toggle)
+				} else {
+					s.line(s.bold, dst, content, theme.SettingsBodyText, theme.Focus, "Open", true)
+				}
 				y = box.Max.Y + theme.SettingsGroupGap
 				action++
 			}

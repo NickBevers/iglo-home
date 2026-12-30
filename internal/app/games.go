@@ -3,14 +3,16 @@ package app
 import (
 	"context"
 	"errors"
+	"log"
 
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 )
 
 type gamesScreen struct {
-	client  *games.Client
-	catalog games.Catalog
+	client   *games.Client
+	catalog  games.Catalog
+	autosave *gameAutosave
 }
 
 var errReturnHome = errors.New("return to home")
@@ -51,9 +53,13 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing boo
 	finished := make(chan error, 1)
 	go func() { finished <- run(session) }()
 	home := false
+	ending := false
 	for {
 		select {
 		case err := <-finished:
+			if !pairing && !ending {
+				log.Printf("Games: session ended without local stop, result %s", gameSessionResult(err, session.Err()))
+			}
 			if home && (err == nil || errors.Is(err, context.Canceled)) {
 				return errors.Join(errReturnHome, err)
 			}
@@ -65,13 +71,34 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing boo
 			switch {
 			case !ok:
 				actions = nil
+				ending = true
 				cancel()
+			case !pairing && action.Kind == input.Home && action.Source == input.ControllerMode:
+				// Guide presses during a stream must not end the game.
 			case action.Kind == input.Home:
-				home = true
+				if !pairing && !ending {
+					log.Printf("Games: Home requested, input %s", action.Source)
+				}
+				home, ending = true, true
 				cancel()
 			case action.Kind == input.Stop || pairing && action.Kind == input.Back:
+				if !pairing && !ending {
+					log.Printf("Games: Stop requested, input %s", action.Source)
+				}
+				ending = true
 				cancel()
 			}
 		}
+	}
+}
+
+func gameSessionResult(err, sessionErr error) string {
+	switch {
+	case sessionErr != nil:
+		return "context ended"
+	case err != nil:
+		return "failed"
+	default:
+		return "finished"
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -45,6 +46,40 @@ func testCatalog(t *testing.T, serve http.HandlerFunc) Catalog {
 	return client
 }
 
+func TestRecentGames(t *testing.T) {
+	c := testCatalog(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/gaming/tv/v1/recent" {
+			t.Errorf("history request: %s %s", r.Method, r.URL)
+		}
+		io.WriteString(w, `{"games":[{"id":"second","system_id":"gba","title":"Second","has_cover":true},{"id":"first","system_id":"gba","title":"First"}]}`)
+	})
+	items, err := c.(RecentCatalog).Recent(t.Context())
+	if err != nil || len(items) != 2 || items[0].ID != "second" || !items[0].HasCover || items[1].ID != "first" {
+		t.Fatalf("history: %v, %v", items, err)
+	}
+	old := testCatalog(t, http.NotFound)
+	if _, err := old.(RecentCatalog).Recent(t.Context()); !errors.Is(err, ErrRecentUnavailable) {
+		t.Fatalf("old service: %v", err)
+	}
+}
+
+func TestReleaseRetriesOnceOnServiceUnavailable(t *testing.T) {
+	var calls atomic.Int32
+	c := testCatalog(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || r.URL.Path != "/api/gaming/tv/v1/launches/this-session" {
+			t.Errorf("release request: %s %s", r.Method, r.URL)
+		}
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := c.Cancel(t.Context(), "this-session"); err != nil || calls.Load() != 2 {
+		t.Fatalf("release requests: %d, %v", calls.Load(), err)
+	}
+}
+
 func TestCatalogRequests(t *testing.T) {
 	c := testCatalog(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + strings.TrimPrefix(r.URL.EscapedPath(), "/api/gaming/tv/v1") {
@@ -57,7 +92,7 @@ func TestCatalogRequests(t *testing.T) {
 					t.Errorf("wrong query %v", q)
 				}
 			}
-			io.WriteString(w, `{"games":[{"id":"a/b","system_id":"gba","title":"Emerald","has_cover":true}],"next_cursor":"next"}`)
+			io.WriteString(w, `{"games":[{"id":"a/b","system_id":"gba","title":"Emerald","full_title":"Emerald (USA)","has_cover":true}],"next_cursor":"next"}`)
 		case "GET /games/a%2Fb/cover":
 			io.WriteString(w, "art")
 		case "POST /launches":
@@ -83,7 +118,7 @@ func TestCatalogRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, err := c.Games(ctx, "gba", "Pokémon + &", "a?b+c=")
-	if err != nil || len(page.Games) != 1 || page.Games[0] != (Game{"a/b", "gba", "Emerald", true}) || page.NextCursor != "next" {
+	if err != nil || len(page.Games) != 1 || page.Games[0] != (Game{ID: "a/b", SystemID: "gba", Title: "Emerald", FullTitle: "Emerald (USA)", HasCover: true}) || page.NextCursor != "next" {
 		t.Fatalf("page %v, %v", page, err)
 	}
 	cover, err := c.Cover(ctx, page.Games[0].ID)
@@ -95,7 +130,7 @@ func TestCatalogRequests(t *testing.T) {
 	if err != nil || string(data) != "art" {
 		t.Fatalf("cover %q, %v", data, err)
 	}
-	launch, err := c.Prepare(ctx, page.Games[0].ID, "request")
+	launch, err := c.Prepare(ctx, page.Games[0].ID, "request", LaunchOptions{})
 	if err != nil || launch != (Launch{"a?b", "Iglo game session"}) {
 		t.Fatalf("launch %v, %v", launch, err)
 	}
@@ -119,11 +154,11 @@ func TestCatalogFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	for code, want := range map[string]error{"host_offline": ErrHostOffline, "session_busy": ErrSessionBusy, "unsupported_console": ErrUnsupportedConsole, "core_missing": ErrCoreMissing, "game_missing": ErrGameMissing} {
-		if _, err := c.Prepare(t.Context(), code, "request"); !errors.Is(err, want) {
+		if _, err := c.Prepare(t.Context(), code, "request", LaunchOptions{}); !errors.Is(err, want) {
 			t.Errorf("%s returned %v", code, err)
 		}
 	}
-	if _, err := c.Prepare(t.Context(), "test-secret", "request"); err == nil || strings.Contains(err.Error(), "test-secret") {
+	if _, err := c.Prepare(t.Context(), "test-secret", "request", LaunchOptions{}); err == nil || strings.Contains(err.Error(), "test-secret") {
 		t.Error("unsafe error")
 	}
 }
@@ -201,5 +236,19 @@ func TestCatalogRejectedToken(t *testing.T) {
 		if _, err := c.Games(t.Context(), "", "game", ""); err != ErrTVToken {
 			t.Errorf("status %d returned %v", status, err)
 		}
+	}
+}
+
+func TestPrepareWithGameAutosave(t *testing.T) {
+	client := testCatalog(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["auto_save"] != true {
+			t.Errorf("launch did not opt in to autosave: %v, %v", body, err)
+		}
+		w.WriteHeader(http.StatusCreated)
+		io.WriteString(w, `{"id":"ready","app":"Iglo game session"}`)
+	})
+	if _, err := client.Prepare(t.Context(), "test-game", "request", LaunchOptions{AutoSave: true}); err != nil {
+		t.Fatal(err)
 	}
 }

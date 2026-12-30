@@ -73,6 +73,18 @@ func settingsPages(sections []home.Section, options Options) settings.Pages {
 	return pages
 }
 
+type gameAutosave struct {
+	path    string
+	enabled bool
+}
+
+func addGameAutosave(pages *settings.Pages, autosave *gameAutosave) {
+	pages.Sections[settings.Games] = append(pages.Sections[settings.Games], settings.Group{Rows: []settings.Row{{
+		Label: "Game autosave", Detail: "Save a checkpoint every minute in RetroArch games.",
+		Target: settings.GameAutosave, Toggle: &autosave.enabled,
+	}}})
+}
+
 func settingsService(label, detail string, configured bool) settings.Row {
 	status := "Setup needed"
 	if configured {

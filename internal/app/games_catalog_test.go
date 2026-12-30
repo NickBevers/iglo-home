@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"image"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -11,6 +14,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/browser"
 )
 
 type gameFixture struct {
@@ -41,7 +45,7 @@ func (f gameFixture) Games(_ context.Context, system, query, cursor string) (gam
 	return games.Page{Games: matches[1:]}, nil
 }
 
-func (f gameFixture) Prepare(_ context.Context, id, request string) (games.Launch, error) {
+func (f gameFixture) Prepare(_ context.Context, id, request string, _ games.LaunchOptions) (games.Launch, error) {
 	if request == "" {
 		return games.Launch{}, context.Canceled
 	}
@@ -56,9 +60,165 @@ func (f gameFixture) Cancel(ctx context.Context, id string) error {
 	return ctx.Err()
 }
 
+type recentFixture struct {
+	gameFixture
+	recent []games.Game
+	err    error
+}
+
+func (f *recentFixture) Recent(context.Context) ([]games.Game, error) {
+	return f.recent, f.err
+}
+
+func TestRecentCardNavigation(t *testing.T) {
+	screen := &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 20)}
+	actions := make(chan input.Action, 10)
+	done := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	go func() {
+		g := gamesScreen{catalog: &recentFixture{}}
+		_, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: actions}).run(ctx, "Games", g.consoles)
+		done <- err
+	}()
+	press := func(key input.Kind) { actions <- input.Action{Kind: key} }
+	y := theme.FilmGridTop + theme.MinText + theme.GameConsoleHeight/2
+	card := image.Rect(theme.Left, y, theme.Left+theme.GameConsoleInset+1, y+1)
+	historyFocused := func() bool {
+		frame := screen.Snapshot(card)
+		return frame.RGBAAt(theme.Left, y) == theme.Focus && frame.RGBAAt(theme.Left+theme.GameConsoleInset, y) == theme.GameHistoryFocusSurface
+	}
+	searchFocused := func() bool {
+		x, y := theme.SectionSearchLeft+1, theme.SectionHeaderCenterY
+		return screen.Snapshot(image.Rect(x, y, x+1, y+1)).RGBAAt(x, y) == theme.Focus
+	}
+	screen.waitForPage(t)
+	waitFor(t, "first gray card", historyFocused)
+	press(input.Right)
+	waitFor(t, "unfocused gray card", func() bool {
+		return screen.Snapshot(card).RGBAAt(theme.Left, y) == theme.GameHistorySurface
+	})
+	press(input.Left)
+	waitFor(t, "recent games", historyFocused)
+	press(input.Up)
+	waitFor(t, "search", searchFocused)
+	press(input.Down)
+	waitFor(t, "recent games after search", historyFocused)
+	press(input.OK)
+	screen.waitForPage(t)
+	waitFor(t, "empty recent games", searchFocused)
+	press(input.Back)
+	waitFor(t, "return to gray card", historyFocused)
+	press(input.Back)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRecentlyPlayed(t *testing.T) {
+	f := &recentFixture{gameFixture: gameFixture{launches: make(chan string, 3)}}
+	client, err := games.New(games.Options{
+		DirectHost: "games:48989", Executable: "true",
+		StreamHandoff: func(title string, _ image.Image, _ func() error) error {
+			f.launches <- title
+			return nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	picker, err := (gamesScreen{client: client, catalog: f}).consoles(t.Context())
+	if err != nil || picker.gallery.Navigation != 1 || picker.entries[0].row.Title != "Search" || picker.initialFocus != 1 {
+		t.Fatalf("picker: %v, %v", picker, err)
+	}
+	card := picker.entries[picker.initialFocus]
+	if card.row.Kind != browser.RecentGames || card.row.Title != "Recently played" || picker.entries[2].row.ConsoleID != "gba" {
+		t.Fatalf("first card: %+v", card.row)
+	}
+	open := card.open
+	empty, err := open(t.Context())
+	if err != nil || empty.gallery.Empty == nil || empty.gallery.Empty.Title != "No games played yet" {
+		t.Fatalf("empty history: %v, %v", empty, err)
+	}
+	f.err = games.ErrRecentUnavailable
+	older, err := open(t.Context())
+	if err != nil || older.gallery.Empty == nil || older.gallery.Empty.Title != games.ErrRecentUnavailable.Error() {
+		t.Fatalf("older service: %v, %v", older, err)
+	}
+	f.err = nil
+	f.recent = []games.Game{
+		{ID: "second", SystemID: "gba", Title: "Second", HasCover: true},
+		{ID: "removed", SystemID: "gone", Title: "Missing"},
+		{ID: "second", SystemID: "gba", Title: "Duplicate"},
+		{ID: "first", SystemID: "gba", Title: "First"},
+	}
+	page, err := open(t.Context())
+	if err != nil || len(page.entries) != 3 || page.entries[2].row.Title != "First" {
+		t.Fatalf("recent games: %v, %v", page, err)
+	}
+	entry := page.entries[page.initialFocus]
+	if entry.row.Detail != "Game Boy Advance" || entry.artID != "game:second" || entry.art == nil || !entry.keepPage {
+		t.Fatalf("recent tile: %+v", entry.row)
+	}
+	if err := entry.play(t.Context(), nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"second", "Second", "prepared"} {
+		assertReceived(t, f.launches, want)
+	}
+}
+
+func TestHomeReleasesTheDirectLaunchAfterMoonlightExits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "moonlight-qt")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexec sleep 30\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	f := gameFixture{launches: make(chan string, 4)}
+	client, err := games.New(games.Options{
+		DirectHost: "games:48989", Executable: path,
+		StreamHandoff: func(_ string, _ image.Image, run func() error) error {
+			f.launches <- "starting"
+			err := run()
+			f.launches <- "restored"
+			return err
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	actions := make(chan input.Action)
+	done := make(chan error, 1)
+	go func() {
+		done <- (gamesScreen{client: client, catalog: f}).launch(ctx, actions, games.Game{ID: "second"}, nil)
+	}()
+	assertReceived(t, f.launches, "second")
+	assertReceived(t, f.launches, "starting")
+	actions <- input.Action{Kind: input.Home, Source: input.ControllerMode}
+	select {
+	case actions <- input.Action{Kind: input.Home, Source: input.CEC}:
+	case err := <-done:
+		t.Fatalf("the controller mode button ended the stream: %v", err)
+	case <-ctx.Done():
+		t.Fatal("the game stopped processing inputs")
+	}
+	if err := <-done; !errors.Is(err, errReturnHome) {
+		t.Fatalf("Home: %v", err)
+	}
+	assertReceived(t, f.launches, "restored")
+	assertReceived(t, f.launches, "prepared")
+}
+
 func TestGamesReturnToTileAndSearch(t *testing.T) {
 	f := gameFixture{queries: make(chan string, 10), launches: make(chan string, 20)}
-	client, err := games.New(games.Options{Host: "wolf", Executable: "true", Handoff: func(func() error) error { f.launches <- "stream"; return nil }})
+	client, err := games.New(games.Options{
+		Host: "wolf", Executable: "true",
+		StreamHandoff: func(title string, _ image.Image, _ func() error) error {
+			f.launches <- title
+			return nil
+		},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +246,7 @@ func TestGamesReturnToTileAndSearch(t *testing.T) {
 		for range 2 {
 			press(input.OK)
 			assertReceived(t, f.launches, "second")
-			assertReceived(t, f.launches, "stream")
+			assertReceived(t, f.launches, "Second")
 			assertReceived(t, f.launches, "prepared")
 			frame()
 		}
@@ -152,8 +312,20 @@ func TestGamesPicker(t *testing.T) {
 		t.Fatalf("missing console: %v, %v", matches, err)
 	}
 	assertReceived(t, f.queries, "/game/")
+	direct, err := games.New(games.Options{DirectHost: "games:48989"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err = (gamesScreen{catalog: f, client: direct}).consoles(t.Context())
+	if err != nil || page.gallery.Navigation != 1 || page.entries[0].row.Title != "Search" || page.entries[page.initialFocus].row.ConsoleID != "gba" {
+		t.Fatalf("direct games picker: %v, %v", page, err)
+	}
 	f.offline = true
-	page, err = (gamesScreen{catalog: f, client: &games.Client{}}).consoles(t.Context())
+	wolf, err := games.New(games.Options{Host: "wolf"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err = (gamesScreen{catalog: f, client: wolf}).consoles(t.Context())
 	if err != nil || page.entries[0].row.Title != "Wolf apps" || page.entries[0].open == nil || !page.entries[page.initialFocus].reload {
 		t.Fatalf("missing Wolf fallback: %v, %v", page, err)
 	}
@@ -162,7 +334,7 @@ func TestGamesPicker(t *testing.T) {
 func TestGameSearchRejectedToken(t *testing.T) {
 	route := catalogRoute{page: catalogPage{gameScope: "All consoles"}, search: &catalogSearch{}, query: "game"}
 	route.clearSearch()
-	route.updateSearch(catalogPage{}, games.ErrTVToken)
+	route.updateSearch(catalogPage{}, games.ErrTVToken, nil)
 	if view := route.searchView("Games", nil); view.Notice != games.ErrTVToken.Error() || view.Key < 0 {
 		t.Fatalf("missing token guidance or keyboard focus: %+v", view)
 	}

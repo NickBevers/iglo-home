@@ -6,6 +6,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
+	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/consolelogo"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
@@ -37,6 +38,9 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 	if layout.Cards == Squares {
 		return s.drawGameCard(viewport, box, row, cover, focused)
 	}
+	if layout.Cards == Consoles && row.Kind == browser.RecentGames {
+		return s.drawRecentGames(viewport, box, row.Title, focused)
+	}
 	if layout.Cards == Consoles && row.ConsoleID != "" {
 		return s.drawConsoleCard(viewport, box, row, focused)
 	}
@@ -46,18 +50,39 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 	return s.drawArtCard(viewport, box, row, cover, artHeight, focused, layout.Cards == Landscape).Intersect(viewport.Bounds())
 }
 
+func (s *Screen) drawRecentGames(dst *image.RGBA, box image.Rectangle, title string, focused bool) image.Rectangle {
+	if focused {
+		paint.Outlined(dst, box, theme.RowRadius, theme.FocusRing, theme.Focus, theme.GameHistoryFocusSurface)
+	} else {
+		paint.Rounded(dst, box, theme.RowRadius, theme.GameHistorySurface)
+	}
+	center := box.Min.Add(box.Size().Div(2))
+	size := theme.GameHistoryIconSize
+	top := center.Y - (size+theme.GameHistoryGap+theme.FilmLabelSize)/2
+	if icons, err := brandicon.Load(); err == nil {
+		icons.Draw(dst, image.Rect(center.X-size/2, top, center.X+size/2, top+size), brandicon.Games)
+	}
+	y := top + size + theme.GameHistoryGap + theme.FilmLabelSize/2
+	at := image.Pt(center.X-s.bold.Width(theme.FilmLabelSize, title)/2, s.bold.CenteredBaseline(theme.FilmLabelSize, y, title))
+	s.bold.Draw(dst, at, theme.FilmLabelSize, theme.Text, title)
+	return box.Intersect(dst.Bounds())
+}
+
 func (s *Screen) drawConsoleCard(dst *image.RGBA, box image.Rectangle, row browser.Row, focused bool) image.Rectangle {
-	surface(dst, box, focused)
+	if focused {
+		paint.Outlined(dst, box, theme.RowRadius, theme.FocusRing, theme.Focus, theme.GameConsoleFocusSurface)
+	} else {
+		paint.Rounded(dst, box, theme.RowRadius, theme.GameConsoleSurface)
+	}
 	area := box.Inset(theme.GameConsoleInset)
 	photo := image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Min.Y+theme.GameConsolePhotoHeight)
-	paint.Rounded(dst, photo, theme.RowRadius, theme.Background)
 	consolelogo.DrawPhoto(dst, photo.Inset(theme.GameConsoleLogoInset), row.ConsoleID)
 	logoTop := photo.Max.Y + theme.GameConsoleInset/2
 	logo := image.Rect(area.Min.X, logoTop, area.Min.X+theme.GameConsoleLogoWidth, logoTop+theme.GameConsoleLogoHeight)
 	consolelogo.DrawLogo(dst, logo, row.ConsoleID)
 	titleBaseline := logo.Max.Y + theme.FilmLabelSize + theme.GameConsoleInset/2
 	lineFace(s.bold, dst, area, titleBaseline, theme.FilmLabelSize, row.Title, theme.Text)
-	s.line(dst, area, titleBaseline+theme.MinText+theme.GameConsoleInset/3, theme.MinText, row.Detail, true)
+	s.lineInk(dst, area, titleBaseline+theme.MinText+theme.GameConsoleInset/3, theme.MinText, row.Detail, theme.GameConsoleDetail)
 	return box.Intersect(dst.Bounds())
 }
 

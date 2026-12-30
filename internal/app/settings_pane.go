@@ -15,17 +15,18 @@ import (
 )
 
 type settingsPane struct {
-	screen     *settings.Screen
-	pages      settings.Pages
-	look       *appearance
-	musicVideo bool
-	playback   *playbackDefaults
-	idle       *oledcare.Screen
-	brightness *tvBrightness
-	now        func() time.Time
-	control    func(context.Context, input.Kind) error
-	notice     func(string)
-	pairPhone  func(context.Context) (bool, error)
+	screen       *settings.Screen
+	pages        settings.Pages
+	gameAutosave *gameAutosave
+	look         *appearance
+	musicVideo   bool
+	playback     *playbackDefaults
+	idle         *oledcare.Screen
+	brightness   *tvBrightness
+	now          func() time.Time
+	control      func(context.Context, input.Kind) error
+	notice       func(string)
+	pairPhone    func(context.Context) (bool, error)
 }
 
 func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *image.RGBA, actions <-chan input.Action, section int) (bool, error) {
@@ -236,6 +237,18 @@ func (p *settingsPane) apply(ctx context.Context, view settings.View, action inp
 			return true, err.Error()
 		}
 		return false, ""
+	}
+	if view.InContent && view.Page == settings.Overview && view.Selected == settings.Games && action.Kind == input.OK && p.gameAutosave != nil {
+		targets := p.pages.Actions(view.Selected)
+		if view.ContentRow < len(targets) && targets[view.ContentRow] == settings.GameAutosave {
+			if !action.Repeat {
+				if err := togglePreference(p.gameAutosave.path, &p.gameAutosave.enabled); err != nil {
+					return true, "Could not save game autosave setting."
+				}
+				return true, ""
+			}
+			return true, ""
+		}
 	}
 	if view.InContent && view.Page == settings.Appearance && action.Kind == input.OK && !action.Repeat {
 		var err error

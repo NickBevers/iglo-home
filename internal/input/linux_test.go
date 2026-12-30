@@ -27,6 +27,8 @@ func TestEvdevKeys(t *testing.T) {
 		{0x130, 1, Action{Kind: OK}},
 		{0x130, 2, Action{}},
 		{0x131, 1, Action{Kind: Back}},
+		{0x13c, 1, Action{Kind: Home, Source: ControllerMode}},
+		{172, 1, Action{Kind: Home, Source: LinuxKey}},
 		{164, 1, Action{Kind: PlayPause}},
 		{164, 2, Action{}},
 		{30, 1, Action{Kind: Text, Text: "a"}},
@@ -130,6 +132,7 @@ func TestCECAddressAndKeyRepeat(t *testing.T) {
 		{[]byte{0x04, cecKeyPressed, 0x00}, 430 * time.Millisecond, Action{}},
 		{[]byte{0x04, cecKeyPressed, 0x00}, 2 * time.Second, Action{Kind: OK}},
 		{[]byte{0x04, cecKeyPressed, 0x0d}, 2 * time.Second, Action{Kind: Back}},
+		{[]byte{0x04, cecKeyPressed, 0x09}, 3 * time.Second, Action{Kind: Home, Source: CEC}},
 	} {
 		got := c.message(step.payload, start+uint64(step.offset))
 		if got != step.want {

@@ -15,6 +15,7 @@ type Group struct {
 	Title   string
 	Count   int
 	Compact bool
+	Wide    bool
 }
 
 type heading struct {
@@ -27,9 +28,15 @@ type Layout struct {
 	cards    []image.Rectangle
 	headings []heading
 	lines    [][]int
+	titles   [][]string
+	wide     []bool
 }
 
 func NewLayout(groups []Group) Layout {
+	return newLayout(groups, nil)
+}
+
+func newLayout(groups []Group, gameTitle func(int, int) ([]string, int)) Layout {
 	layout := Layout{}
 	y := resultsBounds.Min.Y
 	w := (resultsBounds.Dx() - theme.SearchCardGap) / 2
@@ -45,15 +52,29 @@ func NewLayout(groups []Group) Layout {
 		if group.Compact {
 			h = theme.SearchEpisodeHeight
 		}
-		for remaining := group.Count; remaining > 0; remaining -= 2 {
-			line := []int{len(layout.cards)}
-			layout.cards = append(layout.cards, image.Rect(resultsBounds.Min.X, y, resultsBounds.Min.X+w, y+h))
-			if remaining > 1 {
-				line = append(line, len(layout.cards))
-				layout.cards = append(layout.cards, image.Rect(resultsBounds.Max.X-w, y, resultsBounds.Max.X, y+h))
+		columns, width := 2, w
+		if group.Wide {
+			columns, width = 1, resultsBounds.Dx()
+		}
+		for remaining := group.Count; remaining > 0; remaining -= columns {
+			var line []int
+			rowHeight := h
+			for column := range min(columns, remaining) {
+				index := len(layout.cards)
+				x := resultsBounds.Min.X + column*(width+theme.SearchCardGap)
+				var title []string
+				if group.Wide && gameTitle != nil {
+					var titleHeight int
+					title, titleHeight = gameTitle(index, width)
+					rowHeight = max(rowHeight, titleHeight)
+				}
+				layout.titles = append(layout.titles, title)
+				layout.cards = append(layout.cards, image.Rect(x, y, x+width, y+rowHeight))
+				line = append(line, index)
 			}
 			layout.lines = append(layout.lines, line)
-			y += h + theme.SearchCardGap
+			layout.wide = append(layout.wide, group.Wide)
+			y += rowHeight + theme.SearchCardGap
 		}
 		y += theme.SearchGroupGap
 	}
@@ -74,6 +95,9 @@ func (l Layout) Move(index int, kind input.Kind) int {
 			}
 			return items[column-1]
 		case input.Right:
+			if l.wide[line] && line+1 < len(l.lines) {
+				return l.lines[line+1][0]
+			}
 			return items[min(column+1, len(items)-1)]
 		case input.Up:
 			if line > 0 {
