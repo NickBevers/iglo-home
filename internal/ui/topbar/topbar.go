@@ -16,17 +16,25 @@ const root = "Home"
 func DrawLocation(dst *image.RGBA, fonts *text.Fonts, section string) image.Rectangle {
 	damage := image.Rect(theme.Left, theme.SafeY, theme.Left+theme.HeaderWidth, theme.HeaderBaseline+theme.HeaderSpacing)
 	paint.Fill(dst, damage, theme.Background)
-	at := image.Pt(theme.Left, theme.HeaderBaseline)
 	if section == "" {
-		fonts.Draw(dst, at, theme.HeaderSize, theme.Text, root)
-		return damage
+		WriteLocation(dst, fonts)
+	} else {
+		WriteLocation(dst, fonts, section)
 	}
-	fonts.Draw(dst, at, theme.HeaderSize, theme.Secondary, root)
-	at.X += fonts.Width(theme.HeaderSize, root)
-	fonts.Draw(dst, at, theme.HeaderSize, theme.Secondary, theme.Separator)
-	at.X += fonts.Width(theme.HeaderSize, theme.Separator)
-	fonts.Draw(dst, at, theme.HeaderSize, theme.Text, section)
 	return damage
+}
+
+// WriteLocation draws Home and the open pages over whatever is there.
+func WriteLocation(dst *image.RGBA, fonts *text.Fonts, pages ...string) {
+	at, label := image.Pt(theme.Left, theme.HeaderBaseline), root
+	for _, page := range pages {
+		fonts.Draw(dst, at, theme.HeaderSize, theme.Secondary, label)
+		at.X += fonts.Width(theme.HeaderSize, label)
+		fonts.Draw(dst, at, theme.HeaderSize, theme.Secondary, theme.Separator)
+		at.X += fonts.Width(theme.HeaderSize, theme.Separator)
+		label = page
+	}
+	fonts.Draw(dst, at, theme.HeaderSize, theme.Text, label)
 }
 
 // DrawTime draws the date and the time against the right edge.
@@ -44,13 +52,32 @@ func DrawCatalogTime(dst *image.RGBA, fonts, bold *text.Fonts, now time.Time) im
 	return drawTime(dst, fonts, bold, theme.StatusSize, now, theme.SectionHeaderRight, true)
 }
 
-func drawTime(dst *image.RGBA, fonts, clockFont *text.Fonts, clockSize int, now time.Time, right int, section bool) image.Rectangle {
+// SectionTimeBounds is what DrawSectionTime paints.
+func SectionTimeBounds() image.Rectangle {
+	return timeBounds(theme.SectionHeaderRight, true)
+}
+
+// WriteSectionTime is DrawSectionTime over whatever is there.
+func WriteSectionTime(dst *image.RGBA, fonts *text.Fonts, now time.Time) {
+	writeTime(dst, fonts, fonts, theme.ClockSize, now, theme.SectionHeaderRight, true)
+}
+
+func timeBounds(right int, section bool) image.Rectangle {
 	left := right - theme.ClockWidth
 	if section {
 		left = theme.SectionMetadataRight - (theme.ClockWidth - theme.FilmClockWidth)
 	}
-	damage := image.Rect(left, theme.SafeY, right, theme.HeaderBaseline+theme.HeaderSpacing)
+	return image.Rect(left, theme.SafeY, right, theme.HeaderBaseline+theme.HeaderSpacing)
+}
+
+func drawTime(dst *image.RGBA, fonts, clockFont *text.Fonts, clockSize int, now time.Time, right int, section bool) image.Rectangle {
+	damage := timeBounds(right, section)
 	paint.Fill(dst, damage, theme.Background)
+	writeTime(dst, fonts, clockFont, clockSize, now, right, section)
+	return damage
+}
+
+func writeTime(dst *image.RGBA, fonts, clockFont *text.Fonts, clockSize int, now time.Time, right int, section bool) {
 	clock := now.Format(theme.ClockFormat)
 	x := right - clockFont.Width(clockSize, clock)
 	clockY, dateY := theme.HeaderBaseline, theme.HeaderBaseline
@@ -65,5 +92,4 @@ func drawTime(dst *image.RGBA, fonts, clockFont *text.Fonts, clockSize int, now 
 		x = theme.SectionMetadataRight - fonts.Width(theme.DateSize, date)
 	}
 	fonts.Draw(dst, image.Pt(x, dateY), theme.DateSize, theme.Secondary, date)
-	return damage
 }

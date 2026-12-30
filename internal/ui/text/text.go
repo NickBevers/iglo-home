@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"sort"
 	"strings"
 
 	"golang.org/x/image/font"
@@ -93,6 +94,30 @@ func (f *Fonts) Wrap(size, width int, label string) []string {
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+// fitLimit is more characters than any line shows. A much longer label would
+// overflow the fixed point width.
+const fitLimit = 1024
+
+// Fit shortens label with an ellipsis until it is no wider than width.
+func (f *Fonts) Fit(size, width int, label string) string {
+	characters := make([]rune, 0, min(len(label), fitLimit))
+	whole := true
+	for _, r := range label {
+		if len(characters) == fitLimit {
+			whole = false
+			break
+		}
+		characters = append(characters, r)
+	}
+	if whole && f.Width(size, label) <= width {
+		return label
+	}
+	kept := sort.Search(len(characters), func(n int) bool {
+		return f.Width(size, string(characters[:n+1])+"…") > width
+	})
+	return string(characters[:kept]) + "…"
 }
 
 func (f *Fonts) Draw(dst *image.RGBA, baseline image.Point, size int, ink color.RGBA, label string) {

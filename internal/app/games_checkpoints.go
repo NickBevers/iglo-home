@@ -8,6 +8,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/ui/eventscene"
 )
 
 // gameExtrasLimit is how long OK on a game may wait before it just starts.
@@ -20,6 +21,7 @@ type openPage struct {
 	loader  catalogLoader
 	replace bool
 	wait    pageWait
+	scene   *eventscene.State // on screen while loader runs
 }
 
 // pageWait says which keys a page takes while it loads. Home always works.
@@ -178,7 +180,7 @@ func (g gamesScreen) startPage(game games.Game, save games.Save, artwork image.I
 		page.entries = append(page.entries, start("point:"+point.ID, name, g.when(point.Created), point.ID))
 	}
 	if len(found.events) > 0 {
-		entry := link("Events", "", g.events(game))
+		entry := link("Events", "", g.events(game, artwork))
 		entry.key = "events"
 		page.entries = append(page.entries, entry)
 	}

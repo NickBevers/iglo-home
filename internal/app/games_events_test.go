@@ -24,7 +24,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
-	"github.com/NickBevers/iglo-home/internal/ui/text"
+	"github.com/NickBevers/iglo-home/internal/ui/eventscene"
 )
 
 type extrasFixture struct {
@@ -468,11 +468,12 @@ func TestGameEventAndRestore(t *testing.T) {
 			r.expect("preview g e")
 			// Neither Right nor a held OK may confirm.
 			confirmable()
-			r.press(input.Action{Kind: input.Right})
+			r.actions <- input.Action{Kind: input.Right} // nothing to draw
 			r.press(input.Action{Kind: input.OK, Repeat: true})
 			r.page(input.OK) // apply, then the note
 			r.expect("apply g e digest")
 			// Done returns to the events, which load again.
+			confirmable()
 			r.page(input.OK)
 			r.page(input.OK)
 			r.expect("preview g e")
@@ -603,20 +604,22 @@ func TestLongestPreviewFits(t *testing.T) {
 	sentence := func(n int) string { return strings.Repeat("Adds one rare gift ticket to your bag. ", 4)[:n-1] + "." }
 	f := testExtras()
 	g := testGames(t, f)
-	g.catalog = longPreview{f, games.EventPreview{Title: "Ticket", Collect: sentence(120),
-		Changes: []string{sentence(100), sentence(100), sentence(100), sentence(100)}}}
-	page, err := g.preview(games.Game{ID: "g"}, "e")(t.Context())
+	preview := games.EventPreview{Title: strings.Repeat("Ticket ", 8) + "Gift", Collect: sentence(120),
+		Changes: []string{sentence(100), sentence(100), sentence(100), sentence(100)}}
+	g.catalog = longPreview{f, preview}
+	page, err := g.preview(games.Game{ID: "g"}, eventscene.State{Events: []eventscene.Event{{ID: "e"}}}, nil)(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
-	fonts, err := text.New()
+	if !slices.Equal(page.scene.Lines, preview.Changes) || page.scene.Collect != preview.Collect {
+		t.Fatal("the dialog misses a change or where to collect")
+	}
+	screen, err := eventscene.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	width := theme.Right - (theme.Left + theme.BrowserListWidth + theme.BrowserGutter)
-	fit := (theme.BodyBottom-theme.BrowserRowsY-theme.BrowserDetailSize-1)/theme.BrowserDetailLine + 1
-	if lines := fonts.Wrap(theme.BrowserDetailSize, width, page.entries[0].row.Summary); fit != 12 || len(lines) > fit {
-		t.Fatalf("%d lines, %d fit", len(lines), fit)
+	if !screen.Fits(eventscene.View{State: *page.scene}) {
+		t.Fatal("the dialog clips its text")
 	}
 }
 
@@ -966,19 +969,23 @@ func TestGameBackKeepsTheReservation(t *testing.T) {
 // confirmable waits until a confirm page takes OK.
 func confirmable() { time.Sleep(confirmDelay + 50*time.Millisecond) }
 
-// pressOnShow presses Right and OK while a chosen frame is still being painted.
-// The frame that Right asks for then stalls for longer than the confirm delay.
+// pressOnShow presses keys and OK while a chosen frame is still being painted.
+// The frame that the first key asks for then stalls for longer than the confirm
+// delay.
 type pressOnShow struct {
 	*catalogPaintDisplay
 	after   atomic.Int32
 	actions chan input.Action
+	keys    []input.Kind
 }
 
 func (d *pressOnShow) Present(frame *image.RGBA, regions ...image.Rectangle) error {
-	if len(regions) == 1 && regions[0] == display.Bounds() {
+	if d.after.Load() == 0 || len(regions) == 1 && regions[0] == display.Bounds() {
 		switch d.after.Add(-1) {
 		case 0:
-			d.actions <- input.Action{Kind: input.Right}.Now()
+			for _, key := range d.keys {
+				d.actions <- input.Action{Kind: key}.Now()
+			}
 			d.actions <- input.Action{Kind: input.OK}.Now()
 			time.Sleep(50 * time.Millisecond)
 		case -1:
@@ -1004,7 +1011,11 @@ func testQueuedOK(t *testing.T, filter bool) {
 			}
 			g := testGames(t, f)
 			screen := &pressOnShow{catalogPaintDisplay: &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 100)},
-				actions: make(chan input.Action, 20)}
+				actions: make(chan input.Action, 20), keys: []input.Kind{input.Right}}
+			if name == "apply" {
+				// Only a moved focus draws a frame in the event dialog.
+				screen.keys = []input.Kind{input.Left, input.Right}
+			}
 			r := extrasRun{t: t, screen: screen.catalogPaintDisplay, actions: screen.actions, done: make(chan error, 1), calls: f.calls}
 			root := func(context.Context) (catalogPage, error) {
 				entry := command("Emerald", func(context.Context, <-chan input.Action) error {
@@ -1036,7 +1047,11 @@ func testQueuedOK(t *testing.T, filter bool) {
 			if name == "apply" {
 				r.expect("preview g e")
 			}
-			r.frame() // the stalled one
+			if name == "restore" {
+				r.frame() // the stalled one
+			} else {
+				time.Sleep(confirmDelay + 100*time.Millisecond) // the stalled buttons
+			}
 			r.quiet()
 			r.actions <- input.Action{Kind: input.OK}.Now()
 			r.screen.waitForPage(t)
