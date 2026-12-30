@@ -100,7 +100,7 @@ func TestEvdevReadRecoversFromDroppedEvents(t *testing.T) {
 	if len(actions) != 2 {
 		t.Fatalf("got %d actions, want two after re-sync", len(actions))
 	}
-	if action := <-actions; action != (Action{Kind: Text, Text: "a"}) {
+	if action := <-actions; action.At.IsZero() || action != (Action{Kind: Text, Text: "a", At: action.At}) {
 		t.Errorf("first action = %+v, want lowercase a", action)
 	}
 	if action := <-actions; action.Kind != Up {

@@ -31,6 +31,9 @@ import (
 type catalogLoader func(context.Context) (catalogPage, error)
 type catalogAction func(context.Context, <-chan input.Action) error
 
+// confirmDelay gives time to read a confirm page before it takes OK.
+const confirmDelay = 500 * time.Millisecond
+
 type catalogPage struct {
 	gameScope     string
 	initialFocus  int
@@ -50,8 +53,8 @@ type catalogPage struct {
 	// start makes this a lookup only: it closes the page and runs.
 	start catalogAction
 	wait  pageWait
-	// confirms marks a page that changes a save. An OK queued before the page
-	// was on screen is not an answer to it.
+	// confirms marks a page that changes a save. It ignores OK for a moment,
+	// so a press made before the page was on screen is not an answer to it.
 	confirms      bool
 	title, notice string
 	entries       []catalogEntry
@@ -216,8 +219,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 
 	var refreshing bool
-	// unseen counts the keys that were queued before a confirm page showed.
-	var unseen int
+	// confirmAt is when a confirm page starts to take OK.
+	var confirmAt time.Time
 	var switchingTab bool
 	type categoryPosition struct {
 		loader       catalogLoader
@@ -701,7 +704,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return false, err
 			}
 			if route.page.confirms {
-				unseen = len(c.actions) + len(navigation.replay)
+				confirmAt = time.Now().Add(confirmDelay)
 			}
 		case result, ok := <-art.ready:
 			if !ok {
@@ -779,9 +782,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if action.Kind == input.Home {
 				return true, nil
 			}
-			if unseen > 0 {
-				unseen--
-				if action.Kind == input.OK {
+			if route.page.confirms && action.Kind == input.OK {
+				pressed := action.At
+				if pressed.IsZero() {
+					pressed = time.Now()
+				}
+				if pressed.Before(confirmAt) {
 					continue
 				}
 			}

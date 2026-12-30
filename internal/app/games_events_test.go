@@ -20,6 +20,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	imagedisplay "github.com/NickBevers/iglo-home/internal/display/image"
+	"github.com/NickBevers/iglo-home/internal/display/oledcare"
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
@@ -466,6 +467,7 @@ func TestGameEventAndRestore(t *testing.T) {
 			r.page(input.OK) // preview
 			r.expect("preview g e")
 			// Neither Right nor a held OK may confirm.
+			confirmable()
 			r.press(input.Action{Kind: input.Right})
 			r.press(input.Action{Kind: input.OK, Repeat: true})
 			r.page(input.OK) // apply, then the note
@@ -480,6 +482,7 @@ func TestGameEventAndRestore(t *testing.T) {
 			r.actions <- input.Action{Kind: input.Down}
 			r.page(input.OK) // backups
 			r.page(input.OK) // confirm
+			confirmable()
 			r.press(input.Action{Kind: input.OK, Repeat: true})
 			r.page(input.OK) // restore, then the note
 			r.expect("restore g b")
@@ -489,6 +492,7 @@ func TestGameEventAndRestore(t *testing.T) {
 			r.page(input.Back) // the backups load again
 			assertReceived(t, f.lists, "list")
 			r.page(input.OK) // confirm
+			confirmable()
 			r.page(input.OK) // restore, then the note
 			r.expect("restore g b")
 			for len(f.lists) > 0 {
@@ -866,6 +870,7 @@ func TestGameRestoreHoldsBack(t *testing.T) {
 	r.actions <- input.Action{Kind: input.Down}
 	r.page(input.OK) // backups
 	r.page(input.OK) // confirm
+	confirmable()
 	r.actions <- input.Action{Kind: input.OK}
 	r.frame() // loading
 	r.expect("restore g b")
@@ -958,7 +963,11 @@ func TestGameBackKeepsTheReservation(t *testing.T) {
 	}
 }
 
-// pressOnShow queues a key while a chosen frame is still being painted.
+// confirmable waits until a confirm page takes OK.
+func confirmable() { time.Sleep(confirmDelay + 50*time.Millisecond) }
+
+// pressOnShow presses Right and OK while a chosen frame is still being painted.
+// The frame that Right asks for then stalls for longer than the confirm delay.
 type pressOnShow struct {
 	*catalogPaintDisplay
 	after   atomic.Int32
@@ -966,13 +975,25 @@ type pressOnShow struct {
 }
 
 func (d *pressOnShow) Present(frame *image.RGBA, regions ...image.Rectangle) error {
-	if len(regions) == 1 && regions[0] == display.Bounds() && d.after.Add(-1) == 0 {
-		d.actions <- input.Action{Kind: input.OK}
+	if len(regions) == 1 && regions[0] == display.Bounds() {
+		switch d.after.Add(-1) {
+		case 0:
+			d.actions <- input.Action{Kind: input.Right}.Now()
+			d.actions <- input.Action{Kind: input.OK}.Now()
+			time.Sleep(50 * time.Millisecond)
+		case -1:
+			time.Sleep(confirmDelay + 100*time.Millisecond)
+		}
 	}
 	return d.catalogPaintDisplay.Present(frame, regions...)
 }
 
 func TestGameQueuedOKDoesNotConfirm(t *testing.T) {
+	t.Run("oled", func(t *testing.T) { testQueuedOK(t, true) })
+	t.Run("plain", func(t *testing.T) { testQueuedOK(t, false) })
+}
+
+func testQueuedOK(t *testing.T, filter bool) {
 	for name, want := range map[string]string{"apply": "apply g e digest", "restore": "restore g b"} {
 		t.Run(name, func(t *testing.T) {
 			f := testExtras()
@@ -993,8 +1014,16 @@ func TestGameQueuedOKDoesNotConfirm(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
+			// The TV can put this filter between the remote and the catalog.
+			var shown display.Display = screen
+			actions := (<-chan input.Action)(r.actions)
+			if filter {
+				care, filtered := oledcare.New(screen), make(chan input.Action, 32)
+				go care.Filter(ctx, actions, filtered)
+				shown, actions = care, filtered
+			}
 			go func() {
-				_, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions}).run(ctx, "Games", root)
+				_, err := (catalogContext{display: shown, frame: image.NewRGBA(display.Bounds()), actions: actions}).run(ctx, "Games", root)
 				r.done <- err
 			}()
 			r.screen.waitForPage(t)
@@ -1007,9 +1036,12 @@ func TestGameQueuedOKDoesNotConfirm(t *testing.T) {
 			if name == "apply" {
 				r.expect("preview g e")
 			}
+			r.frame() // the stalled one
 			r.quiet()
-			r.page(input.OK)
+			r.actions <- input.Action{Kind: input.OK}.Now()
+			r.screen.waitForPage(t)
 			r.expect(want)
+			r.quiet()
 		})
 	}
 }
