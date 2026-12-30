@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
@@ -11,6 +12,9 @@ import (
 type gamesScreen struct {
 	client  *games.Client
 	catalog games.Catalog
+	// Tests set these. Zero means the wall clock and two seconds.
+	now   func() time.Time
+	limit time.Duration
 }
 
 var errReturnHome = errors.New("return to home")

@@ -84,10 +84,11 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 			size = theme.SearchSquareArt
 		}
 		for _, game := range results.Games {
-			entry := command(game.Title, func(ctx context.Context, actions <-chan input.Action) error {
-				return g.launch(ctx, actions, game.ID)
+			entry := command(game.Title, func(context.Context, <-chan input.Action) error {
+				return g.choose(game, games.MainSave)
 			})
-			entry.keepPage = true
+			// A held OK must not start a game, also after one has closed.
+			entry.keepPage, entry.fresh = true, true
 			entry.row.Kind = "Game"
 			entry.row.Detail = g.labels[game.SystemID]
 			if entry.row.Detail == "" {
@@ -111,24 +112,78 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 	}
 }
 
-func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, id string) error {
+func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, id string, options games.LaunchOptions) error {
 	if g.client == nil {
 		return errors.New("Set up Moonlight and a Wolf host to play games.")
 	}
+	launch, ready, err := g.prepare(ctx, actions, id, options)
+	if !ready {
+		return err
+	}
+	// The service releases unused requests and leaves claimed sessions alone.
+	defer g.release(ctx, launch.ID)
 	return withMoonlight(ctx, actions, false, func(session context.Context) error {
-		launch, err := g.catalog.Prepare(session, id, rand.Text())
-		if err != nil {
-			return err
-		}
-		// The service releases unused requests and leaves claimed sessions alone.
-		defer func() {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-			defer cancel()
-			_ = g.catalog.Cancel(cleanup, launch.ID)
-		}()
-		if err := session.Err(); err != nil {
-			return err
-		}
 		return g.client.Play(session, games.App{Name: launch.App})
 	})
+}
+
+func (g gamesScreen) release(ctx context.Context, launchID string) {
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	_ = g.catalog.Cancel(cleanup, launchID)
+}
+
+// prepareLimit is the catalog client's own request timeout.
+const prepareLimit = 15 * time.Second
+
+type prepared struct {
+	launch games.Launch
+	err    error
+}
+
+// prepare reserves the session. The stream has not taken the screen yet, so
+// Back still cancels, as Home and Stop do. ready says to go on and stream.
+func (g gamesScreen) prepare(ctx context.Context, actions <-chan input.Action, id string, options games.LaunchOptions) (games.Launch, bool, error) {
+	done := make(chan prepared, 1)
+	// A cancelled request can still reserve the session, and its ID would be
+	// lost. So the request outlives the page, and only the wait for it ends.
+	go func() {
+		request, cancel := context.WithTimeout(context.WithoutCancel(ctx), prepareLimit)
+		defer cancel()
+		launch, err := g.catalog.Prepare(request, id, rand.Text(), options)
+		done <- prepared{launch, err}
+	}()
+	abandon := func(home bool) (games.Launch, bool, error) {
+		go func() {
+			if reply := <-done; reply.err == nil {
+				g.release(ctx, reply.launch.ID)
+			}
+		}()
+		if home {
+			return games.Launch{}, false, errReturnHome
+		}
+		return games.Launch{}, false, nil
+	}
+	stops := func(action input.Action) bool {
+		return action.Kind == input.Back || action.Kind == input.Home || action.Kind == input.Stop
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return abandon(false)
+		case action, open := <-actions:
+			if !open || stops(action) {
+				return abandon(action.Kind == input.Home)
+			}
+		case reply := <-done:
+			// A key pressed before the reply still counts.
+			for len(actions) > 0 {
+				if action := <-actions; stops(action) {
+					done <- reply
+					return abandon(action.Kind == input.Home)
+				}
+			}
+			return reply.launch, reply.err == nil, reply.err
+		}
+	}
 }

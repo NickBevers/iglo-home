@@ -41,7 +41,20 @@ func (f gameFixture) Games(_ context.Context, system, query, cursor string) (gam
 	return games.Page{Games: matches[1:]}, nil
 }
 
-func (f gameFixture) Prepare(_ context.Context, id, request string) (games.Launch, error) {
+// The plain fixture is a catalog with nothing to choose from.
+func (gameFixture) Checkpoints(context.Context, string, games.Save) ([]games.Checkpoint, error) {
+	return nil, nil
+}
+
+func (gameFixture) Events(context.Context, string) (games.EventList, error) {
+	return games.EventList{}, games.ErrNoRoute
+}
+
+func (gameFixture) SaveBackups(context.Context, string) ([]games.SaveBackup, error) {
+	return nil, games.ErrNoRoute
+}
+
+func (f gameFixture) Prepare(_ context.Context, id, request string, _ games.LaunchOptions) (games.Launch, error) {
 	if request == "" {
 		return games.Launch{}, context.Canceled
 	}
@@ -88,7 +101,8 @@ func TestGamesReturnToTileAndSearch(t *testing.T) {
 			assertReceived(t, f.launches, "second")
 			assertReceived(t, f.launches, "stream")
 			assertReceived(t, f.launches, "prepared")
-			frame()
+			frame() // looking up
+			frame() // back on the page
 		}
 	}
 	screen.waitForPage(t)
