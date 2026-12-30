@@ -1283,7 +1283,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							}
 							continue
 						}
-						if err != nil && ctx.Err() == nil {
+						if err != nil && ctx.Err() == nil && route.page.reloadOnReturn {
+							// The game may have run, so the rows can be old. They take
+							// no OK until the new ones load.
+							route.failed, route.page.wait = err.Error(), waitBack
+							load()
+						} else if err != nil && ctx.Err() == nil {
 							route.page.notice = err.Error()
 						} else if ctx.Err() == nil {
 							if route.search != nil {
@@ -1311,6 +1316,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 								schedule(time.Millisecond)
 								continue
 							} else {
+								if route.page.reloadOnReturn {
+									route.page.wait = waitBack
+								}
 								load()
 							}
 						}

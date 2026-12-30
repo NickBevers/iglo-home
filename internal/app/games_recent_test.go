@@ -479,3 +479,37 @@ func TestAutosaveTextFitsItsRow(t *testing.T) {
 		t.Errorf("%q is %d pixels wide, room %d", detail, width, room)
 	}
 }
+
+// newerPoints lists a newer checkpoint from the second answer on.
+type newerPoints struct {
+	extrasFixture
+	asked *atomic.Int32
+}
+
+func (f newerPoints) Checkpoints(ctx context.Context, id string, save games.Save) ([]games.Checkpoint, error) {
+	point := games.Checkpoint{ID: "old", Kind: "auto", Created: testNow, Compatible: true}
+	if f.asked.Add(1) > 1 {
+		point.ID = "new"
+	}
+	_, err := f.extrasFixture.Checkpoints(ctx, id, save)
+	return []games.Checkpoint{point}, err
+}
+
+func TestFailedGameLoadsTheLatestCheckpoint(t *testing.T) {
+	f := testExtras()
+	f.busy = new(atomic.Bool)
+	f.busy.Store(true)
+	g := testGames(t, f)
+	g.catalog = newerPoints{f, new(atomic.Int32)}
+	r := startGames(t, g, f, make(chan input.Action, 20))
+	r.page(input.OK)
+	r.expect("checkpoints")
+	r.actions <- input.Action{Kind: input.Down} // Latest checkpoint
+	r.actions <- input.Action{Kind: input.OK}
+	r.expect("launch g auto old", "checkpoints")
+	r.frame()
+	r.frame()
+	r.actions <- input.Action{Kind: input.Down}
+	r.actions <- input.Action{Kind: input.OK}
+	r.expect("launch g auto new", "checkpoints")
+}
