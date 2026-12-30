@@ -237,34 +237,42 @@ func TestRemoveFromRecentlyPlayed(t *testing.T) {
 type flakyEvents struct {
 	extrasFixture
 	down *atomic.Bool
+	gone bool // the answer then succeeds, without an event save
 }
 
 func (f flakyEvents) Events(ctx context.Context, id string) (games.EventList, error) {
 	if f.down.Load() {
+		if f.gone {
+			return games.EventList{}, nil
+		}
 		return games.EventList{}, games.ErrHostOffline
 	}
 	return f.extrasFixture.Events(ctx, id)
 }
 
 func TestFailedEventLaunchNeverStartsMainSave(t *testing.T) {
-	f := testExtras()
-	f.eventSave, f.busy = true, new(atomic.Bool)
-	f.busy.Store(true)
-	g := testGames(t, f)
-	down := new(atomic.Bool)
-	g.catalog = flakyEvents{f, down}
-	r := startGames(t, g, f, make(chan input.Action, 20))
-	r.page(input.OK)
-	r.expect("checkpoints")
-	r.actions <- input.Action{Kind: input.Down} // Event save
-	down.Store(true)
-	for range 2 {
-		r.page(input.OK) // looks up, fails to start, loads the list again
-		r.expect("checkpoints event", "launch g auto  event", "checkpoints")
-		r.frame()
+	for name, gone := range map[string]bool{"lookup fails": false, "save is gone": true} {
+		t.Run(name, func(t *testing.T) {
+			f := testExtras()
+			f.eventSave, f.busy = true, new(atomic.Bool)
+			f.busy.Store(true)
+			g := testGames(t, f)
+			down := new(atomic.Bool)
+			g.catalog = flakyEvents{f, down, gone}
+			r := startGames(t, g, f, make(chan input.Action, 20))
+			r.page(input.OK)
+			r.expect("checkpoints")
+			r.actions <- input.Action{Kind: input.Down} // Event save
+			down.Store(true)
+			for range 2 {
+				r.page(input.OK) // looks up, fails to start, loads the list again
+				r.expect("checkpoints event", "launch g auto  event", "checkpoints")
+				r.frame()
+			}
+			r.back(1)
+			r.finish()
+		})
 	}
-	r.back(1)
-	r.finish()
 }
 
 func (f flakyEvents) Checkpoints(ctx context.Context, id string, save games.Save) ([]games.Checkpoint, error) {
@@ -280,7 +288,7 @@ func TestFailedEventCardLaunchStaysOnEventSave(t *testing.T) {
 	f.eventPoints = []games.Checkpoint{{ID: "c", Kind: "auto", Created: testNow, Compatible: true}}
 	g := testGames(t, f)
 	down := new(atomic.Bool)
-	g.catalog = flakyEvents{f, down}
+	g.catalog = flakyEvents{f, down, false}
 	r := startList(t, f.calls, func(context.Context) (catalogPage, error) {
 		return catalogPage{title: "Recently played", entries: []catalogEntry{command("Emerald", func(context.Context, <-chan input.Action) error {
 			return g.choose(eventEntry, games.EventSave, nil, func(context.Context) error { return nil })
@@ -290,9 +298,11 @@ func TestFailedEventCardLaunchStaysOnEventSave(t *testing.T) {
 	r.expect("checkpoints event")
 	r.actions <- input.Action{Kind: input.Down} // Latest checkpoint
 	down.Store(true)
-	for range 2 {
+	// The old checkpoint may no longer be the latest, so it goes. The event
+	// save stays the one that starts.
+	for _, launch := range []string{"launch g auto c event", "launch g auto  event"} {
 		r.page(input.OK) // the list loads again after the game
-		r.expect("launch g auto c event", "checkpoints event")
+		r.expect(launch, "checkpoints event")
 	}
 }
 
@@ -354,24 +364,39 @@ func startList(t *testing.T, calls chan string, root catalogLoader) extrasRun {
 	return r
 }
 
-func TestHistoryWaitsForARunningRemoval(t *testing.T) {
-	release := make(chan struct{})
-	confirm := removePage("Emerald", "", func(context.Context) error { <-release; return nil })
-	var next openPage
-	if !errors.As(confirm.entries[1].run(t.Context(), nil), &next) {
-		t.Fatal("no removal")
+func TestHistoryWaitsForARunningChange(t *testing.T) {
+	for name, start := range map[string]func(func()) error{
+		"removal": func(wait func()) error {
+			return removePage("Emerald", "", func(context.Context) error { wait(); return nil }).entries[1].run(t.Context(), nil)
+		},
+		"gift": func(wait func()) error {
+			return confirmPage("Emerald", "", "", "", func(context.Context) (string, string, error) { wait(); return "", "", nil }).entries[0].run(t.Context(), nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			release := make(chan struct{})
+			// The page never loads, as after Home. The change still ends.
+			if err := start(func() { <-release }); !errors.As(err, new(openPage)) {
+				t.Fatal(err)
+			}
+			f := testHistory(mainEntry)
+			load := gameLibrary{gamesScreen{catalog: f}, nil}.recent(f)
+			gone, cancel := context.WithCancel(context.Background())
+			cancel()
+			if _, err := load(gone); !errors.Is(err, context.Canceled) {
+				t.Fatal("an abandoned load kept waiting:", err)
+			}
+			loaded := make(chan struct{})
+			go func() {
+				defer close(loaded)
+				_, _ = load(context.Background())
+			}()
+			f.quietCalls(t)
+			close(release)
+			assertReceived(t, f.calls, "recent")
+			<-loaded
+		})
 	}
-	go func() { _, _ = next.loader(context.Background()) }()
-	f := testHistory(mainEntry)
-	loaded := make(chan struct{})
-	go func() {
-		defer close(loaded)
-		_, _ = gameLibrary{gamesScreen{catalog: f}, nil}.recent(f)(context.Background())
-	}()
-	f.quietCalls(t)
-	close(release)
-	assertReceived(t, f.calls, "recent")
-	<-loaded
 }
 
 func (f historyFixture) quietCalls(t *testing.T) {

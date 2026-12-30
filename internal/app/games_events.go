@@ -10,11 +10,44 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 )
 
-// removals is held by each removal from Recently played until it has ended.
-var removals sync.RWMutex
+// changes is held by each change to a save or to Recently played until it ends.
+var changes sync.RWMutex
 
 // changeLimit bounds a save change that must finish once it is sent.
 const changeLimit = 20 * time.Second
+
+// sendChange sends a change once and at once. Back, Home or a reload must
+// neither cut it off nor send it again. The loader waits for its answer.
+func sendChange(ctx context.Context, send func(context.Context) catalogPage) catalogLoader {
+	var page catalogPage
+	done := make(chan struct{})
+	changes.RLock()
+	go func() {
+		defer close(done)
+		defer changes.RUnlock()
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeLimit)
+		defer cancel()
+		page = send(ctx)
+	}()
+	return func(context.Context) (catalogPage, error) {
+		<-done
+		return page, nil
+	}
+}
+
+// settled waits until no change is running. It never blocks a new one, which
+// a waiting Lock would do.
+func settled(ctx context.Context) error {
+	for !changes.TryLock() {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	changes.Unlock()
+	return nil
+}
 
 func (g gamesScreen) events(game games.Game) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
@@ -87,10 +120,7 @@ func (g gamesScreen) backups(game games.Game) catalogLoader {
 // page, so the change can't be sent twice from it.
 func confirmPage(title, notice, action, summary string, change func(context.Context) (string, string, error)) catalogPage {
 	entry := command(action, func(ctx context.Context, _ <-chan input.Action) error {
-		// Back or a reload must neither cut the request off nor send it again.
-		note := sync.OnceValue(func() catalogPage {
-			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeLimit)
-			defer cancel()
+		note := sendChange(ctx, func(ctx context.Context) catalogPage {
 			done, detail, err := change(ctx)
 			if err != nil {
 				done, detail = err.Error(), ""
@@ -99,7 +129,7 @@ func confirmPage(title, notice, action, summary string, change func(context.Cont
 			leave.row.Summary = detail
 			return catalogPage{title: title, notice: done, entries: []catalogEntry{leave}}
 		})
-		return openPage{title: title, replace: true, wait: waitHold, loader: func(context.Context) (catalogPage, error) { return note(), nil }}
+		return openPage{title: title, replace: true, wait: waitHold, loader: note}
 	})
 	// A held OK must not confirm the page that it just opened.
 	entry.row.Summary, entry.fresh = summary, true
@@ -111,17 +141,13 @@ func confirmPage(title, notice, action, summary string, change func(context.Cont
 func removePage(title, notice string, remove func(context.Context) error) catalogPage {
 	cancel := command("Cancel", func(context.Context, <-chan input.Action) error { return openPage{} })
 	confirm := command("Remove", func(ctx context.Context, _ <-chan input.Action) error {
-		removals.RLock()
-		sent := sync.OnceValue(func() catalogPage {
-			defer removals.RUnlock()
-			ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), changeLimit)
-			defer stop()
+		sent := sendChange(ctx, func(ctx context.Context) catalogPage {
 			if err := remove(ctx); err != nil {
 				return removePage(title, err.Error(), remove)
 			}
 			return catalogPage{closes: 2}
 		})
-		return openPage{title: title, replace: true, wait: waitHold, loader: func(context.Context) (catalogPage, error) { return sent(), nil }}
+		return openPage{title: title, replace: true, wait: waitHold, loader: sent}
 	})
 	cancel.fresh, confirm.fresh = true, true
 	return catalogPage{title: title, notice: notice, confirms: true, entries: []catalogEntry{cancel, confirm}}

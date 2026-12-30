@@ -44,10 +44,11 @@ func (x gameExtras) empty() bool {
 	return len(x.checkpoints)+len(x.events)+len(x.backups) == 0 && !x.eventSave
 }
 
-// extras asks for everything at once. A failed or late answer keeps what found
-// already holds, and must never stop a game from starting. So a reload never
-// drops the row under the focus and leaves OK on another save. Events and
-// backups belong to the game, so only the main list asks for them.
+// extras asks for everything at once. A failed or late answer must never stop a
+// game from starting. The event save row stays once found, whatever a later
+// answer says. Without it a second OK could start the main save. Checkpoints go
+// when the answer fails, because an old one must not pass for the latest.
+// Events and backups belong to the game, so only the main list asks for them.
 func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Save, found gameExtras) gameExtras {
 	limit := g.limit
 	if limit == 0 {
@@ -55,6 +56,7 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	found.checkpoints = nil
 	results := make(chan func(), 3)
 	ask := func(fetch func() func()) { go func() { results <- fetch() }() }
 	asked := 0
@@ -64,7 +66,7 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 			list, err := g.catalog.Events(ctx, game.ID)
 			return func() {
 				if err == nil {
-					found.events, found.eventSave = list.Events, list.EventSave
+					found.events, found.eventSave = list.Events, found.eventSave || list.EventSave
 				}
 			}
 		})
@@ -86,7 +88,6 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 				if err != nil {
 					return
 				}
-				found.checkpoints = nil
 				for _, point := range list {
 					if point.Compatible {
 						found.checkpoints = append(found.checkpoints, point)

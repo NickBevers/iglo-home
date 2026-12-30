@@ -81,9 +81,10 @@ func (g gameLibrary) recent(history games.RecentCatalog) catalogLoader {
 		page := g.grid("Recently played", "")
 		// A launch or a gift changes this list, also one made through Search.
 		page.reloadOnReturn = true
-		// A removal can outlive its visit. Its time limit bounds this wait.
-		removals.Lock()
-		removals.Unlock()
+		// A removal or gift can outlive its visit. Its time limit bounds this.
+		if err := settled(ctx); err != nil {
+			return page, err
+		}
 		matches, err := history.Recent(ctx)
 		if err != nil {
 			if errors.Is(err, games.ErrRecentUnavailable) {
