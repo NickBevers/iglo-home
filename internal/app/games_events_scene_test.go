@@ -25,6 +25,7 @@ type eventDisplay struct {
 	*catalogPaintDisplay
 	bar, most atomic.Int32 // percent, or -1 without a bar
 	parts     atomic.Int32
+	shown     atomic.Pointer[func()] // runs once, after the next full page
 }
 
 func (d *eventDisplay) Present(frame *image.RGBA, regions ...image.Rectangle) error {
@@ -33,6 +34,11 @@ func (d *eventDisplay) Present(frame *image.RGBA, regions ...image.Rectangle) er
 	d.most.Store(max(d.most.Load(), bar))
 	if len(regions) != 1 || regions[0] != display.Bounds() {
 		d.parts.Add(1)
+	}
+	if len(regions) == 1 && regions[0] == display.Bounds() {
+		if then := d.shown.Swap(nil); then != nil {
+			defer (*then)()
+		}
 	}
 	return d.catalogPaintDisplay.Present(frame, regions...)
 }
@@ -89,6 +95,14 @@ func newSlowApply(f extrasFixture) slowApply {
 
 func startEvents(t *testing.T, catalog games.Catalog, f extrasFixture, animated, motion bool, settings ...func(context.Context) (bool, error)) eventRun {
 	t.Helper()
+	r := beforeEvents(t, catalog, f, animated, motion, settings...)
+	r.page(input.OK)
+	return r
+}
+
+// beforeEvents stops on the page with the link to the events.
+func beforeEvents(t *testing.T, catalog games.Catalog, f extrasFixture, animated, motion bool, settings ...func(context.Context) (bool, error)) eventRun {
+	t.Helper()
 	g := testGames(t, f)
 	g.catalog = catalog
 	screen := &eventDisplay{catalogPaintDisplay: &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 100)}}
@@ -108,7 +122,6 @@ func startEvents(t *testing.T, catalog games.Catalog, f extrasFixture, animated,
 		r.done <- err
 	}()
 	r.screen.waitForPage(t)
-	r.page(input.OK)
 	return r
 }
 
@@ -474,7 +487,7 @@ func (f overlapping) PreviewEvent(context.Context, string, string) (games.EventP
 		close(f.asked)
 	}
 	<-f.asked
-	return games.EventPreview{Digest: "digest", Title: fmt.Sprint("Ticket ", n), Changes: []string{"Adds a ticket."}, Collect: "Harbor."}, nil
+	return games.EventPreview{Digest: "digest", Title: "Aurora Ticket", Changes: []string{"Adds a ticket."}, Collect: fmt.Sprint("Harbor ", n)}, nil
 }
 
 func TestOverlappingPreviewsStayApart(t *testing.T) {
@@ -485,14 +498,14 @@ func TestOverlappingPreviewsStayApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	titles := make(chan string, 2)
+	texts := make(chan string, 2)
 	for range 2 {
 		go func() {
 			page, _ := events.entries[0].open(t.Context())
-			titles <- page.scene.Title
+			texts <- page.scene.Collect
 		}()
 	}
-	if a, b := <-titles, <-titles; a == b {
+	if a, b := <-texts, <-texts; a == b {
 		t.Fatal("both dialogs say", a)
 	}
 }
@@ -501,7 +514,7 @@ type tooLong struct{ extrasFixture }
 
 func (tooLong) PreviewEvent(context.Context, string, string) (games.EventPreview, error) {
 	long := strings.Repeat("⸻", 100)
-	return games.EventPreview{Digest: "digest", Title: "Ticket", Changes: []string{long, long, long, long}, Collect: long}, nil
+	return games.EventPreview{Digest: "digest", Title: "Aurora Ticket", Changes: []string{long, long, long, long}, Collect: long}, nil
 }
 
 func TestUnreadableReviewCannotBeConfirmed(t *testing.T) {

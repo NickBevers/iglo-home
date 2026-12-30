@@ -117,7 +117,8 @@ func (s *Screen) blocks(view View, width, size, lineHeight int, tight bool) (blo
 			}
 		}})
 	}
-	heading := map[Step]string{Review: "Review event", Applying: "Applying event", Ready: "Ready to claim", Failed: "The event was not confirmed"}[view.Step]
+	words := wordsOf(view.Events[view.Selected])
+	heading := map[Step]string{Review: "Review event", Applying: "Applying event", Ready: words.ready, Failed: "The event was not confirmed"}[view.Step]
 	blocks = append(blocks, block{theme.EventDialogTitleH, func(dst *image.RGBA, area image.Rectangle) {
 		s.bold.Draw(dst, image.Pt(area.Min.X, area.Min.Y+theme.EventDialogTitle), theme.EventDialogTitle, theme.Text, heading)
 	}})
@@ -128,7 +129,7 @@ func (s *Screen) blocks(view View, width, size, lineHeight int, tight bool) (blo
 			gap(theme.EventDialogGap / 3)
 		}
 		gap(theme.EventDialogGap / 2)
-		panel("Where to collect", view.Collect)
+		panel(words.where, view.Collect)
 		gap(theme.EventDialogGap)
 		paragraph(theme.EventNote, 0, "Your main save stays as it is.")
 	case Applying:
@@ -138,9 +139,13 @@ func (s *Screen) blocks(view View, width, size, lineHeight int, tight bool) (blo
 	case Ready:
 		paragraph(theme.EventMuted, 0, view.Collect)
 		gap(theme.EventDialogGap)
-		panel("Saved to", "Event save")
+		saved := "Event save"
+		if view.Place != "" {
+			saved += ", " + view.Place
+		}
+		panel("Saved to", saved)
 		gap(theme.EventDialogGap)
-		paragraph(theme.EventNote, 0, "Start the event save to collect it.")
+		paragraph(theme.EventNote, 0, words.start)
 	case Failed:
 		paragraph(theme.EventMuted, 0, view.Collect)
 	}
@@ -367,7 +372,7 @@ func drawBar(dst *image.RGBA, bar image.Rectangle, filled int, accent color.RGBA
 	}
 }
 
-// drawGift drops the ticket into the save icon and sends a ring out from it.
+// drawGift drops the event into the save icon and sends a ring out from it.
 // The ring keeps coming while the server takes its time.
 func (s *Screen) drawGift(dst *image.RGBA, view View) {
 	area := s.apply.moving

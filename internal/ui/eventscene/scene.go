@@ -19,6 +19,8 @@ const (
 	moonX, moonY = 390, 73
 	glints       = 99
 	twinkles     = 16
+	fireflies    = 27
+	fireflyBands = 3
 )
 
 // look is the scenery of one event. An event that is not known gets azure.
@@ -29,15 +31,31 @@ const (
 	aurora
 	seaMap
 	azure
+	dusk
+	forest
+	starry
+	ribbons
+	lake
+	sunset
+	pink
+	cottage
 	looks
 )
 
-var palettes = [looks]*theme.EventPalette{&theme.EventMystic, &theme.EventAurora, &theme.EventSeaMap, &theme.EventAzure}
+var palettes = [looks]*theme.EventPalette{&theme.EventMystic, &theme.EventAurora, &theme.EventSeaMap, &theme.EventAzure,
+	&theme.EventDusk, &theme.EventForest, &theme.EventStarry, &theme.EventRibbons, &theme.EventLake, &theme.EventSunset, &theme.EventPink,
+	&theme.EventCottage}
 
 // peaks are the heights of the two highest rocks.
-var peaks = [looks][2]int{{62, 103}, {21, 31}, {21, 45}, {34, 24}}
+var peaks = [azure + 1][2]int{{62, 103}, {21, 31}, {21, 45}, {34, 24}}
 
 func lookOf(event Event) look {
+	switch event.Group {
+	case Pokemon:
+		return meadowOf(event.ID)
+	case Eggs:
+		return cottage
+	}
 	key := letters(event.ID + event.Title)
 	for i, name := range [...]string{"mystic", "aurora", "seamap"} {
 		if strings.Contains(key, name) {
@@ -153,6 +171,22 @@ func paintStill(l look) *image.RGBA {
 			p.rect(x+p.rand()*56, y+p.rand()*5, p.rand()*34, 1+p.rand()*2, theme.EventCloud)
 		}
 	}
+	switch {
+	case l == cottage:
+		p.meadow(l)
+		p.cottage()
+	case l > azure:
+		p.meadow(l)
+	default:
+		p.sea(l)
+	}
+	for i, light := range veil {
+		mix(p.canvas.Pix[4*i:4*i+4], theme.EventInk, 255-int(light))
+	}
+	return p.canvas
+}
+
+func (p *painter) sea(l look) {
 	for j, ink := range [...]color.NRGBA{theme.EventFarHills, theme.EventNearHills} {
 		for x := range canvasWidth {
 			h := 7 + 5*math.Sin(float64(x)/11+float64(j*5)) + 6*math.Cos(float64(x)/31) + p.rand()*3
@@ -173,10 +207,6 @@ func paintStill(l look) *image.RGBA {
 		}
 		p.rect(x, y, p.rand()*17, p.rand()*1.4, ink)
 	}
-	for i, light := range veil {
-		mix(p.canvas.Pix[4*i:4*i+4], theme.EventInk, 255-int(light))
-	}
-	return p.canvas
 }
 
 // peak draws irregular basalt columns, with evening light on the right.
@@ -226,11 +256,12 @@ func restore(dst, still *image.RGBA, area image.Rectangle) {
 	}
 }
 
-// light is one moving reflection or twinkling star, in canvas pixels. Its slot
-// covers every place it can take.
+// light is one moving reflection, firefly or twinkling star, in canvas pixels.
+// Its slot covers every place it can take.
 type light struct {
 	x, y, width int
-	drift       int
+	drift, rise int
+	band        int // drifting lights of one band share a region
 	phase       float64
 	base, swing float64
 	ink         color.RGBA
@@ -239,7 +270,16 @@ type light struct {
 
 const drift = 4
 
-var lights = func() (all [glints + twinkles]light) {
+// lightsOf has the lights of the sea and those of the land.
+func lightsOf(l look) []light {
+	if l > azure {
+		return landLights
+	}
+	return seaLights
+}
+
+var seaLights = func() []light {
+	all := make([]light, glints)
 	for i := range glints {
 		n := i + 1
 		l := light{x: n * 127 % canvasWidth, y: 158 + n*19%57, width: 2 + n%10, drift: drift,
@@ -247,20 +287,35 @@ var lights = func() (all [glints + twinkles]light) {
 		if l.x > moonX-16 && l.x < moonX+16 {
 			l.ink = color.RGBA(theme.EventMoonGlint)
 		}
+		l.band = l.y
 		all[i] = l
 	}
+	return withStars(all)
+}()
+
+var landLights = func() []light {
+	all := make([]light, fireflies)
+	for i := range all {
+		band := i % fireflyBands
+		all[i] = light{x: 246 + i*67%216, y: 126 + band*18 + i*5%9, width: 1, drift: drift, rise: 3, band: band,
+			phase: float64(i) * 1.7, base: .5, swing: .5, ink: color.RGBA(theme.EventFirefly)}
+	}
+	return withStars(all)
+}()
+
+func withStars(all []light) []light {
 	for i := range twinkles {
 		// A cosine is a sine that starts a quarter turn ahead.
-		all[glints+i] = light{x: 220 + i*37%254, y: 30 + i*29%64, width: 1,
-			phase: float64(i) + math.Pi/2, base: .5, swing: .5, ink: color.RGBA(theme.EventTwinkle)}
+		all = append(all, light{x: 220 + i*37%254, y: 30 + i*29%64, width: 1,
+			phase: float64(i) + math.Pi/2, base: .5, swing: .5, ink: color.RGBA(theme.EventTwinkle)})
 	}
 	for i := range all {
 		l := &all[i]
-		slot := image.Rect(l.x-l.drift, l.y, l.x+l.drift+l.width, l.y+1).Intersect(image.Rect(0, 0, canvasWidth, canvasHeight))
+		slot := image.Rect(l.x-l.drift, l.y-l.rise, l.x+l.drift+l.width, l.y+l.rise+1).Intersect(image.Rect(0, 0, canvasWidth, canvasHeight))
 		l.slot = image.Rectangle{Min: slot.Min.Mul(scale), Max: slot.Max.Mul(scale)}
 	}
 	return all
-}()
+}
 
 // draw lays the light over a slot that shows the still scene.
 func (l *light) draw(dst *image.RGBA, at time.Duration) {
@@ -270,16 +325,20 @@ func (l *light) draw(dst *image.RGBA, at time.Duration) {
 	if l.drift > 0 {
 		left += int(math.Round(float64(l.drift) * math.Sin(ms*.001+l.phase)))
 	}
+	line := l.y
+	if l.rise > 0 {
+		line += int(math.Round(float64(l.rise) * math.Sin(ms*.0007+2*l.phase)))
+	}
 	from, to := max(left*scale, l.slot.Min.X), min((left+l.width)*scale, l.slot.Max.X)
 	if from >= to {
 		return
 	}
-	first := dst.PixOffset(from, l.slot.Min.Y)
+	first := dst.PixOffset(from, line*scale)
 	row := dst.Pix[first:][:4*(to-from)]
 	for x := from / scale; x < to/scale; x++ {
 		block := row[(x*scale-from)*4:][:4*scale]
 		// The veil lies over the light too.
-		ink, shown := l.ink, int(veil[l.y*canvasWidth+x])
+		ink, shown := l.ink, int(veil[line*canvasWidth+x])
 		mix(block[:4], color.RGBA{R: under(ink.R, theme.EventInk.R, shown), G: under(ink.G, theme.EventInk.G, shown),
 			B: under(ink.B, theme.EventInk.B, shown)}, strength)
 		for i := 4; i < len(block); i *= 2 {
