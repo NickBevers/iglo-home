@@ -87,7 +87,8 @@ func TestKeyboardDispatch(t *testing.T) {
 		}
 		select {
 		case action := <-actions:
-			if action != want {
+			want.At = action.At
+			if action.At.IsZero() || action != want {
 				t.Fatalf("key %q sent %+v, want %+v", key, action, want)
 			}
 		default:

@@ -47,7 +47,7 @@ func (d *Display) key(w http.ResponseWriter, r *http.Request) {
 		action = input.Action{Kind: input.Text, Text: key}
 	}
 	select {
-	case d.actions <- action:
+	case d.actions <- action.Now():
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.Error(w, "Input queue is full", http.StatusServiceUnavailable)

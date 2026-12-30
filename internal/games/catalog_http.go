@@ -24,7 +24,31 @@ var (
 	ErrCoreMissing        = errors.New("The emulator for this console is missing")
 	errCatalogOffline     = errors.New("Cannot reach the games service")
 	errCatalogResponse    = errors.New("Invalid reply from the games service")
+
+	// ErrNoRoute is an older catalog, which answers a plain 404.
+	ErrNoRoute = errors.New("The games service does not offer this yet")
 )
+
+// catalogErrors holds our own text for each error code.
+var catalogErrors = map[string]error{
+	"host_offline":            ErrHostOffline,
+	"session_busy":            ErrSessionBusy,
+	"game_missing":            ErrGameMissing,
+	"unsupported_console":     ErrUnsupportedConsole,
+	"core_missing":            ErrCoreMissing,
+	"checkpoints_unavailable": errors.New("Checkpoints are not available"),
+	"checkpoint_missing":      errors.New("This checkpoint is no longer available"),
+	"core_mismatch":           errors.New("This checkpoint needs a different emulator version"),
+	"checkpoint_limit":        errors.New("There are too many checkpoints for this game"),
+	"event_applied":           errors.New("This save already has this gift"),
+	"event_missing":           errors.New("This event is no longer available"),
+	"events_unavailable":      errors.New("Events are not available right now"),
+	"save_changed":            errors.New("The save changed. Open the preview again."),
+	"save_missing":            errors.New("Save in the game first, then try again"),
+	"save_unsupported":        errors.New("This save does not work with events"),
+	"backup_missing":          errors.New("This backup is no longer available"),
+	"invalid_request":         errors.New("The games service refused the request"),
+}
 
 type catalogClient struct {
 	base, token string
@@ -89,18 +113,12 @@ func (c *catalogClient) request(ctx context.Context, method, path string, body i
 		Error string `json:"error"`
 	}
 	if json.NewDecoder(io.LimitReader(res.Body, 4096)).Decode(&reply) == nil {
-		switch reply.Error {
-		case "host_offline":
-			return nil, ErrHostOffline
-		case "session_busy":
-			return nil, ErrSessionBusy
-		case "game_missing":
-			return nil, ErrGameMissing
-		case "unsupported_console":
-			return nil, ErrUnsupportedConsole
-		case "core_missing":
-			return nil, ErrCoreMissing
+		if known := catalogErrors[reply.Error]; known != nil {
+			return nil, known
 		}
+	}
+	if res.StatusCode == http.StatusNotFound {
+		return nil, ErrNoRoute
 	}
 	return nil, errors.New("The games service could not complete the request")
 }
@@ -110,6 +128,19 @@ func (c *catalogClient) json(ctx context.Context, method, path string, body io.R
 	if err != nil {
 		return err
 	}
+	return decode(ctx, res, dst)
+}
+
+// only refuses a success that is not the one the route promises.
+func only(res *http.Response, status int) error {
+	if res.StatusCode != status {
+		res.Body.Close()
+		return errCatalogResponse
+	}
+	return nil
+}
+
+func decode(ctx context.Context, res *http.Response, dst any) error {
 	defer res.Body.Close()
 	const limit = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
@@ -191,8 +222,26 @@ func (c *catalogClient) Cover(ctx context.Context, id string) (io.ReadCloser, er
 	}{io.LimitReader(res.Body, limit), res.Body}, nil
 }
 
-func (c *catalogClient) Prepare(ctx context.Context, gameID, requestID string) (Launch, error) {
-	body, err := json.Marshal(map[string]string{"game_id": gameID, "request_id": requestID})
+func (c *catalogClient) Prepare(ctx context.Context, gameID, requestID string, options LaunchOptions) (Launch, error) {
+	// The catalog refuses unknown fields, so send only what is asked for.
+	fields := map[string]any{"game_id": gameID, "request_id": requestID}
+	if options.AutoSave {
+		fields["auto_save"] = true
+	}
+	if options.CheckpointID != "" {
+		if !options.AutoSave || !routeID.MatchString(options.CheckpointID) {
+			return Launch{}, errCatalogResponse
+		}
+		fields["checkpoint_id"] = options.CheckpointID
+	}
+	switch options.Save {
+	case MainSave:
+	case EventSave:
+		fields["save"] = options.Save
+	default:
+		return Launch{}, errCatalogResponse
+	}
+	body, err := json.Marshal(fields)
 	if err != nil {
 		return Launch{}, err
 	}

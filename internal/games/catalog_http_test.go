@@ -95,7 +95,7 @@ func TestCatalogRequests(t *testing.T) {
 	if err != nil || string(data) != "art" {
 		t.Fatalf("cover %q, %v", data, err)
 	}
-	launch, err := c.Prepare(ctx, page.Games[0].ID, "request")
+	launch, err := c.Prepare(ctx, page.Games[0].ID, "request", LaunchOptions{})
 	if err != nil || launch != (Launch{"a?b", "Iglo game session"}) {
 		t.Fatalf("launch %v, %v", launch, err)
 	}
@@ -119,11 +119,11 @@ func TestCatalogFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	for code, want := range map[string]error{"host_offline": ErrHostOffline, "session_busy": ErrSessionBusy, "unsupported_console": ErrUnsupportedConsole, "core_missing": ErrCoreMissing, "game_missing": ErrGameMissing} {
-		if _, err := c.Prepare(t.Context(), code, "request"); !errors.Is(err, want) {
+		if _, err := c.Prepare(t.Context(), code, "request", LaunchOptions{}); !errors.Is(err, want) {
 			t.Errorf("%s returned %v", code, err)
 		}
 	}
-	if _, err := c.Prepare(t.Context(), "test-secret", "request"); err == nil || strings.Contains(err.Error(), "test-secret") {
+	if _, err := c.Prepare(t.Context(), "test-secret", "request", LaunchOptions{}); err == nil || strings.Contains(err.Error(), "test-secret") {
 		t.Error("unsafe error")
 	}
 }

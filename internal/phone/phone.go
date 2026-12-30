@@ -217,7 +217,7 @@ func (s server) action(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), actionTimeout)
 	defer cancel()
 	select {
-	case s.config.Actions <- input.Action{Kind: request.Kind, Text: request.Text, Repeat: request.Repeat}:
+	case s.config.Actions <- input.Action{Kind: request.Kind, Text: request.Text, Repeat: request.Repeat}.Now():
 		w.WriteHeader(http.StatusNoContent)
 	case <-ctx.Done():
 		fail(w, http.StatusServiceUnavailable, "TV is busy. Try again.")
