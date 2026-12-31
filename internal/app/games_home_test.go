@@ -580,22 +580,27 @@ func (r eventRun) writtenIn(size, top, end, left int, ink color.RGBA, notice str
 	return written(fonts, size, r.screen.Snapshot(display.Bounds()), top, end, left, ink, notice)
 }
 
+// brighter says that want has ink where shown has none.
+func brighter(shown, want *image.RGBA, ink color.RGBA) bool {
+	for y := want.Rect.Min.Y; y < want.Rect.Max.Y; y++ {
+		for x := want.Rect.Min.X; x < want.Rect.Max.X; x++ {
+			if want.RGBAAt(x, y) == ink && shown.RGBAAt(x, y).G < ink.G-32 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func written(fonts *text.Fonts, size int, screen *image.RGBA, top, end, left int, ink color.RGBA, notice string) bool {
 	shown := screen.SubImage(image.Rect(left, 0, left+fonts.Width(size, notice), end)).(*image.RGBA)
 	for y := top; y < end; y++ {
-		want := image.NewRGBA(shown.Rect)
-		draw.Draw(want, want.Rect, shown, shown.Rect.Min, draw.Src)
+		line := image.Rect(shown.Rect.Min.X, y-size, shown.Rect.Max.X, y).Intersect(shown.Rect)
+		want := image.NewRGBA(line)
+		draw.Draw(want, line, shown, line.Min, draw.Src)
 		fonts.Draw(want, image.Pt(left, y), size, ink, notice)
 		// Where the text is already, drawing it again changes only its edges.
-		changed, line := 0, want.SubImage(image.Rect(left, y-size, shown.Rect.Max.X, y)).(*image.RGBA)
-		for at := line.Rect.Min; at.Y < line.Rect.Max.Y; at.Y++ {
-			for at.X = line.Rect.Min.X; at.X < line.Rect.Max.X; at.X++ {
-				if line.RGBAAt(at.X, at.Y) == ink && shown.RGBAAt(at.X, at.Y).G < ink.G-32 {
-					changed++
-				}
-			}
-		}
-		if changed == 0 {
+		if !brighter(shown, want, ink) {
 			return true
 		}
 	}

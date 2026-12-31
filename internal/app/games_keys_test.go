@@ -214,6 +214,9 @@ func TestKeysAroundAnAnswer(t *testing.T) {
 				case 2:
 					answer()
 					r.frame()
+					waitFor(t, "the end of the return", func() bool {
+						return !r.writtenAt(theme.GameListTop, theme.Height, theme.Left+theme.GameListTextLeft, theme.EventMuted, "Welcome back")
+					})
 					r.rest()
 					send()
 				}
