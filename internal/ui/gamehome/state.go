@@ -1,11 +1,16 @@
-// Package gamehome draws the start page of Games: the games played last, the
-// consoles under them, and the scene of the one that has the focus.
+// Package gamehome draws the pages where a game is chosen: the start page of
+// Games, the list of a console and the search. The scene of the one that has the
+// focus lies behind them.
 package gamehome
 
 import (
 	"slices"
+	"strconv"
 
+	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
+	"github.com/NickBevers/iglo-home/internal/ui/viewport"
 )
 
 type Row int
@@ -14,10 +19,15 @@ const (
 	Recent Row = iota
 	Consoles
 	Choices // what is left when the service gives no consoles
+	Games   // of one console, a grid with several lines
+	Matches // of a search
 	rows
 )
 
-var headings = [rows]string{"Recently played", "Consoles", "Choose"}
+var headings = [Games]string{"Recently played", "Consoles", "Choose"}
+
+// MoreKey is the key of the last item, which loads more games.
+const MoreKey = "more"
 
 // Item is a game, a console or another thing to open.
 type Item struct {
@@ -37,6 +47,44 @@ type State struct {
 	Rows [rows][]Item
 	// Partial says that the recent games did not load, though there may be some.
 	Partial bool
+	// Name is the console of a list, and of a page that takes its place.
+	Name  string
+	Total int // of games or matches, as far as known
+	// Names are those of all consoles, which share one size.
+	Names []string
+}
+
+// loaded counts the games or matches without the item that loads more.
+func (s *State) loaded(row Row) (count int, more bool) {
+	count = len(s.Rows[row])
+	if count > 0 && s.Rows[row][count-1].Key == MoreKey {
+		return count - 1, true
+	}
+	return count, false
+}
+
+func (s *State) total(row Row) string {
+	count, more := s.loaded(row)
+	switch {
+	case more && s.Total > count:
+		return strconv.Itoa(s.Total)
+	case more:
+		return strconv.Itoa(count) + "+"
+	}
+	return strconv.Itoa(count)
+}
+
+// Found says how many matches a search has.
+func (s *State) Found() string {
+	count, more := s.loaded(Matches)
+	label := strconv.Itoa(count) + " matches"
+	if count == 1 {
+		label = "1 match"
+	}
+	if more {
+		return "More than " + label
+	}
+	return label
 }
 
 // Place is where the remote is. It outlives a reload and a page without answer.
@@ -46,6 +94,7 @@ type Place struct {
 	row    Row
 	at     [rows]int
 	keys   [rows]string
+	first  int // line of the grid at the top
 }
 
 // At is the position in a row, also in the one that is not on screen.
@@ -53,9 +102,12 @@ func (p Place) At(row Row) int { return p.at[row] }
 
 // Row is the one on screen. The row that the player left may be empty now.
 func (s *State) Row(p Place) Row {
+	for row := Choices; row < rows; row++ {
+		if len(s.Rows[row]) > 0 {
+			return row
+		}
+	}
 	switch {
-	case len(s.Rows[Choices]) > 0:
-		return Choices
 	case len(s.Rows[p.row]) > 0:
 		return p.row
 	case p.row == Recent:
@@ -96,16 +148,102 @@ func (s *State) Follow(p Place) Place {
 		if len(items) == 0 {
 			continue
 		}
-		if i := slices.IndexFunc(items, func(item Item) bool { return item.Key == p.keys[row] }); i >= 0 {
-			p.at[row] = i
+		// The games that were asked for take the place of the item that loads them.
+		if key := p.keys[row]; key != MoreKey {
+			if i := slices.IndexFunc(items, func(item Item) bool { return item.Key == key }); i >= 0 {
+				p.at[row] = i
+			}
 		}
 		p.at[row] = min(p.at[row], len(items)-1)
 		p.keys[row] = items[p.at[row]].Key
 	}
+	p = s.reveal(p)
 	if !s.Partial {
 		p = s.Stay(p)
 	}
 	return p
+}
+
+func lines(count int) int { return (count + theme.GameTilesShown - 1) / theme.GameTilesShown }
+
+func (s *State) reveal(p Place) Place {
+	line := p.at[Games] / theme.GameTilesShown
+	p.first = viewport.Reveal(p.first, line, line+1, theme.GameGridRows, lines(len(s.Rows[Games])))
+	return p
+}
+
+// Step is where an arrow leads in a grid. Up on the first line stays, as the
+// other arrows do at their end.
+func (s *State) Step(index int, key input.Kind) int {
+	const columns = theme.GameTilesShown
+	at, count := index-1, len(s.Rows[Games])
+	switch {
+	case key == input.Left && at%columns > 0:
+		at--
+	case key == input.Right && at%columns < columns-1:
+		at = min(at+1, count-1)
+	case key == input.Up && at >= columns:
+		at -= columns
+	case key == input.Down && at/columns < (count-1)/columns:
+		at = min(at+columns, count-1)
+	}
+	return at + 1
+}
+
+// FirstLine says that Up leaves the grid.
+func (s *State) FirstLine(p Place) bool { return p.at[Games] < theme.GameTilesShown }
+
+// Near gives the items that need box art with their place among the entries of
+// the page, the closest first, until yield returns false.
+func (s *State) Near(p Place, yield func(index int, item *Item) bool) {
+	const columns = theme.GameTilesShown
+	row := Recent
+	for _, other := range [...]Row{Games, Matches} {
+		if len(s.Rows[other]) > 0 {
+			row = other
+		}
+	}
+	items, first := s.Rows[row], 1
+	for _, before := range s.Rows[:row] {
+		first += len(before)
+	}
+	// around goes outward from a position between two others.
+	around := func(at, from, end, reach int) bool {
+		for away := range reach {
+			for _, i := range [...]int{at + away, at - away} {
+				if i >= from && i < min(end, len(items)) && !yield(first+i, &items[i]) {
+					return false
+				}
+				if away == 0 {
+					break
+				}
+			}
+		}
+		return true
+	}
+	at := p.at[row]
+	if row != Games {
+		around(at, 0, len(items), theme.GameReach)
+		return
+	}
+	line := func(line int) bool {
+		start := line * columns
+		return line < 0 || around(start+at%columns, start, start+columns, columns)
+	}
+	// The line of the selection, then the rest of the screen, then beyond it.
+	if !line(at / columns) {
+		return
+	}
+	for shown := p.first; shown < p.first+theme.GameGridRows; shown++ {
+		if shown != at/columns && !line(shown) {
+			return
+		}
+	}
+	for away := range theme.GameRowsReach {
+		if !line(p.first+theme.GameGridRows+away) || !line(p.first-1-away) {
+			return
+		}
+	}
 }
 
 // Stay makes the row on screen the one to return to.
@@ -122,7 +260,7 @@ func (s *State) Select(p Place, index int) Place {
 	row := s.Row(p)
 	p.at[row] = index - first
 	p.keys[row] = s.Rows[row][index-first].Key
-	return s.Stay(p)
+	return s.Stay(s.reveal(p))
 }
 
 // Other is the row that Up or Down leads to.

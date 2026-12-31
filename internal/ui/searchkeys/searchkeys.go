@@ -24,6 +24,9 @@ var rowStarts = [...]int{0, 9, 18, 26, 36, len(keys)}
 
 const Submit = len(keys) - 1
 
+// Count is the number of keys.
+const Count = len(keys)
+
 func Key(index int) string { return keys[index] }
 
 func Move(index int, kind input.Kind) int {
@@ -119,7 +122,10 @@ func DrawFocus(dst *image.RGBA, fonts *text.Fonts, before, after int) []image.Re
 	return damage
 }
 
-func keyRect(index int) image.Rectangle {
+func keyRect(index int) image.Rectangle { return Rect(index, theme.SearchKeyTop) }
+
+// Rect is where a key lies on a keyboard that begins at top.
+func Rect(index, top int) image.Rectangle {
 	row, column := position(index)
 	columns := rowStarts[row+1] - rowStarts[row]
 	// Keep the last letter row aligned with the rows above it.
@@ -128,7 +134,7 @@ func keyRect(index int) image.Rectangle {
 	}
 	width := (theme.SearchWidth + theme.SearchKeyGap) / columns
 	x := theme.Left + column*width
-	y := theme.SearchKeyTop + row*(theme.SearchKeyHeight+theme.SearchKeyGap)
+	y := top + row*(theme.SearchKeyHeight+theme.SearchKeyGap)
 	if row >= 3 {
 		y += theme.SearchSectionGap
 	}

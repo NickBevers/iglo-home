@@ -17,23 +17,30 @@ const ringReach = theme.GameRing + theme.GameRingGap
 // shelf says whether there is anything to choose from.
 func (v *View) shelf() bool { return v.row() != Choices || len(v.Rows[Choices]) > 1 }
 
+// tiled says that the row has box art and no cards.
+func (v *View) tiled() bool { row := v.row(); return row == Recent || row == Games || row == Matches }
+
 // window is the part of the row that is on screen, around the selection.
 func (v *View) window() (first, end int) {
 	row := v.row()
 	if !v.shelf() {
 		return 0, 0
 	}
-	shown := theme.EventCards
-	if row == Recent {
+	shown, count := theme.EventCards, len(v.Rows[row])
+	if row == Games {
+		first = v.Place.first * theme.GameTilesShown
+		return first, min(first+theme.GameGridRows*theme.GameTilesShown, count)
+	}
+	if v.tiled() {
 		shown = theme.GameTilesShown
 	}
-	at, count := v.Place.at[row], len(v.Rows[row])
+	at := v.Place.at[row]
 	first = viewport.Reveal(at-shown/2, at, at+1, shown, count)
 	return first, min(first+shown, count)
 }
 
 func (v *View) baseline() int {
-	if v.row() == Recent {
+	if v.tiled() {
 		return theme.GameRecentShelfY
 	}
 	return theme.EventShelfY
@@ -41,7 +48,10 @@ func (v *View) baseline() int {
 
 // strip holds all tiles or cards on screen.
 func (v *View) strip() image.Rectangle {
-	if v.row() == Recent {
+	if v.row() == Games {
+		return image.Rect(theme.Left, theme.GameGridTop, theme.Right, theme.GameGridBottom).Inset(-ringReach)
+	}
+	if v.tiled() {
 		return image.Rect(theme.Left, theme.GameTileTop, theme.Right, theme.GameTileTop+theme.GameTileSize).Inset(-ringReach)
 	}
 	return image.Rect(theme.Left, theme.EventCardTop, theme.Right, theme.EventCardTop+theme.EventCardHeight)
@@ -49,8 +59,11 @@ func (v *View) strip() image.Rectangle {
 
 // place is the tile or the card at a position on screen.
 func (v *View) place(position int) image.Rectangle {
-	if v.row() == Recent {
+	if v.tiled() {
 		at := image.Pt(theme.Left+position*theme.GameTilePitch, theme.GameTileTop)
+		if v.row() == Games {
+			at = image.Pt(theme.Left+position%theme.GameTilesShown*theme.GameTilePitch, theme.GameGridTop+position/theme.GameTilesShown*theme.GameGridPitch)
+		}
 		return image.Rectangle{Min: at, Max: at.Add(image.Pt(theme.GameTileSize, theme.GameTileSize))}
 	}
 	at := image.Pt(theme.Left+position*(theme.EventCardWidth+theme.EventCardGap), theme.EventCardTop)
@@ -58,16 +71,29 @@ func (v *View) place(position int) image.Rectangle {
 }
 
 func (s *Screen) drawHeading(dst *image.RGBA, view *View) {
-	if view.shelf() {
-		s.hero.Bold.Draw(dst, image.Pt(theme.Left, view.baseline()), theme.BrowserLabelSize, theme.Text, headings[view.row()])
+	row := view.row()
+	if !view.shelf() || row == Games || view.Typing != nil {
+		return
 	}
+	heading := ""
+	if row == Matches {
+		heading = view.Found()
+	} else {
+		heading = headings[row]
+	}
+	s.hero.Bold.Draw(dst, image.Pt(theme.Left, view.baseline()), theme.BrowserLabelSize, theme.Text, heading)
+}
+
+func arrowsArea() image.Rectangle {
+	top := theme.GameRecentShelfY - theme.GamePillLift
+	return image.Rect(theme.Right-theme.GameArrowsWidth, top, theme.Right, top+theme.GamePillHeight)
 }
 
 // pills are the name of the other row and the arrows. Either can be empty.
 func (s *Screen) pills(view *View) (other, arrows image.Rectangle) {
 	top, right := view.baseline()-theme.GamePillLift, theme.Right
 	if first, end := view.window(); end-first < len(view.Rows[view.row()]) {
-		arrows = image.Rect(right-theme.GameArrowsWidth, top, right, top+theme.GamePillHeight)
+		arrows = arrowsArea().Add(image.Pt(0, top-arrowsArea().Min.Y))
 		right = arrows.Min.X - theme.GamePillGap
 	}
 	if row, _, ok := view.Other(view.Place); ok {
@@ -77,7 +103,17 @@ func (s *Screen) pills(view *View) (other, arrows image.Rectangle) {
 	return other, arrows
 }
 
+// bar is all that lies beside the heading. A grid has its scrollbar here.
 func (s *Screen) bar(view *View) image.Rectangle {
+	switch view.row() {
+	case Games:
+		if lines(len(view.Rows[Games])) <= theme.GameGridRows {
+			return image.Rectangle{}
+		}
+		return image.Rect(theme.GameScrollLeft, theme.GameGridTop, theme.GameScrollLeft+theme.GameScrollWidth, theme.GameGridBottom)
+	case Matches:
+		return arrowsArea() // also without arrows, so that new matches change no layout
+	}
 	other, arrows := s.pills(view)
 	return other.Union(arrows)
 }
@@ -87,6 +123,17 @@ func (s *Screen) drawBar(dst *image.RGBA, view *View) {
 		return
 	}
 	accent := view.accent()
+	if view.row() == Games {
+		track := s.bar(view)
+		if track.Empty() {
+			return
+		}
+		paint.Rounded(dst, track, theme.GameScrollWidth/2, theme.EventCardEdge)
+		track.Min.Y += (track.Dy() - theme.GameScrollThumb) * view.Place.first / (lines(len(view.Rows[Games])) - theme.GameGridRows)
+		track.Max.Y = track.Min.Y + theme.GameScrollThumb
+		paint.Rounded(dst, track, theme.GameScrollWidth/2, accent)
+		return
+	}
 	other, arrows := s.pills(view)
 	if row, down, ok := view.Other(view.Place); ok {
 		paint.Outlined(dst, other, theme.GamePillHeight/2, 1, theme.EventCardEdge, theme.EventInk)
@@ -114,7 +161,7 @@ func (s *Screen) drawBar(dst *image.RGBA, view *View) {
 func (s *Screen) renewItem(dst *image.RGBA, view *View, index int) image.Rectangle {
 	first, _ := view.window()
 	area := view.place(index - first)
-	if view.row() == Recent {
+	if view.tiled() {
 		area = area.Inset(-ringReach)
 	}
 	s.stage.Paint(dst, area)
@@ -125,12 +172,22 @@ func (s *Screen) renewItem(dst *image.RGBA, view *View, index int) image.Rectang
 func (s *Screen) drawItem(dst *image.RGBA, view *View, index int) {
 	first, _ := view.window()
 	row := view.row()
-	area, item, chosen := view.place(index-first), &view.Rows[row][index], index == view.Place.at[row]
-	if row == Recent {
+	area, item, chosen := view.place(index-first), &view.Rows[row][index], view.Typing == nil && index == view.Place.at[row]
+	if view.tiled() {
 		s.drawTile(dst, view, area, item, chosen)
 	} else {
 		s.drawCard(dst, view, area, item, chosen)
 	}
+}
+
+func (i *Item) icon() gamescene.Icon {
+	switch {
+	case i.Key == MoreKey:
+		return gamescene.ArrowIcon
+	case i.Headline != "":
+		return gamescene.RefreshIcon
+	}
+	return i.Look.Place.Icon()
 }
 
 func (s *Screen) drawCard(dst *image.RGBA, view *View, card image.Rectangle, item *Item, chosen bool) {
@@ -143,11 +200,7 @@ func (s *Screen) drawCard(dst *image.RGBA, view *View, card image.Rectangle, ite
 	}
 	paint.Outlined(dst, card, theme.EventCardRadius, border, edge, fill)
 	middle := image.Pt(card.Min.X+theme.EventCardPad+theme.EventCardIcon/2, (card.Min.Y+card.Max.Y)/2)
-	icon := item.Look.Place.Icon()
-	if item.Headline != "" {
-		icon = gamescene.RefreshIcon
-	}
-	s.stencil.Draw(dst, card, icon, middle, theme.EventCardIcon, gamescene.Tilt,
+	s.stencil.Draw(dst, card, item.icon(), middle, theme.EventCardIcon, gamescene.Tilt,
 		color.RGBA(item.Look.Palette[theme.GameAccent]), theme.GameIconMark)
 	s.hero.CardText(dst, card, item.Title, item.Detail)
 }
@@ -208,7 +261,7 @@ func (s *Screen) drawName(dst *image.RGBA, area image.Rectangle, item *Item, cho
 	// With a label the third line only fits when the icon makes room.
 	if len(lines) < limit {
 		y = area.Min.Y + theme.GameTileNameTop
-		s.stencil.Draw(dst, area, item.Look.Place.Icon(), area.Min.Add(image.Pt(theme.GameTilePad+theme.GameTileIcon/2, theme.GameTilePad+theme.GameTileIcon/2)),
+		s.stencil.Draw(dst, area, item.icon(), area.Min.Add(image.Pt(theme.GameTilePad+theme.GameTileIcon/2, theme.GameTilePad+theme.GameTileIcon/2)),
 			theme.GameTileIcon, 0, own, theme.GameIconMark)
 	}
 	for i, line := range lines {

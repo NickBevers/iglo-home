@@ -89,12 +89,16 @@ type shelfOptions struct {
 	animated, still bool // still holds the movement, as a dark screen does
 	settings        func(context.Context) (bool, error)
 	first           func(chan input.Action) // runs when the first page is on screen
+	root            catalogLoader           // instead of the start page
 }
 
 func startShelf(t *testing.T, f shelfFixture, options shelfOptions) eventRun {
 	t.Helper()
 	g := testGames(t, f.extrasFixture)
 	g.catalog = f
+	if options.root == nil {
+		options.root = g.consoles
+	}
 	screen := &eventDisplay{catalogPaintDisplay: &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 200)}}
 	r := eventRun{shown: screen, clock: new(atomic.Int64), home: make(chan bool, 1), extrasRun: extrasRun{t: t,
 		screen: screen.catalogPaintDisplay, actions: make(chan input.Action, 100), done: make(chan error, 1), calls: f.calls}}
@@ -108,7 +112,7 @@ func startShelf(t *testing.T, f shelfFixture, options shelfOptions) eventRun {
 		home, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions, settings: options.settings,
 			musicBackdrop: func() bool { return options.animated }, allowBackdropMotion: func() bool { return !options.still },
 			now: func() time.Time { return testNow.Add(time.Duration(r.clock.Load())) },
-		}).run(ctx, "Games", g.consoles)
+		}).run(ctx, "Games", options.root)
 		r.home <- home
 		r.done <- err
 	}()
@@ -544,20 +548,25 @@ func TestBackWhileTheOldTilesShow(t *testing.T) {
 func (r eventRun) says(notice string) bool { return r.saysAt(theme.Left, notice) }
 
 func (r eventRun) saysAt(left int, notice string) bool {
+	return r.writtenAt(theme.EventMetaY, theme.GameHeroBottom, left, theme.EventNote, notice)
+}
+
+// writtenAt looks for a line with its baseline from top to end.
+func (r eventRun) writtenAt(top, end, left int, ink color.RGBA, notice string) bool {
 	fonts, err := text.New()
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	shown := r.screen.Snapshot(image.Rect(left, 0, left+fonts.Width(theme.MinText, notice), theme.GameHeroBottom))
-	for y := theme.EventMetaY; y < theme.GameHeroBottom; y++ {
+	shown := r.screen.Snapshot(image.Rect(left, 0, left+fonts.Width(theme.MinText, notice), end))
+	for y := top; y < end; y++ {
 		want := image.NewRGBA(shown.Rect)
 		draw.Draw(want, want.Rect, shown, shown.Rect.Min, draw.Src)
-		fonts.Draw(want, image.Pt(left, y), theme.MinText, theme.EventNote, notice)
+		fonts.Draw(want, image.Pt(left, y), theme.MinText, ink, notice)
 		// Where the text is already, drawing it again changes only its edges.
 		changed, line := 0, want.SubImage(image.Rect(left, y-theme.MinText, shown.Rect.Max.X, y)).(*image.RGBA)
 		for at := line.Rect.Min; at.Y < line.Rect.Max.Y; at.Y++ {
 			for at.X = line.Rect.Min.X; at.X < line.Rect.Max.X; at.X++ {
-				if line.RGBAAt(at.X, at.Y) == theme.EventNote && shown.RGBAAt(at.X, at.Y).G < theme.EventNote.G-32 {
+				if line.RGBAAt(at.X, at.Y) == ink && shown.RGBAAt(at.X, at.Y).G < ink.G-32 {
 					changed++
 				}
 			}
@@ -575,9 +584,7 @@ func TestOKWhileTheNewTilesAppear(t *testing.T) {
 	f := bothSaves()
 	r := startShelf(t, f, shelfOptions{})
 	r.remove("open r0", "remove r0 ")
-	if !r.says("Loading") {
-		t.Error("the page takes no OK and does not say why")
-	}
+	waitFor(t, "why the page takes no OK", func() bool { return r.says("Loading") })
 	r.afterPage(func() { r.actions <- input.Action{Kind: input.OK, At: time.Now()} })
 	f.labels <- struct{}{}
 	r.frame()

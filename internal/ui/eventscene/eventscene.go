@@ -210,7 +210,7 @@ func (s *Screen) drawEvent(dst *image.RGBA, view View, event Event) []image.Rect
 		meta = fmt.Sprintf("Event %d of %d", slices.Index(members, view.Selected)+1, len(members))
 	}
 	s.hero.Meta(dst, image.Pt(theme.Left, y), s.accent, meta)
-	size, lead, lines := s.hero.Title(event.Title, 2)
+	size, lead, lines := s.hero.Title(event.Title, theme.EventTitleSizes, 2)
 	y += theme.EventTitleLead + size
 	for i, line := range lines {
 		s.bold.Draw(dst, image.Pt(theme.Left, y+i*lead), size, theme.Text, line)

@@ -23,10 +23,10 @@ func New() (Type, error) {
 	return Type{regular, bold}, err
 }
 
-// Title picks the largest size that shows the whole name. A name that is too long
-// for all of them gets a number of lines in the smallest one.
-func (t Type) Title(name string, limit int) (size, lead int, lines []string) {
-	for _, option := range theme.EventTitleSizes {
+// Title picks the first size that shows the whole name. A name that is too long
+// for all of them gets a number of lines in the last one.
+func (t Type) Title(name string, sizes []theme.TitleFit, limit int) (size, lead int, lines []string) {
+	for _, option := range sizes {
 		size, lead = option.Size, option.Line
 		lines = wrap(t.Bold, size, theme.EventTextWidth, name)
 		fits := len(lines) <= option.Lines

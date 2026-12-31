@@ -37,7 +37,7 @@ func TestTextStaysInItsWidth(t *testing.T) {
 		}
 	}
 	for _, name := range names {
-		size, _, lines := shared.Title(name, 2)
+		size, _, lines := shared.Title(name, theme.EventTitleSizes, 2)
 		for _, line := range lines {
 			if left, right := ink(shared.Bold, size, line); right > theme.EventTextWidth || left < -theme.GameTilePad {
 				t.Errorf("title %q paints from %d to %d at size %d", line, left, right, size)

@@ -318,11 +318,10 @@ func TestGamesReturnToTileAndSearch(t *testing.T) {
 	actions <- input.Action{Kind: input.Text, Text: "game"}
 	assertReceived(t, f.queries, "gba/game/")
 	press(input.Right)
-	x, y := theme.SearchResultsLeft+theme.RowRadius+2, theme.SearchResultsTop+theme.SearchGroupHeight+1
-	waitFor(t, "focus on game", func() bool { return screen.Snapshot(image.Rect(x, y, x+1, y+1)).RGBAAt(x, y) == theme.Focus })
+	screen.waitForPage(t) // the match has the focus
 	press(input.Right)
 	playTwice()
-	for range 3 {
+	for range 4 { // the match, the keyboard, the list and the start page
 		press(input.Back)
 	}
 	if err := <-done; err != nil {
@@ -340,7 +339,7 @@ func TestGamesPicker(t *testing.T) {
 		t.Fatalf("cards: %+v", cards)
 	}
 	empty, err := page.entries[page.initialFocus+1].open(t.Context())
-	if err != nil || empty.gallery.Empty == nil || empty.entries[0].row.Title != "Search" {
+	if err != nil || empty.gameHome.Rows[gamehome.Choices][0].Title != "No games yet" || empty.entries[0].row.Title != "Search" {
 		t.Fatalf("empty console: %v, %v", empty, err)
 	}
 	search, err := page.entries[0].open(t.Context())
@@ -348,7 +347,7 @@ func TestGamesPicker(t *testing.T) {
 		t.Fatal(err)
 	}
 	matches, err := search.search("game")(t.Context())
-	if err != nil || matches.entries[0].row.Detail != "Game Boy Advance" {
+	if err != nil || matches.entries[1].row.Detail != "Game Boy Advance" {
 		t.Fatalf("missing console: %v, %v", matches, err)
 	}
 	assertReceived(t, f.queries, "/game/")
@@ -373,9 +372,9 @@ func TestGamesPicker(t *testing.T) {
 
 func TestGameSearchRejectedToken(t *testing.T) {
 	route := catalogRoute{page: catalogPage{gameScope: "All consoles"}, search: &catalogSearch{}, query: "game"}
-	route.clearSearch()
-	route.updateSearch(catalogPage{}, games.ErrTVToken, nil)
-	if view := route.searchView("Games", nil); view.Notice != games.ErrTVToken.Error() || view.Key < 0 {
-		t.Fatalf("missing token guidance or keyboard focus: %+v", view)
+	route.clearGames()
+	route.foundGames(catalogPage{}, games.ErrTVToken)
+	if typing := route.typing(); typing == nil || typing.Hint != games.ErrTVToken.Error() {
+		t.Fatalf("missing token guidance or keyboard focus: %+v", typing)
 	}
 }

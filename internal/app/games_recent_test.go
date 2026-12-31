@@ -433,7 +433,7 @@ func TestCardCoverReachesTheStream(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := coverFixture{gameFixture{launches: make(chan string, 8)}}
-	library := gameLibrary{gamesScreen{client: client, catalog: f}, map[string]string{"gba": "Game Boy Advance"}}
+	library := gameLibrary{gamesScreen: gamesScreen{client: client, catalog: f}, labels: map[string]string{"gba": "Game Boy Advance"}}
 	r := startList(t, make(chan string), library.list("gba", "", ""))
 	waitFor(t, "the card's cover", func() bool {
 		frame := r.screen.Snapshot(display.Bounds())

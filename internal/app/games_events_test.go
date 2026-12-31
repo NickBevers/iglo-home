@@ -758,7 +758,7 @@ func TestGameTileNeedsFreshOK(t *testing.T) {
 			defer cancel()
 			go func() {
 				_, err := (catalogContext{display: r.screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions}).
-					run(ctx, "Games", (gameLibrary{g, map[string]string{}}).list("gba", "", ""))
+					run(ctx, "Games", (gameLibrary{gamesScreen: g}).list("gba", "", ""))
 				r.done <- err
 			}()
 			r.screen.waitForPage(t)
@@ -809,62 +809,6 @@ func TestGameLaunchErrorSurvivesReload(t *testing.T) {
 	if !bytes.Equal(notice(), plain) {
 		t.Fatal("the old launch error stays")
 	}
-}
-
-func TestGameDuringMoreKeepsMoreWorking(t *testing.T) {
-	f := testExtras()
-	g := testGames(t, f)
-	found, more := make(chan string, 1), make(chan string, 4)
-	root := func(context.Context) (catalogPage, error) {
-		return catalogPage{title: "Search", gameScope: "All consoles", search: func(string) catalogLoader {
-			return func(context.Context) (catalogPage, error) {
-				game := command("Emerald", func(context.Context, <-chan input.Action) error {
-					return g.choose(games.Game{ID: "g", SystemID: "gba", Title: "Emerald"}, games.MainSave, nil, nil)
-				})
-				game.keepPage, game.row.Kind = true, "Game"
-				next := link("More", "", func(ctx context.Context) (catalogPage, error) {
-					more <- "more"
-					<-ctx.Done()
-					return catalogPage{}, ctx.Err()
-				})
-				next.searchMore = true
-				found <- "found"
-				return catalogPage{gameScope: "Games", entries: []catalogEntry{game, next}}, nil
-			}
-		}}, nil
-	}
-	screen := &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 100)}
-	actions := make(chan input.Action, 20)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	done := make(chan error, 1)
-	go func() {
-		_, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: actions}).run(ctx, "Games", root)
-		done <- err
-	}()
-	screen.waitForPage(t)
-	press := func(key input.Kind) { actions <- input.Action{Kind: key} }
-	actions <- input.Action{Kind: input.Text, Text: "game"}
-	assertReceived(t, found, "found")
-	press(input.Right)
-	x, y := theme.SearchResultsLeft+theme.RowRadius+2, theme.SearchResultsTop+theme.SearchGroupHeight+1
-	waitFor(t, "focus on game", func() bool { return screen.Snapshot(image.Rect(x, y, x+1, y+1)).RGBAAt(x, y) == theme.Focus })
-	press(input.Down)
-	press(input.OK)
-	assertReceived(t, more, "more")
-	press(input.Up)
-	for len(screen.fullFrames) > 0 {
-		<-screen.fullFrames
-	}
-	press(input.OK)
-	screen.waitForPage(t) // looking up, then the search again
-	assertReceived(t, f.calls, "checkpoints")
-	assertReceived(t, f.calls, "launch g auto ")
-	press(input.Down)
-	press(input.OK)
-	assertReceived(t, more, "more")
-	cancel()
-	<-done
 }
 
 // Back must not show the backups from before the restore.

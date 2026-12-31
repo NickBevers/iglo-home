@@ -54,8 +54,11 @@ const (
 	EventTabCount  = 10 // between the name and the number
 )
 
-// EventTitleSizes are tried in order. A size takes the given number of lines.
-var EventTitleSizes = [...]struct{ Size, Line, Lines int }{
+// TitleFit takes at most the given number of lines.
+type TitleFit struct{ Size, Line, Lines int }
+
+// EventTitleSizes are tried in order.
+var EventTitleSizes = []TitleFit{
 	{128, 0, 1}, {112, 0, 1}, {96, 0, 1}, {76, 84, 2}, {64, 74, 2}, {54, 64, 2}, {44, 54, 2},
 }
 

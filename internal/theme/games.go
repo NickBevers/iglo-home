@@ -7,16 +7,17 @@ import (
 
 // The games pages share the canvas, the veil and the frame time of the events.
 const (
-	GameHistoryWait = time.Second            // the consoles wait this long for the recent games
-	GameRest        = 60 * time.Millisecond  // a selection rests before its scene follows
-	GameChange      = 320 * time.Millisecond // from the old scene to the new one
-	GameChangeFrame = 40 * time.Millisecond  // a tick while a scene waits or changes
-	GameSkips       = 2                      // ticks in a row that waiting keys may take
-	GameAhead       = 2                      // scenes painted ahead on each side of the selection
-	GameStillAt     = 4 * time.Second        // where the movement stands when animation is off
-	GameStills      = 24                     // 0.4 MB each
-	GameRegions     = 8                      // the web display sends full frames above this
-	GameTickArea    = EventCanvasWidth * EventCanvasHeight / 32
+	GameHistoryWait  = time.Second            // the consoles wait this long for the recent games
+	GameLoadingAfter = 300 * time.Millisecond // a shorter load does not say so
+	GameRest         = 60 * time.Millisecond  // a selection rests before its scene follows
+	GameChange       = 320 * time.Millisecond // from the old scene to the new one
+	GameChangeFrame  = 40 * time.Millisecond  // a tick while a scene waits or changes
+	GameSkips        = 2                      // ticks in a row that waiting keys may take
+	GameAhead        = 2                      // scenes painted ahead on each side of the selection
+	GameStillAt      = 4 * time.Second        // where the movement stands when animation is off
+	GameStills       = 24                     // 0.4 MB each
+	GameRegions      = 8                      // the web display sends full frames above this
+	GameTickArea     = EventCanvasWidth * EventCanvasHeight / 32
 
 	// A change of scene lands in short runs of tiles, right of the text.
 	GameTile       = 16
@@ -63,7 +64,9 @@ const (
 	GameTileLabelIcon = 28
 	GameTileLabelPad  = 14
 	GameTileLabelLeft = 52
-	GameTiles         = 20  // kept in memory, 0.5 MB each
+	GameTiles         = 56  // kept in memory, 0.5 MB each
+	GameReach         = 10  // tiles on each side of the selection in a row that get their art
+	GameRowsReach     = 2   // rows above and below a grid that get it too
 	GameTileDim       = 189 // of 256, the light of a tile without the focus
 
 	GameHeroBottom  = 640
@@ -87,6 +90,35 @@ const (
 	GameTileTint     = 0.1
 	GameTileIconRest = 0.75
 )
+
+// The list of a console and the search.
+const (
+	GameGridTop     = 470
+	GameGridPitch   = 250
+	GameGridRows    = 2
+	GameGridBottom  = GameGridTop + (GameGridRows-1)*GameGridPitch + GameTileSize
+	GameGridNote    = 52 // from the title to a notice
+	GameScrollLeft  = Right + 22
+	GameScrollWidth = 6
+	GameScrollThumb = 60
+
+	GameFieldTop    = 212
+	GameFieldHeight = 68
+	GameFieldPad    = 22
+	GameFieldText   = 34
+	GameFieldRadius = 16
+	GameFieldEdge   = 2
+	GameCaretWidth  = 4
+	GameCaretHeight = 36
+	GameKeyTop      = 300
+	GameKeyText     = 30
+	GameKeyTint     = 0.24
+	GameStatusY     = 750
+	GameStatusLine  = 52
+)
+
+// GameListTitles leave room for the two rows of tiles.
+var GameListTitles = []TitleFit{{112, 0, 1}, {96, 0, 1}, {76, 84, 2}, {64, 74, 2}, {54, 62, 3}, {44, 52, 3}}
 
 const (
 	GameIconTilt   = -12 // degrees

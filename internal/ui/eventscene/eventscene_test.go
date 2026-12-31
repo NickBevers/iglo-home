@@ -157,7 +157,7 @@ func TestEventTextStaysCovered(t *testing.T) {
 func TestLongTextsFit(t *testing.T) {
 	s, frame := testScreen(t)
 	for _, name := range []string{"Gift", strings.Repeat("Long name ", 6), strings.Repeat("W", 60), strings.Repeat("WWWW WWWW ", 6)} {
-		size, _, lines := s.hero.Title(name, 2)
+		size, _, lines := s.hero.Title(name, theme.EventTitleSizes, 2)
 		if len(lines) > 2 {
 			t.Errorf("%q takes %d lines", name, len(lines))
 		}
