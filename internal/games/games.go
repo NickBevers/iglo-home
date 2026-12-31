@@ -130,10 +130,10 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 		return nil, ErrBusy
 	}
 	defer c.busy.Unlock()
-	return c.list(ctx)
+	return c.list(ctx, c.options.Host)
 }
 
-func (c *Client) list(parent context.Context) ([]App, error) {
+func (c *Client) list(parent context.Context, host string) ([]App, error) {
 	ctx, cancel := context.WithTimeout(parent, c.listLimit)
 	defer cancel()
 
@@ -141,7 +141,7 @@ func (c *Client) list(parent context.Context) ([]App, error) {
 	if c.options.DRM || runtime.GOOS == "linux" {
 		platform = "offscreen"
 	}
-	cmd, err := c.command(ctx, platform, "list", "--", c.options.Host)
+	cmd, err := c.command(ctx, platform, "list", "--", host)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func (c *Client) list(parent context.Context) ([]App, error) {
 		if strings.Contains(output, "Please open Moonlight to pair before retrieving games list.") {
 			return nil, ErrNotPaired
 		}
-		if strings.Contains(output, "Failed to connect to "+c.options.Host) {
+		if strings.Contains(output, "Failed to connect to "+host) {
 			return nil, ErrHostOffline
 		}
 		return nil, fmt.Errorf("%w: %w", ErrListUnread, err)
@@ -176,10 +176,32 @@ func (c *Client) list(parent context.Context) ([]App, error) {
 	return parseApps(&stdout.buffer)
 }
 
-// Pair displays a PIN for approval in the authenticated Iglo-OS Gaming page.
+// Host says which of the two hosts a pairing is for.
+type Host int
+
+const (
+	WolfHost Host = iota // has the Wolf apps
+	GameHost             // streams the games of the catalog, and can be the same one
+)
+
+func (c *Client) address(host Host) string {
+	if host == GameHost {
+		return c.options.DirectHost
+	}
+	return c.options.Host
+}
+
+// OneHost reports whether games stream from the host of the Wolf apps.
+func (c *Client) OneHost() bool { return c.options.Host == c.options.DirectHost }
+
+// Pair lets Moonlight show a PIN. For the Wolf apps that is approved in the
+// authenticated Iglo-OS Gaming page.
 // Wolf facb8e0 and the Iglo-OS flow were checked on 2026-12-10 against
 // docs/gaming.md and internal/agent/gamingpair.go in the Iglo-OS repository.
-func (c *Client) Pair(ctx context.Context) error {
+//
+// Moonlight can end with status zero on success and on cancel. Only Paired
+// tells how it went.
+func (c *Client) Pair(ctx context.Context, host Host) error {
 	if !c.busy.TryLock() {
 		return ErrBusy
 	}
@@ -187,16 +209,20 @@ func (c *Client) Pair(ctx context.Context) error {
 
 	pairCtx, cancel := context.WithTimeout(ctx, c.pairLimit)
 	defer cancel()
-	if err := c.runGraphical(pairCtx, c.options.Handoff, "pair", "--", c.options.Host); err != nil {
-		if pairCtx.Err() != nil && ctx.Err() == nil && errors.Is(err, pairCtx.Err()) {
-			return ErrPINExpired
-		}
-		return err
+	err := c.runGraphical(pairCtx, c.options.Handoff, "pair", "--", c.address(host))
+	if err != nil && pairCtx.Err() != nil && ctx.Err() == nil && errors.Is(err, pairCtx.Err()) {
+		return ErrPINExpired
 	}
-	// The pairing window can quit with status zero on success or cancel.
-	// Verify the pairing with an authenticated list after restoring the menu.
-	_, err := c.list(ctx)
 	return err
+}
+
+// Paired asks a host for its apps, which it only gives to a paired TV.
+func (c *Client) Paired(ctx context.Context, host Host) ([]App, error) {
+	if !c.busy.TryLock() {
+		return nil, ErrBusy
+	}
+	defer c.busy.Unlock()
+	return c.list(ctx, c.address(host))
 }
 
 // Play gives the selected game the screen until Moonlight exits. The native

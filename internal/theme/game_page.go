@@ -103,6 +103,7 @@ const (
 	GameWordsMore     = 56
 	GameWordsMoreLead = 38
 	GameWordsButton   = 44 // from the text to the button
+	GameWordsNext     = 24 // between two buttons
 	GameWordsNote     = 62 // from the first small line to the button
 	GameWordsSteps    = 86
 	GameWordsStep     = 70

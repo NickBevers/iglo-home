@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -208,14 +209,17 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		}
 	}
 	if cfg.Games.URL != "" || cfg.Games.TokenFile != "" || cfg.Games.CAFile != "" {
-		token, err := config.ReadSecret(cfg.Games.TokenFile)
-		if err != nil {
-			return options, fmt.Errorf("games: %w", err)
+		token, unread := config.ReadSecret(cfg.Games.TokenFile)
+		catalog, err := games.NewCatalog(cfg.Games.URL, token, cfg.Games.CAFile)
+		if errors.Is(err, games.ErrNoToken) {
+			// Films and music still work. Games says what to do.
+			log.Printf("Games: no access: %v", cmp.Or(unread, err))
+			catalog, err = games.Locked{}, nil
 		}
-		options.GameCatalog, err = games.NewCatalog(cfg.Games.URL, token, cfg.Games.CAFile)
 		if err != nil {
 			return options, err
 		}
+		options.GameCatalog = catalog
 	}
 	if cfg.Games.Host != "" || cfg.Games.DirectHost != "" {
 		client, err := games.New(games.Options{

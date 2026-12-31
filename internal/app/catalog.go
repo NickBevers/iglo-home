@@ -84,6 +84,7 @@ type catalogPage struct {
 type catalogEntry struct {
 	scene      *eventscene.State // on screen while open loads
 	opening    *catalogPage      // the same for a page of games
+	during     *catalogPage      // takes the place of this page before run
 	key        string            // names an entry across reloads
 	target     string            // what OK acts on, when the key does not tell
 	fresh      bool              // a repeated OK does not run it
@@ -734,8 +735,19 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 
 	// solve does what the player chose about a start that failed.
 	solve := func(fix remedy, start *gameStart) error {
-		if fix == otherPoints {
+		var instead catalogPage
+		switch fix {
+		case otherPoints:
 			return pop()
+		case aboutAccess:
+			instead = start.g.noAccess(games.ErrTVToken, false)
+		case pairHost:
+			instead = (pairing{g: start.g, host: games.GameHost}).steps("")
+		}
+		if instead.game != nil {
+			*current() = catalogRoute{loader: func(context.Context) (catalogPage, error) { return instead, nil }, page: instead, top: current().top}
+			header = headerNone
+			return uncover()
 		}
 		// Under the problem is the page of the start, and that can be a list.
 		at := len(routes) - 1
@@ -796,6 +808,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			case next.loader == nil:
 				routes = routes[:len(routes)-1]
 				load()
+			case next.replace && next.ready:
+				cancelLoad()
+				pending, refreshing = nil, false
+				*route = catalogRoute{loader: next.loader, page: next.page(), top: route.top}
 			case next.replace:
 				*route = catalogRoute{loader: next.loader, page: next.page(), top: route.top}
 				load()
@@ -819,6 +835,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		var told *problem
 		if entry.start != nil && entry.start.app != nil {
 			if errors.As(err, &told) {
+				if errors.Is(err, games.ErrNotPaired) {
+					*route = catalogRoute{loader: route.loader, page: (pairing{g: entry.start.g}).steps(""), top: route.top}
+					return false, false, uncover()
+				}
 				route.page.game.Problem = &gamepage.Problem{Headline: told.headline, Text: told.text}
 			}
 			header = headerNone
@@ -2139,6 +2159,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							}
 							err = entry.play(ctx, c.actions, cover)
 						} else {
+							if entry.during != nil {
+								route.page = *entry.during
+								if err := paint(); err != nil {
+									return false, err
+								}
+							}
 							err = entry.run(ctx, c.actions)
 						}
 						if left, home, err := ended(entry, err); left || err != nil {

@@ -140,3 +140,38 @@ func TestFailedStartTwice(t *testing.T) {
 	}
 	r.finishAll()
 }
+
+// These problems have a page of their own with the steps to take. Back leads
+// from there to the page of the start.
+func TestFailedStartNeedsSteps(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cause           error
+		headline, title string
+	}{
+		"access":  {games.ErrTVToken, "This TV has no access any more", "This TV has no"},
+		"pairing": {games.ErrNotPaired, "The streaming host does not know this TV", "Pair this TV with Wolf"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := testLive()
+			f.starts = tc.cause
+			r := startVisit(t, f, f.extrasFixture, visitOptions{})
+			r.page(input.OK)
+			r.startCard(inGame)
+			r.rest()
+			r.ok()
+			r.expect("launch g auto ")
+			r.waitProblem(tc.headline)
+			r.rest()
+			r.ok()
+			wolfRun{eventRun: r}.wait(tc.title)
+			r.quiet()
+			r.actions <- input.Action{Kind: input.Back}
+			r.startCard(inGame)
+			r.rest()
+			f.set(func(s *liveState) { s.starts = nil })
+			r.ok()
+			r.expect("launch g auto ")
+			r.finishAll()
+		})
+	}
+}

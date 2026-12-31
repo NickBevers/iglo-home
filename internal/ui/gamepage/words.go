@@ -90,5 +90,17 @@ func (s *Screen) drawWordsButton(dst *image.RGBA, view *View) image.Rectangle {
 	if len(view.Items) == 0 {
 		return image.Rectangle{}
 	}
-	return s.drawAction(dst, view, s.planWords(view.Words).button, view.Items[0].Name, view.Items[0].Icon)
+	top, chosen := s.planWords(view.Words).button, view.selected()
+	first := *view
+	if chosen != 0 {
+		first.Header = AtHome // only the other button has the focus
+	}
+	area := s.drawAction(dst, &first, top, view.Items[0].Name, view.Items[0].Icon)
+	if len(view.Items) > 1 {
+		at := image.Pt(area.Max.X+theme.GameWordsNext, top+(area.Dy()-theme.GameQuietHeight)/2)
+		quiet, icon, ink := s.hero.Quiet(dst, at, view.accent(), chosen == 1 && view.focused(), view.Items[1].Name, "")
+		s.stencil.Draw(dst, quiet, view.Items[1].Icon, icon, theme.GameQuietIcon, 0, ink, ink)
+		area = area.Union(quiet)
+	}
+	return area
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/NickBevers/iglo-home/internal/games"
-	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamepage"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
@@ -58,7 +57,7 @@ func (g gamesScreen) wolfApps(ctx context.Context) (catalogPage, error) {
 		return catalogPage{}, ctx.Err()
 	}
 	if errors.Is(err, games.ErrNotPaired) {
-		return g.pairPage(), nil
+		return (pairing{g: g}).steps(""), nil
 	}
 	if err != nil {
 		var told *problem
@@ -67,8 +66,12 @@ func (g gamesScreen) wolfApps(ctx context.Context) (catalogPage, error) {
 		}
 		return g.refreshes(g.wolfWords(gamepage.Words{Heading: told.headline, Text: told.text, More: told.more})), nil
 	}
+	return g.appsPage(apps), nil
+}
+
+func (g gamesScreen) appsPage(apps []games.App) catalogPage {
 	if len(apps) == 0 {
-		return g.refreshes(g.wolfWords(gamepage.Words{Heading: "No apps yet", Text: "Wolf has nothing to stream. Add an app there, then refresh."})), nil
+		return g.refreshes(g.wolfWords(gamepage.Words{Heading: "No apps yet", Text: "Wolf has nothing to stream. Add an app there, then refresh."}))
 	}
 	frame := gamescene.Page
 	if len(apps) > theme.GameTilesShown {
@@ -79,15 +82,5 @@ func (g gamesScreen) wolfApps(ctx context.Context) (catalogPage, error) {
 	for i, app := range apps {
 		page.putStart(fmt.Sprint("app:", i, " ", app.Name), gamepage.Item{Name: app.Name, Action: "Start"}, &gameStart{g: g, app: &app})
 	}
-	return page, nil
-}
-
-// pairPage says what comes before Moonlight shows its PIN.
-func (g gamesScreen) pairPage() catalogPage {
-	page := g.wolfWords(gamepage.Words{Heading: "Pair this TV with Wolf", Text: "You do this once. After that Wolf knows this TV.",
-		Steps: []string{"Open Iglo-OS on a phone or computer.", "Go to Gaming, to Pair a device.", "Moonlight shows the PIN here. Type it there."}})
-	page.put("pair", gamepage.Item{Icon: gamescene.ArrowIcon, Name: "Show the PIN", Action: "Show the PIN"}, func(ctx context.Context, actions <-chan input.Action) error {
-		return tell(withMoonlight(ctx, actions, true, g.client.Pair), pairProblems, pairRefused)
-	})
 	return page
 }

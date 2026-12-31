@@ -30,4 +30,4 @@ An event can have a `group`: `tickets`, `pokemon` or `eggs`. Any other value cou
 9. Live run on the TV with the LG remote and the 8BitDo.
 
 ## Known limits
-- Back is ignored in the short gap between preparing the session and Moonlight taking the screen.
+- Back cancels a start until the picture is on its way. From then on only Home and Stop end it, also in the short gap before Moonlight has the screen.

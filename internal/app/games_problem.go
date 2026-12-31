@@ -21,6 +21,7 @@ const (
 	fromSave
 	otherPoints
 	aboutAccess
+	pairHost
 )
 
 // problem is an error in the words of the TV. Raw errors stay behind it.
@@ -53,7 +54,7 @@ var startProblems = []knownProblem{
 	{games.ErrStreamStopped, problem{headline: "The game stopped by itself", text: "Moonlight ended with an error. Try again.", remedies: []remedy{tryAgain, toGame}}},
 	{games.ErrNoPicture, problem{headline: "The picture did not come", text: "Moonlight could not open the game. Try again.", remedies: []remedy{tryAgain, toGame}}},
 	{games.ErrHostOffline, problem{headline: "The streaming host does not answer", text: "Start gaming in Iglo-OS. Then try again.", remedies: []remedy{tryAgain, toGame}}},
-	{games.ErrNotPaired, problem{headline: "The streaming host does not know this TV", text: "Pair this TV with it once. Then the game can start.", remedies: []remedy{toGame}}},
+	{games.ErrNotPaired, problem{headline: "The streaming host does not know this TV", text: "Pair this TV with it once. Then the game can start.", remedies: []remedy{pairHost, toGame}}},
 	{games.ErrCheckpointMissing, problem{headline: "This checkpoint is no longer there", text: "Start from another one, or from your save in the game.", remedies: []remedy{otherPoints, fromSave}}},
 	{games.ErrCheckpointOld, problem{headline: "This checkpoint does not fit any more", text: "It was made with another version of the emulator. Start from your save in the game.", remedies: []remedy{fromSave, otherPoints}}},
 }
@@ -117,6 +118,8 @@ var remedyItems = map[remedy]gamepage.Item{
 	toGame:      {Icon: gamescene.StartIcon, Name: "Back to the game", Detail: "Choose another start"},
 	toGames:     {Name: "Other games", Detail: "Back to the list"}, // with the icon of the console
 	fromSave:    {Icon: gamescene.StartIcon, Name: "Start from your save", Detail: "Your in-game save"},
+	aboutAccess: {Icon: gamescene.KeyIcon, Name: "What to do", Detail: "How this TV gets access"},
+	pairHost:    {Icon: gamescene.KeyIcon, Name: "Pair this TV", Detail: "Do this once"},
 	otherPoints: {Icon: gamescene.CheckpointsIcon, Name: "Other checkpoints", Detail: "Back to the list"},
 }
 

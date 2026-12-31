@@ -127,7 +127,11 @@ func TestPairTellsWhatWentWrong(t *testing.T) {
 			if tc.want == ErrPINExpired {
 				client.pairLimit = 300 * time.Millisecond
 			}
-			if err := client.Pair(t.Context()); !errors.Is(err, tc.want) || (err == nil) != (tc.want == nil) {
+			err := client.Pair(t.Context(), WolfHost)
+			if err == nil {
+				_, err = client.Paired(t.Context(), WolfHost)
+			}
+			if !errors.Is(err, tc.want) || (err == nil) != (tc.want == nil) {
 				t.Fatalf("Pair = %v. Want %v", err, tc.want)
 			}
 		})

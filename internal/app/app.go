@@ -88,7 +88,7 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		enableSection(sections, home.Games, "Games", "Choose a console or search for a game.")
 	} else if options.Games.HasWolfApps() {
 		media[home.Games], sources.gamesOpening = screenGames.wolfApps, screenGames.wolfWaits
-		enableSection(sections, home.Games, "Wolf", "Pair Moonlight and launch games offered by Wolf.")
+		enableSection(sections, home.Games, "Wolf", "Pair this TV and start the apps that Wolf offers.")
 	}
 	setup := [home.SectionCount]*setupcard.State{
 		home.Films: {Icon: brandicon.Films, Title: "Connect a video library", Detail: sections[home.Films].Summary,
@@ -96,7 +96,10 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		home.Music: {Icon: brandicon.Music, Title: "Connect Iglo Music", Detail: sections[home.Music].Summary,
 			Next: "Once connected, use Settings › Music to pair a phone."},
 	}
-	for _, index := range []int{home.Films, home.Music, home.Games} {
+	if media[home.Games] == nil {
+		media[home.Games] = func(context.Context) (catalogPage, error) { return screenGames.notSetUp(), nil }
+	}
+	for _, index := range []int{home.Films, home.Music} {
 		if media[index] == nil {
 			section := sections[index]
 			media[index] = func(context.Context) (catalogPage, error) {

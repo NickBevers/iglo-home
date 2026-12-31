@@ -115,8 +115,11 @@ exit 19
 `, func(run func() error) error {
 				return errors.Join(run(), os.WriteFile(marker, nil, 0600))
 			})
-			if err := client.Pair(t.Context()); !errors.Is(err, tc.want) {
-				t.Fatalf("Pair = %v. Want %v", err, tc.want)
+			if err := client.Pair(t.Context(), WolfHost); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := client.Paired(t.Context(), WolfHost); !errors.Is(err, tc.want) {
+				t.Fatalf("Paired = %v. Want %v", err, tc.want)
 			}
 		})
 	}

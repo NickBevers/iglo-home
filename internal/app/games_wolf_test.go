@@ -81,12 +81,17 @@ func newWolf(t *testing.T, files map[string]string) (wolfRun, gamesScreen) {
 func startWolf(t *testing.T, files map[string]string) wolfRun {
 	t.Helper()
 	r, g := newWolf(t, files)
+	return startPages(t, r, g.wolfWaits(), g.wolfApps)
+}
+
+// startPages opens the catalogue on root. opening shows while that loads.
+func startPages(t *testing.T, r wolfRun, opening *catalogPage, root catalogLoader) wolfRun {
 	screen := &eventDisplay{catalogPaintDisplay: &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 10000)}}
 	r.eventRun = eventRun{t: t, screen: screen.catalogPaintDisplay, shown: screen, actions: make(chan input.Action, 40), done: make(chan error, 1), home: make(chan bool, 1)}
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
 	go func() {
-		home, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions, opening: g.wolfWaits()}).run(ctx, "Games", g.wolfApps)
+		home, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions, opening: opening}).run(ctx, "Games", root)
 		r.home <- home
 		r.done <- err
 	}()

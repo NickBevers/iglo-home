@@ -578,7 +578,7 @@ func keys(view *View) []hints.Hint {
 		switch {
 		case view.List != "":
 			move.Key = "Up and Down"
-		case view.Problem != nil, view.Apps && view.lines() == 1:
+		case view.Problem != nil, view.Words != nil, view.Apps && view.lines() == 1:
 			move.Key = "Left and Right"
 		}
 		if view.Apps {

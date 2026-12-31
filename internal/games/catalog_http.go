@@ -17,7 +17,9 @@ import (
 )
 
 var (
-	ErrTVToken            = errors.New("Check the TV token for games")
+	ErrTVToken = errors.New("Check the TV token for games")
+	// ErrNoToken is a TV without a token it can use.
+	ErrNoToken            = errors.New("games.token_file must supply a TV token")
 	ErrCoverMissing       = errors.New("No game cover is available")
 	ErrRecentUnavailable  = errors.New("Recently played is unavailable")
 	ErrSessionBusy        = errors.New("A game session is already in use")
@@ -76,13 +78,13 @@ func NewCatalog(origin, token, caFile string) (Catalog, error) {
 		(u.Path != "" && u.Path != "/") || strings.ContainsAny(origin, "?#") {
 		return nil, errors.New("games.url must be an HTTPS origin")
 	}
-	if token == "" || strings.IndexFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) >= 0 {
-		return nil, errors.New("games.token_file must supply a TV token")
-	}
 	roots := x509.NewCertPool()
 	pem, err := os.ReadFile(caFile)
 	if err != nil || !roots.AppendCertsFromPEM(pem) {
 		return nil, errors.New("games.ca_file must supply a PEM certificate")
+	}
+	if token == "" || strings.IndexFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) >= 0 {
+		return nil, ErrNoToken
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots}
