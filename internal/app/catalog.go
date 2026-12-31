@@ -437,6 +437,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		view.Now, view.Animated, view.Waited = now(), animationEnabled(), waited
 		if launching != nil {
 			view.Starting, view.Step = launching.words, launching.step
+			if launching.words == gamepage.Returned {
+				view.Note = "" // the game may have saved since
+			}
 			if launching.app != nil && launching.words == gamepage.Pressed {
 				view.Starting = gamepage.NotStarting
 			}
@@ -917,6 +920,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return false, false, paint()
 	}
 
+	var waitedUntil time.Time // the last answer from Wolf
 	navigation := catalogNavigation{source: c.actions, replay: make(chan input.Action, 1)}
 	for {
 		seen.see(len(routes), current(), display.ShownAt(c.display))
@@ -966,10 +970,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if !stop && reply.err == nil {
 				// The scene stops here. Nothing draws once the screen is given away.
 				launching.words, launching.step = gamepage.Handover, theme.GameStartSteps
+				game.done <- reply // whatever happens to the picture, giveUp finds it
 				if err := paint(); err != nil {
-					game.done <- reply
 					return false, err
 				}
+				reply = <-game.done
 				key, stop = cancelled(c.actions)
 			}
 			if stop {
@@ -1268,6 +1273,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			if current().returned {
 				current().returned, seen = false, sight{} // nobody saw the cards before
+			}
+			if game := current().page.game; game != nil && game.Words != nil {
+				waitedUntil = time.Now()
 			}
 			wasRefreshing, wasSwitchingTab := refreshing, switchingTab
 			refreshing, switchingTab = false, false
@@ -1610,6 +1618,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			pressed := action.At
 			if pressed.IsZero() {
 				pressed = time.Now()
+			}
+			if action.Kind == input.Stop && pressed.Before(waitedUntil) {
+				continue // it was for the wait for Wolf, not for the music
 			}
 			var woken time.Time
 			if c.woken != nil {

@@ -267,3 +267,36 @@ func TestHostHasALimit(t *testing.T) {
 		}
 	}
 }
+
+// Back must know of the picture before the end of that line is written, and it
+// must not trust a log that says nothing.
+func TestBackIsOffWhenAPictureMayBeThere(t *testing.T) {
+	covered := 0
+	d := diagnosis{covered: func() { covered++ }}
+	for _, part := range []string{"00:00:00 - SDL Info (0): Compiled ", "with SDL 2.32.4"} {
+		d.Write([]byte(part))
+	}
+	if !d.reads.Load() || d.streams.Load() {
+		t.Error("the first line without its end")
+	}
+	d.Write([]byte("\n00:00:02 - SDL Info (0): Starting input stream..."))
+	if !d.streams.Load() || covered > 0 {
+		t.Error("the input without its end")
+	}
+	d.Write([]byte("\n00:00:03 - SDL Info (0): Received first video"))
+	if covered > 0 {
+		t.Error("half a line")
+	}
+	if d.Write([]byte(" packet")); covered == 0 {
+		t.Error("the picture without its end")
+	}
+
+	for name, lines := range map[string][]string{"silent": nil, "speaks": {"00:00:00 - SDL Info (0): Compiled with SDL 2.32.4"}} {
+		client := fakeClient(t, logged(lines...)+"exec sleep 1.5\n", nilHandoff)
+		client.silentLimit = 700 * time.Millisecond
+		var off atomic.Bool
+		if err := client.Play(t.Context(), App{Name: "Garden"}, display.Picture{Covered: func() { off.Store(true) }}); err != nil || off.Load() != (name == "silent") {
+			t.Errorf("%s: Play = %v, Back off %v", name, err, off.Load())
+		}
+	}
+}

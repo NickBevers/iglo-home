@@ -290,6 +290,43 @@ func TestStopEndsAListOfApps(t *testing.T) {
 	}
 }
 
+// Stop and the list can be there at the same moment, and the loop takes either.
+func TestStopNextToTheListOfApps(t *testing.T) {
+	for range 8 {
+		music := make(chan input.Kind, 10)
+		control := func(_ context.Context, kind input.Kind) error { music <- kind; return nil }
+		answer, held, open := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		var armed atomic.Bool
+		_, g := newWolf(t, nil)
+		r := startCatalog(t, catalogContext{control: control, opening: g.wolfWaits()}, func(ctx context.Context) (catalogPage, error) {
+			<-answer
+			return g.wolfApps(ctx)
+		}, func(*image.RGBA) {
+			if armed.CompareAndSwap(true, false) {
+				close(held)
+				<-open
+			}
+		})
+		r.rest()
+		armed.Store(true)
+		r.actions <- input.Action{Kind: input.Down, At: time.Now()}
+		select {
+		case <-held:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no picture while it waits")
+		}
+		close(answer)
+		time.Sleep(150 * time.Millisecond) // the list is there
+		r.actions <- input.Action{Kind: input.Stop, At: time.Now()}
+		time.Sleep(5 * time.Millisecond)
+		close(open)
+		time.Sleep(200 * time.Millisecond)
+		if len(music) > 0 {
+			t.Fatal("stopped the music")
+		}
+	}
+}
+
 const moonlightLogs = "00:00:00 - SDL Info (0): Compiled with SDL 2.32.4\n"
 
 // Before the first picture there is nothing to lose, so Back ends it. After

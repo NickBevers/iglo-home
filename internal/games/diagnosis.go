@@ -69,6 +69,8 @@ func (d *diagnosis) Write(p []byte) (int, error) {
 		if whole {
 			d.read(d.line[:d.used])
 			d.used = 0
+		} else {
+			d.follow(d.line[:d.used]) // its end may take a while
 		}
 		p = rest
 	}
@@ -82,7 +84,8 @@ func (d *diagnosis) close() {
 	d.used = 0
 }
 
-func (d *diagnosis) read(line []byte) {
+// follow tells how far Moonlight is. It may see a line more than once.
+func (d *diagnosis) follow(line []byte) {
 	if bytes.Contains(line, begins) {
 		d.reads.Store(true)
 	}
@@ -95,6 +98,10 @@ func (d *diagnosis) read(line []byte) {
 			d.covered()
 		}
 	}
+}
+
+func (d *diagnosis) read(line []byte) {
+	d.follow(line)
 	if d.cause != nil {
 		return // the first reason counts, what follows comes from it
 	}

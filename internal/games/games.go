@@ -36,7 +36,9 @@ const (
 	// The first start of an app can take a while. A question of Moonlight, such as
 	// about another app that is open, would wait for ever.
 	startTimeout = 90 * time.Second
-	listLimit    = 1 << 20
+	// Moonlight writes its first line before it does anything else.
+	silentTimeout = 5 * time.Second
+	listLimit     = 1 << 20
 )
 
 // App identifies a title by the name that Moonlight's stream command accepts.
@@ -65,7 +67,7 @@ type Client struct {
 	options Options
 	busy    turn
 
-	listLimit, pairLimit, startLimit time.Duration // tests shorten them
+	listLimit, pairLimit, startLimit, silentLimit time.Duration // tests shorten them
 }
 
 // turn is held by the one Moonlight command that runs.
@@ -116,7 +118,7 @@ func New(options Options) (*Client, error) {
 	if options.Executable == "" {
 		options.Executable = "moonlight-qt"
 	}
-	return &Client{options: options, busy: make(turn, 1), listLimit: listTimeout, pairLimit: pairTimeout, startLimit: startTimeout}, nil
+	return &Client{options: options, busy: make(turn, 1), listLimit: listTimeout, pairLimit: pairTimeout, startLimit: startTimeout, silentLimit: silentTimeout}, nil
 }
 
 // HasWolfApps reports whether the TV has a separate Wolf apps menu.
@@ -297,6 +299,24 @@ func (c *Client) stream(ctx context.Context, host string, app App, picture displ
 		}
 	})
 	defer limit.Stop()
+	give := handoff
+	handoff = func(run func() error) error {
+		timed := func() error {
+			// Without its first line nobody can tell when the picture comes, and
+			// then Back must not end a game. Home still does.
+			silent := time.AfterFunc(c.silentLimit, func() {
+				if !log.reads.Load() && picture.Covered != nil {
+					picture.Covered()
+				}
+			})
+			defer silent.Stop()
+			return run()
+		}
+		if give == nil {
+			return timed()
+		}
+		return give(timed)
+	}
 	err := c.runGraphical(session, handoff, &log, "stream", "--1080", "--fps", "60", "--video-codec", "HEVC", "--", host, app.Name)
 	if late.Load() && ctx.Err() == nil {
 		return display.Instead(err, ErrNoPicture)
