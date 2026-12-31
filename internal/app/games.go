@@ -24,7 +24,12 @@ type gamesScreen struct {
 	visit   *gameVisit // set on the pages of one game
 }
 
-var errReturnHome = errors.New("return to home")
+var (
+	errReturnHome = errors.New("return to home")
+	// errToGame is Home during a game. It leads to the page of that game, and
+	// from a Wolf app to the list of apps.
+	errToGame = errors.New("return to the game")
+)
 
 func (g gamesScreen) root(ctx context.Context) (catalogPage, error) {
 	apps, err := g.client.Apps(ctx)
@@ -70,6 +75,9 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing boo
 				log.Printf("Games: session ended without local stop, result %s", gameSessionResult(err, session.Err()))
 			}
 			if home && (err == nil || errors.Is(err, context.Canceled)) {
+				if !pairing {
+					return errToGame
+				}
 				return errors.Join(errReturnHome, err)
 			}
 			if err == context.Canceled && session.Err() != nil {

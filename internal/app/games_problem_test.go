@@ -48,7 +48,7 @@ func TestEveryProblemHasWords(t *testing.T) {
 			}
 		}
 	}
-	for _, quiet := range []error{nil, context.Canceled, errReturnHome, display.ErrRestore, openPage{title: "next"}} {
+	for _, quiet := range []error{nil, context.Canceled, errReturnHome, errToGame, display.ErrRestore, openPage{title: "next"}} {
 		if err := tell(quiet, startProblems, strangeAnswer); fmt.Sprint(err) != fmt.Sprint(quiet) {
 			t.Errorf("%v became %v", quiet, err)
 		}

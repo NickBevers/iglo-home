@@ -115,6 +115,9 @@ func (p *gamePage) late() <-chan *gamehome.Tile {
 	return p.visit.tile
 }
 
+// listed says that this is a list on the way from the page of the game.
+func (p *gamePage) listed() bool { return p != nil && p.List != "" }
+
 func (p *gamePage) inDialog() bool { return p != nil && p.Dialog != nil }
 
 // cards says that this is the page of the game itself. It takes OK also while

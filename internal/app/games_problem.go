@@ -95,7 +95,7 @@ var errNoStreamHost = errors.New("no streaming host in the settings")
 func tell(err error, known []knownProblem, other problem) error {
 	var page openPage
 	var told *problem
-	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, errReturnHome) || errors.Is(err, display.ErrRestore) ||
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, errReturnHome) || errors.Is(err, errToGame) || errors.Is(err, display.ErrRestore) ||
 		errors.As(err, &page) || errors.As(err, &told) {
 		return err
 	}

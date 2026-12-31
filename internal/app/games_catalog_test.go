@@ -240,7 +240,7 @@ func TestHomeReleasesTheDirectLaunchAfterMoonlightExits(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the game stopped processing inputs")
 	}
-	if err := <-done; !errors.Is(err, errReturnHome) {
+	if err := <-done; !errors.Is(err, errToGame) {
 		t.Fatalf("Home: %v", err)
 	}
 	assertReceived(t, f.launches, "restored")

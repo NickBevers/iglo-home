@@ -1846,6 +1846,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						if errors.Is(err, errReturnHome) {
 							return true, nil
 						}
+						if errors.Is(err, errToGame) {
+							for len(routes) > 1 && current().page.game.listed() {
+								routes = routes[:len(routes)-1]
+							}
+							err, route, header = nil, current(), headerNone
+						}
 						// A command only learns at run time which page follows.
 						var next openPage
 						if errors.As(err, &next) && ctx.Err() == nil {
