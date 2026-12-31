@@ -32,6 +32,11 @@ type groupState struct {
 	epoch      int                      // of the library, part of each cursor
 	asked      []string                 // "category/cursor", in order
 	found      func(query string) []games.Game
+	versions   map[string]games.Versions // by the ID of any file
+	holdFile   chan struct{}             // until then Versions gives no answer
+	failFile   error
+	refuse     error    // for a choice
+	files      []string // the IDs that the lookups got
 }
 
 func testGroups(counts ...int) groupFixture {
@@ -92,7 +97,9 @@ func (f groupFixture) Grouped(_ context.Context, system, category, query, cursor
 	for _, known := range f.categories {
 		if query == "" && known.ID == category {
 			for i := range known.Count {
-				all = append(all, groupGame(system, known, i))
+				game := groupGame(system, known, i)
+				game.Versions = max(1, len(f.versions[game.ID].List))
+				all = append(all, game)
 			}
 		}
 	}
@@ -104,13 +111,69 @@ func (f groupFixture) Grouped(_ context.Context, system, category, query, cursor
 	return page, nil
 }
 
-func (f groupFixture) Versions(_ context.Context, id string) (games.Versions, error) {
-	return games.Versions{}, games.ErrNoRoute
+func (f groupFixture) Versions(ctx context.Context, id string) (games.Versions, error) {
+	f.mu.Lock()
+	hold := f.holdFile
+	f.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return games.Versions{}, ctx.Err()
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	list, ok := f.versions[id]
+	if !ok && f.failFile == nil {
+		return list, games.ErrNoRoute
+	}
+	list.List = slices.Clone(list.List)
+	return list, f.failFile
+}
+
+func (f groupFixture) file(kind, id string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.files = append(f.files, kind+" "+id)
+}
+
+func (f groupFixture) Checkpoints(ctx context.Context, id string, save games.Save) ([]games.Checkpoint, error) {
+	if f.versions == nil {
+		return f.shelfFixture.Checkpoints(ctx, id, save)
+	}
+	f.file("checkpoints", id)
+	return f.checkpoints, f.wait(ctx)
+}
+func (f groupFixture) Events(ctx context.Context, id string) (games.EventList, error) {
+	f.file("events", id)
+	return f.extrasFixture.Events(ctx, id)
+}
+func (f groupFixture) SaveBackups(ctx context.Context, id string) ([]games.SaveBackup, error) {
+	f.file("backups", id)
+	return f.backups, f.wait(ctx)
 }
 func (f groupFixture) Random(context.Context, string, string) (games.Game, error) {
 	return games.Game{}, games.ErrNoRoute
 }
-func (f groupFixture) ChooseVersion(context.Context, string) error { return games.ErrNoRoute }
+
+// ChooseVersion makes the file the one to start, like the service.
+func (f groupFixture) ChooseVersion(_ context.Context, id string) error {
+	f.calls <- "choose " + id
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refuse != nil {
+		return f.refuse
+	}
+	for key, list := range f.versions {
+		list.Start, list.List = id, slices.Clone(list.List)
+		for i := range list.List {
+			list.List[i].Chosen = list.List[i].ID == id
+		}
+		f.versions[key] = list
+	}
+	return nil
+}
 func (f groupFixture) ForgetVersion(context.Context, string) error { return games.ErrNoRoute }
 
 func (f groupFixture) requests() []string {

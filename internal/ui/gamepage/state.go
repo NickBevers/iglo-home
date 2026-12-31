@@ -26,6 +26,7 @@ type Item struct {
 	Icon         gamescene.Icon
 	Name, Detail string
 	Action       string // what OK does, in one word
+	Mark         string // at the right of a row
 }
 
 // Dialog is a question or an answer over the page.
@@ -44,6 +45,15 @@ type State struct {
 	Items     []Item
 	Dialog    *Dialog
 	At        int // the item under a dialog, or the one that is opening
+	// Version names the file on the page of the game, and Versions counts them.
+	// Both make a button below the title, which comes after the items.
+	Version, Versions string
+	Note              string // about the saves of the other versions
+}
+
+// HasVersions says that the page has the button.
+func (s *State) HasVersions() bool {
+	return s.Versions != "" && s.List == "" && s.Dialog == nil
 }
 
 // Header is the button in the header that has the keys.
@@ -88,6 +98,11 @@ func (v *View) item(index int) Item {
 	return item
 }
 
+// onVersions says that the button with the version has the focus.
+func (v *View) onVersions() bool {
+	return v.HasVersions() && !v.Opening && v.Focus == len(v.Items)
+}
+
 func (v *View) focused() bool { return v.Header == NoButton }
 
 func (v *View) accent() color.RGBA { return color.RGBA(v.Look.Palette[theme.GameAccent]) }
@@ -128,6 +143,12 @@ func (s *State) Move(at int, key input.Kind) (int, bool) {
 		}
 		return at, true
 	}
+	if at == len(s.Items) && s.HasVersions() {
+		if key == input.Down {
+			return 0, true
+		}
+		return at, key != input.Up
+	}
 	column, row := at%theme.GamePageColumns, at/theme.GamePageColumns
 	switch key {
 	case input.Left:
@@ -137,6 +158,9 @@ func (s *State) Move(at int, key input.Kind) (int, bool) {
 			at = min(last, at+1)
 		}
 	case input.Up:
+		if row == 0 && s.HasVersions() {
+			return len(s.Items), true
+		}
 		return at - min(1, row)*theme.GamePageColumns, row > 0
 	case input.Down:
 		if row < last/theme.GamePageColumns {

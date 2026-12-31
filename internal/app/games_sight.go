@@ -47,6 +47,9 @@ type sight struct {
 func (p *catalogPage) things() (all []thing) {
 	if p.gameHome == nil {
 		for i, entry := range p.entries {
+			if entry.key == versionsKey {
+				i = -1 // it stays below the title when cards come
+			}
 			all = append(all, thing{key: entry.key, target: entry.target, action: entry.row.Title, at: i})
 		}
 		return all

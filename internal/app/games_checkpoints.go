@@ -41,8 +41,10 @@ type gameExtras struct {
 	events      []games.Event
 	backups     []games.SaveBackup
 	eventSave   bool
-	missed      bool // an answer failed or came too late
-	looking     bool // the first answer is on its way, so Remove has no place yet
+	missed      bool            // an answer failed or came too late
+	versions    *games.Versions // nil without an answer
+	asked       bool            // versions came just now
+	looking     bool            // the first answer is on its way, so Remove has no place yet
 }
 
 // extras asks for everything at once. A failed or late answer must never stop a
@@ -57,8 +59,15 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	found.checkpoints, found.missed = nil, false
-	results := make(chan func(), 3)
+	found.checkpoints, found.missed, found.looking = nil, false, false
+	source, grouped := g.catalog.(games.VersionCatalog)
+	grouped = grouped && save == games.MainSave && !found.asked
+	if found.asked = false; grouped && found.versions != nil {
+		// Without a new answer nobody knows what a game has just saved.
+		old := *found.versions
+		old.Known, found.versions = false, &old
+	}
+	results := make(chan func(), 4)
 	ask := func(fetch func() func()) { go func() { results <- fetch() }() }
 	// An older service does not have all of them, and that is no failure.
 	failed := func(err error) bool {
@@ -81,6 +90,17 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 			return func() {
 				if !failed(err) {
 					found.backups = list
+				}
+			}
+		})
+	}
+	if grouped {
+		asked++
+		ask(func() func() {
+			list, err := source.Versions(ctx, game.ID)
+			return func() {
+				if !failed(err) {
+					found.versions = &list
 				}
 			}
 		})

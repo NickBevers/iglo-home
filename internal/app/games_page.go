@@ -29,16 +29,23 @@ type gameVisit struct {
 	id, system string
 	cover      image.Image // what the start of the stream shows
 	art        func(context.Context) (io.ReadCloser, error)
+	recent     string              // the file that Recently played opened
 	tile       chan *gamehome.Tile // box art that was not there yet
 	stage      *gamescene.Stage
 }
 
 // choose gives the page of a game the name of its console, which only the
 // library knows.
-func (g gameLibrary) choose(game games.Game, save games.Save, artwork image.Image, forget func(context.Context) error) error {
+func (g gameLibrary) choose(game games.Game, save games.Save, artwork image.Image, forget forgetGame) error {
 	g.gamesScreen.console = g.labels[game.SystemID]
+	if source, ok := g.catalog.(games.VersionCatalog); ok && game.Versions > 1 {
+		return g.gamesScreen.chooseGroup(source, game, artwork, forget)
+	}
 	return g.gamesScreen.choose(game, save, artwork, forget)
 }
+
+// forgetGame takes one file out of Recently played.
+type forgetGame = func(context.Context) error
 
 // visiting begins a visit, unless the page belongs to one.
 func (g gamesScreen) visiting(game games.Game, artwork image.Image) gamesScreen {
@@ -167,10 +174,17 @@ func (p *gamePage) failed(title string, err error) catalogPage {
 
 // choose shows the page of a game at once and looks up what more there is for
 // this save. A game from Recently played has forget.
-func (g gamesScreen) choose(game games.Game, save games.Save, artwork image.Image, forget func(context.Context) error) error {
+func (g gamesScreen) choose(game games.Game, save games.Save, artwork image.Image, forget forgetGame) error {
+	return g.lookup(game, save, artwork, gameExtras{looking: true}, forget)
+}
+
+// lookup is the page of one file with what is known of it. Its loader looks for
+// the rest.
+func (g gamesScreen) lookup(game games.Game, save games.Save, artwork image.Image, known gameExtras, forget forgetGame) openPage {
 	g = g.visiting(game, artwork)
 	var shown atomic.Pointer[gameExtras]
-	show := g.startPage(game, save, artwork, gameExtras{looking: true}, forget)
+	shown.Store(&known)
+	show := g.startPage(game, save, artwork, known, forget)
 	show.game.Detail = "Looking for checkpoints"
 	if save == games.MainSave && game.SystemID != "gc" {
 		show.game.Detail += " and events"
@@ -178,11 +192,7 @@ func (g gamesScreen) choose(game games.Game, save games.Save, artwork image.Imag
 		show.game.Detail = "Looking for events"
 	}
 	return openPage{title: game.Title, wait: waitBack, show: &show, loader: func(ctx context.Context) (catalogPage, error) {
-		var before gameExtras
-		if last := shown.Load(); last != nil {
-			before = *last
-		}
-		found := g.extras(ctx, game, save, before)
+		found := g.extras(ctx, game, save, *shown.Load())
 		page := g.startPage(game, save, artwork, found, forget)
 		shown.Store(&found)
 		return page, nil
@@ -201,8 +211,11 @@ func (g gamesScreen) start(game games.Game, save games.Save, checkpoint string) 
 
 // startPage has a card for each thing to do with one save. Events, restores and
 // new event saves change what it holds, so it loads again on the way back.
-func (g gamesScreen) startPage(game games.Game, save games.Save, artwork image.Image, found gameExtras, forget func(context.Context) error) catalogPage {
+func (g gamesScreen) startPage(game games.Game, save games.Save, artwork image.Image, found gameExtras, forget forgetGame) catalogPage {
 	g = g.visiting(game, artwork)
+	if forget != nil && g.visit.recent == "" {
+		g.visit.recent = game.ID
+	}
 	page := catalogPage{title: game.Title, reloadOnReturn: true, game: g.page(save)}
 	page.game.Detail = "Choose where to start"
 	if found.missed {
@@ -213,6 +226,7 @@ func (g gamesScreen) startPage(game games.Game, save games.Save, artwork image.I
 		from = "From the event save"
 	}
 	page.putStart("save", gamepage.Item{Icon: gamescene.StartIcon, Name: "Start", Detail: from, Action: "Start"}, g.start(game, save, ""))
+	page.entries[0].target = game.ID
 	open := func(key string, icon gamescene.Icon, name, detail string, run catalogAction) {
 		page.put(key, gamepage.Item{Icon: icon, Name: name, Detail: detail, Action: "Open"}, run)
 	}
@@ -252,7 +266,7 @@ func (g gamesScreen) startPage(game games.Game, save games.Save, artwork image.I
 			return openPage{title: show.title, show: &show, loader: g.backups(game)}
 		})
 	}
-	if forget != nil && !found.looking {
+	if forget != nil && !found.looking && game.ID == g.visit.recent {
 		card := len(page.entries)
 		open("remove", gamescene.RemoveIcon, "Remove", "From Recently played", func(context.Context, <-chan input.Action) error {
 			return g.ask(page.game.removal(card, "", forget))
@@ -260,6 +274,9 @@ func (g gamesScreen) startPage(game games.Game, save games.Save, artwork image.I
 	}
 	if len(page.entries) == 1 {
 		page.game.Detail = "Ready to play"
+	}
+	if save == games.MainSave {
+		g.tellVersions(&page, game, found, artwork, forget)
 	}
 	return page
 }

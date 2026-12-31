@@ -22,9 +22,9 @@ import (
 var (
 	tv      = image.Rect(0, 0, theme.Width, theme.Height)
 	evening = time.Date(2026, 12, 31, 20, 15, 0, 0, time.UTC)
-	allSix  = []Item{{gamescene.StartIcon, "Start", "From your in-game save", "Start"}, {gamescene.CheckpointsIcon, "Checkpoints", "Latest today 19:42", "Open"},
-		{gamescene.EventSaveIcon, "Event save", "The copy that gets the gifts", "Open"}, {gamescene.EventsIcon, "Events", "3 to choose from", "Open"},
-		{gamescene.BackupsIcon, "Save backups", "3 copies of your event save", "Open"}, {gamescene.RemoveIcon, "Remove", "From Recently played", "Open"}}
+	allSix  = []Item{{gamescene.StartIcon, "Start", "From your in-game save", "Start", ""}, {gamescene.CheckpointsIcon, "Checkpoints", "Latest today 19:42", "Open", ""},
+		{gamescene.EventSaveIcon, "Event save", "The copy that gets the gifts", "Open", ""}, {gamescene.EventsIcon, "Events", "3 to choose from", "Open", ""},
+		{gamescene.BackupsIcon, "Save backups", "3 copies of your event save", "Open", ""}, {gamescene.RemoveIcon, "Remove", "From Recently played", "Open", ""}}
 )
 
 func art(t testing.TB, system string, ink color.Color, size image.Point) *gamehome.Tile {
@@ -53,7 +53,7 @@ func points(t testing.TB, count int) View {
 	view := cards(t)
 	view.State = &State{Subject: view.Subject, List: "Checkpoints", Detail: "Choose where to continue"}
 	for i := range count {
-		view.Items = append(view.Items, Item{gamescene.CheckpointsIcon, fmt.Sprint("Lighthouse ", i), "Today 18:05", "Continue"})
+		view.Items = append(view.Items, Item{gamescene.CheckpointsIcon, fmt.Sprint("Lighthouse ", i), "Today 18:05", "Continue", ""})
 	}
 	return view
 }
@@ -303,7 +303,7 @@ func TestLongTextsStayInTheirArea(t *testing.T) {
 		plain.Look = gamescene.LookOf(gamescene.Waterfall, gamescene.Page)
 		subject := *plain.Subject
 		subject.Title, subject.Console = long, long
-		wide.State = &State{Subject: &subject, EventSave: true, Detail: long, Items: []Item{{gamescene.StartIcon, long, long, "Start"}, allSix[1], {gamescene.RemoveIcon, "Remove", long, "Open"}}}
+		wide.State = &State{Subject: &subject, EventSave: true, Detail: long, Items: []Item{{gamescene.StartIcon, long, long, "Start", ""}, allSix[1], {gamescene.RemoveIcon, "Remove", long, "Open", ""}}}
 		state := *wide.State
 		state.Subject = plain.Subject
 		plain.State, plain.Notice, wide.Notice = &state, "", long
@@ -327,7 +327,7 @@ func TestLongTextsStayInTheirArea(t *testing.T) {
 		full := short
 		names := State{Subject: &subject, List: "Checkpoints", Detail: long}
 		for range 7 {
-			names.Items = append(names.Items, Item{gamescene.CheckpointsIcon, long, long, "Continue"})
+			names.Items = append(names.Items, Item{gamescene.CheckpointsIcon, long, long, "Continue", ""})
 		}
 		full.State = &names
 		subject.Look = short.Look

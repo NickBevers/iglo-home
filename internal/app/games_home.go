@@ -141,6 +141,9 @@ func (g gameLibrary) addRecent(page *catalogPage, history games.RecentCatalog, p
 	for i, game := range available {
 		item := &page.gameHome.Rows[gamehome.Recent][i]
 		item.Note, item.Action = "Main save", "Choose where to start"
+		if version := versionLabel(game); version != "" {
+			item.Detail += ", " + version
+		}
 		if game.Save == games.EventSave {
 			item.Note, item.Save, item.EventSave = "Event save. Your main save stays as it is.", "Event save", true
 		} else if seen[[2]string{game.ID, string(games.EventSave)}] {

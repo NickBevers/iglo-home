@@ -65,6 +65,7 @@ type catalogPage struct {
 	// closes drops this many pages, this one included, and loads the one then
 	// on top again.
 	closes int
+	below  *openPage // takes the place of the one then on top
 	// retry marks the page of a failed load. The next one starts afresh.
 	retry bool
 	// confirms marks a page that changes a save. It ignores OK for a moment,
@@ -876,6 +877,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			if closes := result.page.closes; closes > 0 {
 				routes = routes[:len(routes)-closes]
+				if below := result.page.below; below != nil {
+					*current() = catalogRoute{loader: below.loader}
+					current().openGame(*below)
+				}
 				load()
 				// The old rows stay up, and take no OK, until the new ones load.
 				current().page.wait = waitBack
@@ -1035,7 +1040,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				*beforePairing == *route.page.pairing && before.Notice == route.page.notice && beforeFocus == route.focus {
 				continue
 			}
-			if wasRefreshing && !wasPlayer && route.page.player == nil && route.page.pairing == nil && beforeFocus == route.focus &&
+			if wasRefreshing && !wasPlayer && route.page.game == nil && route.page.player == nil && route.page.pairing == nil && beforeFocus == route.focus &&
 				!wasGallery && route.page.gallery == nil && route.page.musicBrowse == nil && route.page.detail == nil && before.Title == view().Title {
 				changes := renderer.DrawChanges(c.frame, before, view(), route.focus, art.poster)
 				if oldArt != selectedArt(route) {
@@ -1775,7 +1780,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							case next.ready:
 								cancelLoad()
 								pending, refreshing = nil, false
-								routes = append(routes, catalogRoute{loader: next.loader, page: next.page(), top: route.top})
+								routes = append(routes, catalogRoute{loader: next.loader, page: next.page(), focus: next.page().initialFocus, top: route.top})
 								if err := uncover(); err != nil {
 									return false, err
 								}
