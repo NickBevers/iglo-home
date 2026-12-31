@@ -20,6 +20,8 @@ const (
 	Peaks                  // Nintendo 64
 	Harbour                // GameCube
 	Bridge                 // Nintendo DS
+	Terraces               // Super Nintendo
+	Skyline                // Nintendo Entertainment System
 	Igloo                  // search, errors and unknown consoles
 	Ridge                  // Wolf apps and pairing with Wolf
 	Places
@@ -40,6 +42,10 @@ func PlaceOf(system string) Place {
 		return Harbour
 	case "nds":
 		return Bridge
+	case "snes":
+		return Terraces
+	case "nes":
+		return Skyline
 	}
 	return Igloo
 }

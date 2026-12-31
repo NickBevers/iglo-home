@@ -30,6 +30,8 @@ const (
 	eyes
 	cabin
 	drift
+	heron
+	train
 )
 
 // mover is one small moving part, in canvas pixels. It never changes, so
@@ -79,6 +81,17 @@ func twinkles(all []mover, n, left, right, top, bottom int, ink color.NRGBA) []m
 	}
 	return all
 }
+
+// The herons and the train come from behind the text, leave on the right and
+// stay away for a moment. Both are in the open when animation is off.
+const (
+	heronFrom  = 180
+	heronTrip  = 360
+	heronStart = 194
+	trainFrom  = -coaches * (carLong + 1)
+	trainTrip  = width - trainFrom + 40
+	trainStart = 346
+)
 
 // Snow and petals fall in small groups that take one step together. Single
 // flakes would need far more regions than a tick may have.
@@ -163,6 +176,13 @@ func (m *mover) at(ms float64) pose {
 	case drift:
 		x := round(200 + math.Mod(i*53+ms*.0035*(1+float64(m.i%3)*.4), 150))
 		return pose{box: box(x, m.y, 26, 1), x: x, y: m.y, level: 5}
+	case heron:
+		x := heronFrom + (heronStart+int(ms/theme.GameHeronStep))%heronTrip - m.x
+		y := m.y + round(2*math.Sin(ms*.0006+i))
+		return pose{box: box(x-4, y-2, 9, 4), x: x, y: y, n: int(ms/theme.GameHeronWing+i*1.5) % 4}
+	case train:
+		x := trainFrom + (trainStart+int(ms/theme.GameTrainStep))%trainTrip
+		return pose{box: box(x, m.y, coaches*(carLong+1), 9), x: x, y: m.y}
 	default: // door
 		return pose{box: box(325, 161, 14, 13), level: level(.18 + .14*math.Sin(ms*.004) + .1*math.Sin(ms*.0071))}
 	}
@@ -245,6 +265,25 @@ func (m *mover) draw(p *pen, at pose) {
 	case shimmer:
 		for k := 0; k < 34; k += 6 {
 			p.blend(m.x, m.y-k-6, 3, 6, ink, at.n*255*(34-k)/(24*34))
+		}
+	case heron:
+		tip := [...]int{-2, 0, 1, 0}[at.n]
+		p.rect(x-1, y, 3, 1, ink, full)
+		for _, wing := range [...]int{-1, 1} {
+			p.rect(x+2*wing, y+tip/2, 1, 1, ink, full)
+			p.rect(x+3*wing, y+tip, 1, 1, ink, full)
+		}
+	case train:
+		for k := range coaches {
+			left := x + k*(carLong+1)
+			p.rect(left, y, carLong, 7, ink, full)
+			p.rect(left, y, carLong, 1, m.trim[1], full)
+			p.rect(left, y+5, carLong, 1, m.inks[2], full)
+			p.rect(left+2, y+7, 6, 2, m.trim[0], full)
+			p.rect(left+carLong-8, y+7, 6, 2, m.trim[0], full)
+			for i := 2; i+3 < carLong; i += 5 {
+				p.rect(left+i, y+2, 3, 2, m.inks[1], full)
+			}
 		}
 	case door:
 		glow := ink

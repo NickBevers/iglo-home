@@ -866,8 +866,52 @@ func TestIcons(t *testing.T) {
 			t.Errorf("icon %d takes %v allocations", icon, n)
 		}
 	}
-	if PlaceOf("gba").Icon() != AdvanceIcon || PlaceOf("else").Icon() != AppsIcon {
-		t.Error("a console has the wrong icon")
+}
+
+func TestConsolesHaveTheirOwnPlace(t *testing.T) {
+	for system, want := range map[string]struct {
+		place Place
+		icon  Icon
+	}{"gb": {Windmill, GameBoyIcon}, "gbc": {Canyon, ColorIcon}, "gba": {Waterfall, AdvanceIcon}, "n64": {Peaks, Nintendo64Icon}, "gc": {Harbour, GameCubeIcon},
+		"nds": {Bridge, DSIcon}, "snes": {Terraces, SuperNintendoIcon}, "nes": {Skyline, NintendoIcon}, "else": {Igloo, AppsIcon}, "": {Igloo, AppsIcon}} {
+		if place := PlaceOf(system); place != want.place || place.Icon() != want.icon {
+			t.Errorf("%q has place %d and icon %d", system, place, place.Icon())
+		}
+	}
+	if Ridge.Icon() != AppsIcon {
+		t.Error("the Wolf apps have icon", Ridge.Icon())
+	}
+}
+
+// Herons and the train take small steps, and start again where nobody sees it.
+func TestTravellersNeverJump(t *testing.T) {
+	seen := map[kind]bool{}
+	for place := range Places {
+		for i, m := range places[place].move(&places[place].scene.Inks) {
+			if m.kind != heron && m.kind != train {
+				continue
+			}
+			last, starts := m.at(0), 0
+			for ms := 0.0; ms < 80_000; ms += 40 {
+				next := m.at(ms)
+				if next.x < last.x {
+					starts++
+					if last.box.Min.X < width || next.box.Max.X > theme.GameTextEnd {
+						t.Errorf("place %d mover %d goes from %v to %v", place, i, last.box, next.box)
+					}
+				} else if next.x > last.x+1 {
+					t.Errorf("place %d mover %d jumps from %d to %d", place, i, last.x, next.x)
+				}
+				last = next
+			}
+			if box := m.at(float64(theme.GameStillAt.Milliseconds())).box; starts == 0 || box.Min.X < theme.GameTextEnd || box.Max.X > width {
+				t.Errorf("place %d mover %d starts again %d times and stands at %v without animation", place, i, starts, box)
+			}
+			seen[m.kind] = true
+		}
+	}
+	if len(seen) != 2 {
+		t.Error("travellers seen:", seen)
 	}
 }
 
