@@ -37,6 +37,7 @@ type View struct {
 	Tiles    map[string]*Tile
 	Now      time.Time
 	Animated bool
+	Letter   string // shown large while the list goes by letter
 }
 
 func (v *View) selected() *Item { return v.Selected(v.Place) }
@@ -114,6 +115,7 @@ type Screen struct {
 	ahead [2*theme.GameAhead + 1]gamescene.Look
 	early int // so many of them are painted or not needed
 
+	letter   shownLetter
 	names    *State // that nameSize belongs to
 	nameSize int    // one size for all consoles
 }
@@ -140,8 +142,9 @@ func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
 	s.drawHeading(dst, &view)
 	s.drawBar(dst, &view)
 	if view.over() {
+		s.drawSurprise(dst, &view)
 		s.drawNames(dst, &view)
-		s.drawBelow(dst, &view, shelfBelow())
+		s.drawBelow(dst, &view, view.shelfBelow())
 	} else {
 		first, end := view.window()
 		for i := first; i < end; i++ {
@@ -149,6 +152,7 @@ func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
 		}
 	}
 	s.drawStatus(dst, &view)
+	s.drawLetter(dst, &view)
 	hints.DrawOn(dst, s.hero.Regular, theme.EventInk, keys(&view))
 	return dst.Rect
 }
@@ -301,6 +305,9 @@ func (s *Screen) Idle() bool { return !s.animated && !s.Waiting() && s.early == 
 func (s *Screen) Advance(dst *image.RGBA, now time.Time) (regions []image.Rectangle, page bool) {
 	if s.animated {
 		regions, page = s.stage.Tick(dst, now)
+		if len(regions) > 0 && !page {
+			s.writeLetter(dst) // the scene moves behind it
+		}
 	}
 	s.paintAhead()
 	if s.animated || !s.Waiting() {
@@ -325,6 +332,16 @@ func (s *Screen) Advance(dst *image.RGBA, now time.Time) (regions []image.Rectan
 // DrawChange shows a move of the remote, or new box art for the selected game.
 // Only another row needs the whole page.
 func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectangle {
+	regions := s.drawChange(dst, before, after)
+	if before.Letter == "" && after.Letter == "" {
+		return regions
+	}
+	s.stage.Paint(dst, letterArea)
+	s.drawLetter(dst, &after)
+	return append(regions, letterArea)
+}
+
+func (s *Screen) drawChange(dst *image.RGBA, before, after View) []image.Rectangle {
 	s.damage = s.damage[:0]
 	if before.over() && after.over() {
 		return s.drawOver(dst, &before, &after)
@@ -414,7 +431,7 @@ func (s *Screen) DrawArt(dst *image.RGBA, view View, art string) []image.Rectang
 	if view.over() {
 		first, end := view.window()
 		for i := first; i < end; i++ {
-			if area := view.place(i - first).Intersect(shelfBelow()); view.Rows[row][i].Art == art {
+			if area := view.place(i - first).Intersect(view.shelfBelow()); view.Rows[row][i].Art == art {
 				s.stage.Paint(dst, area)
 				s.drawBelow(dst, &view, area)
 				s.damage = append(s.damage, area)
@@ -651,6 +668,9 @@ func keys(view *View) []hints.Hint {
 		all = append(all, hints.Hint{Key: "Left and Right", Action: "Browse"})
 	}
 	up, back := hints.Hint{Key: "Up", Action: "Search"}, hints.Hint{Key: "Back", Action: "Return"}
+	if view.Surprises() {
+		up.Action = surprise
+	}
 	if len(view.Groups) > 1 {
 		up.Action, back.Action = "Categories", "Categories"
 	}
@@ -663,6 +683,8 @@ func keys(view *View) []hints.Hint {
 	}
 	if row != Games || view.FirstLine(view.Place) {
 		all = append(all, up)
+	} else if view.ByLetter() && view.selected().Key != MoreKey {
+		all = append(all, hints.Hint{Key: "Hold Down", Action: "Next letter"})
 	}
 	if view.selected().Action != "" {
 		all = append(all, hints.Hint{Key: "OK", Action: view.open()})

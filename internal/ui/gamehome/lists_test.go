@@ -291,7 +291,7 @@ func TestListHints(t *testing.T) {
 		view View
 		want string
 	}{
-		{list, "Arrows=Browse Up=Search OK=Open Back=Return "}, {list.on(9), "Arrows=Browse OK=Open Back=Return "},
+		{list, "Arrows=Browse Up=Search OK=Open Back=Return "}, {list.on(9), "Arrows=Browse Hold Down=Next letter OK=Open Back=Return "},
 		{list.on(20), "Arrows=Browse OK=Load more Back=Return "}, {empty, "Up=Search Back=Return "},
 		{listView(t, Games, 1, false), "Up=Search OK=Open Back=Return "},
 		{matches, "Left and Right=Browse Up=Keyboard OK=Open Back=Return "},

@@ -5,6 +5,7 @@ import (
 	"image"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
 	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
@@ -23,10 +24,16 @@ type Level int
 const (
 	InGames Level = iota
 	OnGroups
+	OnSurprise // the button that opens a random game
 )
 
 // Over says that the remote is above the games.
 func (s *State) Over(p Place) bool { return s.Groups != nil && p.Level != InGames }
+
+// Surprises says that there is a random game to open.
+func (s *State) Surprises() bool {
+	return s.Groups != nil && s.Groups[s.Group].Total > 1 && !s.Failed
+}
 
 func (v *View) over() bool { return v.Typing == nil && v.Over(v.Place) }
 
@@ -64,6 +71,21 @@ func (s *Screen) groupNames(view *View) (shown []groupName, before, after bool) 
 
 func namesArea() image.Rectangle {
 	return image.Rect(theme.Left, theme.GameGroupTop, theme.Right, theme.GameGroupTop+theme.GameGroupHeight)
+}
+
+func (s *Screen) surpriseArea() image.Rectangle {
+	return s.hero.QuietArea(image.Pt(theme.Left, theme.GameSurpriseY), surprise, "")
+}
+
+const surprise = "Surprise me"
+
+func (s *Screen) drawSurprise(dst *image.RGBA, view *View) {
+	if !view.Surprises() {
+		return
+	}
+	focused := view.Place.Level == OnSurprise && view.Header == NoButton && !view.Place.Search
+	_, middle, ink := s.hero.Quiet(dst, image.Pt(theme.Left, theme.GameSurpriseY), view.accent(), focused, surprise, "")
+	s.stencil.Draw(dst, dst.Rect, gamescene.DiceIcon, middle, theme.GameQuietIcon, 0, ink, ink)
 }
 
 func (s *Screen) drawNames(dst *image.RGBA, view *View) {
@@ -113,14 +135,21 @@ func (v *View) groupMeta() string {
 	return fmt.Sprintf("%s, category %d of %d", v.Name, v.Group+1, len(v.Groups))
 }
 
-func shelfBelow() image.Rectangle {
-	return image.Rect(theme.Left, theme.GameGroupTiles, theme.Right, theme.GameGroupEnd)
+func (v *View) shelfBelow() image.Rectangle {
+	return image.Rect(theme.Left, v.tilesTop(), theme.Right, theme.GameGroupEnd)
+}
+
+func (v *View) tilesTop() int {
+	if len(v.Groups) < 2 {
+		return theme.GameGroupAlone
+	}
+	return theme.GameGroupTiles
 }
 
 // drawBelow shows where Down leads. The part of area that it draws on has to be
 // clean.
 func (s *Screen) drawBelow(dst *image.RGBA, view *View, area image.Rectangle) {
-	area = area.Intersect(shelfBelow())
+	area = area.Intersect(view.shelfBelow())
 	part := dst.SubImage(area).(*image.RGBA)
 	first, end := view.window()
 	for i := first; i < end; i++ {
@@ -164,16 +193,23 @@ func (s *Screen) drawOver(dst *image.RGBA, before, after *View) []image.Rectangl
 		s.drawGroup(dst, after)
 		s.damage = append(s.damage, area)
 	}
-	if group || level {
+	if group || level || before.Surprises() != after.Surprises() || len(s.damage) > 0 {
+		area := s.surpriseArea()
+		s.stage.Paint(dst, area)
+		s.drawSurprise(dst, after)
+		s.damage = append(s.damage, area)
+	}
+	if (group || level) && len(after.Groups) > 1 {
 		s.stage.Paint(dst, namesArea())
 		s.drawNames(dst, after)
 		s.damage = append(s.damage, namesArea())
 	}
 	was, _ := before.window()
 	if is, _ := after.window(); before.State != after.State || was != is {
-		s.stage.Paint(dst, shelfBelow())
-		s.drawBelow(dst, after, shelfBelow())
-		s.damage = append(s.damage, shelfBelow())
+		below := after.shelfBelow()
+		s.stage.Paint(dst, below)
+		s.drawBelow(dst, after, below)
+		s.damage = append(s.damage, below)
 	}
 	if header {
 		s.damage = append(s.damage, s.drawSearch(dst, after))
@@ -185,14 +221,26 @@ func (s *Screen) drawOver(dst *image.RGBA, before, after *View) []image.Rectangl
 }
 
 func groupHints(view *View) []hints.Hint {
+	games := hints.Hint{Key: "Down", Action: "Games"}
+	if view.Place.Level == OnSurprise {
+		all := []hints.Hint{{Key: "OK", Action: "Open a random game"}}
+		if len(view.Groups) > 1 {
+			games.Action = "Categories"
+		}
+		return append(all, games, hints.Hint{Key: "Up", Action: "Search"}, hints.Hint{Key: "Back", Action: "Consoles"})
+	}
 	var all []hints.Hint
 	if len(view.Groups) > 1 {
 		all = append(all, hints.Hint{Key: "Left and Right", Action: "Categories"})
 	}
 	if len(view.Rows[Games]) > 0 {
-		all = append(all, hints.Hint{Key: "Down", Action: "Games"})
+		all = append(all, games)
 	}
-	all = append(all, hints.Hint{Key: "Up", Action: "Search"})
+	up := hints.Hint{Key: "Up", Action: "Search"}
+	if view.Surprises() {
+		up.Action = surprise
+	}
+	all = append(all, up)
 	if view.Failed {
 		all = append(all, hints.Hint{Key: "OK", Action: "Try again"})
 	}

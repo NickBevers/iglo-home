@@ -63,7 +63,15 @@ func (p *catalogPage) things() (all []thing) {
 	for i := range p.gameHome.Groups {
 		all = append(all, p.groupThing(i))
 	}
+	if p.gameHome.Surprises() {
+		all = append(all, p.surpriseThing())
+	}
 	return all
+}
+
+// surpriseThing opens a game of the category that is on screen.
+func (p *catalogPage) surpriseThing() thing {
+	return thing{key: "surprise", target: p.gameHome.Groups[p.gameHome.Group].Key}
 }
 
 // groupThing is the name of a category. Its games can change beside it.
@@ -106,7 +114,9 @@ func (s *sight) see(depth int, r *catalogRoute, at time.Time) {
 		now = s.things[r.focus]
 	}
 	if home != nil && home.Over(r.place) && !r.place.Search {
-		now = r.page.groupThing(home.Group)
+		if now = r.page.groupThing(home.Group); r.place.Level == gamehome.OnSurprise {
+			now = r.page.surpriseThing()
+		}
 	}
 	typing := home != nil && r.search != nil && !r.search.inResults
 	if !s.keyed && now != s.focus {

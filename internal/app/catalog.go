@@ -123,6 +123,8 @@ type catalogRoute struct {
 	lostFrom int
 	// place is the focus on a page of games.
 	place gamehome.Place
+	// letter is on screen while a held arrow goes through the games by letter.
+	letter string
 	// top is the first row of a list on the page of a game.
 	top int
 }
@@ -266,6 +268,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	loadTimer := time.NewTimer(time.Hour)
 	loadTimer.Stop()
 	defer loadTimer.Stop()
+	letterTimer := time.NewTimer(time.Hour)
+	letterTimer.Stop()
+	defer letterTimer.Stop()
 	var slow bool
 	var seen sight
 	var starting bool // a game, from the page of that game
@@ -383,7 +388,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	gameView := func() gamehome.View {
 		route := current()
 		result := gamehome.View{State: route.page.gameHome, Place: route.place, Section: section, Notice: route.page.notice,
-			Header: gamehome.Header(header), Settings: c.settings != nil, Tiles: tiles.shown, Now: now(), Animated: animationEnabled(), Typing: route.typing()}
+			Header: gamehome.Header(header), Settings: c.settings != nil, Tiles: tiles.shown, Now: now(), Animated: animationEnabled(), Typing: route.typing(), Letter: route.letter}
 		if route.search != nil && route.search.inResults && result.Notice == "" {
 			result.Notice = route.search.notice
 		}
@@ -595,6 +600,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	pop := func() error {
 		stopSearch()
 		current().page.more.end()
+		current().page.groups.drop()
 		switchingTab = false
 		cancelLoad()
 		pending = nil
@@ -737,6 +743,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					return false, err
 				}
 			}
+		case <-letterTimer.C:
+			route := current()
+			if route.letter == "" || route.page.gameHome == nil {
+				continue
+			}
+			before := gameView()
+			route.letter = ""
+			if err := present(homeScreen.DrawChange(c.frame, before, gameView())...); err != nil {
+				return false, err
+			}
 		case <-scrollAt:
 			damage, more := scroll.Frame(c.frame, time.Now())
 			if !more && scrollDirty {
@@ -819,6 +835,28 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			if sceneAt == nil {
 				updateScene()
+			}
+		case result := <-current().page.groups.surprised():
+			route := current()
+			groups := route.page.groups
+			groups.drop()
+			before := gameView()
+			if route.page.notice = ""; result.err == nil {
+				var next openPage
+				if err := groups.open(result.game, tiles); !errors.As(err, &next) {
+					return false, err
+				}
+				next.show.game.visit.enter(tileCtx, homeScreen.Stage(), tiles)
+				push(next.loader, next.title)
+				current().openGame(next)
+				if err := paint(); err != nil {
+					return false, err
+				}
+				continue
+			}
+			route.page.notice = result.err.Error()
+			if err := present(homeScreen.DrawChange(c.frame, before, gameView())...); err != nil {
+				return false, err
 			}
 		case result := <-searchReady:
 			stopSearch()
@@ -1227,10 +1265,25 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if route.page.gameHome != nil {
 				before := gameView()
 				var handled bool
+				groups := route.page.groups
+				if !action.Repeat {
+					route.letter = ""
+				}
+				if groups.asking() && action.Kind != input.OK {
+					groups.drop()
+					route.page.notice = ""
+				}
 				if route.search == nil {
 					header, handled = navigation.moveHome(route, action, header, hasSettings)
 					if route.page.gameHome != before.State {
 						stopSearch() // that was for another category
+					}
+					if action.Kind == input.OK && !action.Repeat && header == headerNone && !groups.asking() && route.surprises() {
+						groups.ask(tileCtx)
+						route.page.notice = "Looking for a game"
+					}
+					if route.letter != "" {
+						letterTimer.Reset(theme.GameLetterShown)
 					}
 					route.remember()
 				} else {
@@ -1245,12 +1298,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				after := gameView()
 				turned := after.State != before.State && route.search == nil
-				moved := after.Place != before.Place || after.Header != before.Header || turned
+				moved := after.Place != before.Place || after.Header != before.Header || turned || after.Letter != before.Letter
+				if groups != nil && after.Notice != before.Notice {
+					moved = true
+				}
 				if moved && after.Typing == nil && route.search != nil {
 					route.search.notice = ""
 				}
 				if moved || route.search != nil && handled {
-					if route.failed = ""; !route.page.gameHome.Failed {
+					if route.failed = ""; !route.page.gameHome.Failed && !groups.asking() {
 						route.page.notice = ""
 					}
 					damage := homeScreen.DrawChange(c.frame, before, gameView())

@@ -8,6 +8,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
@@ -63,6 +64,8 @@ type gameGroups struct {
 	loaded  map[int]catalogPage // so that a category that was open shows at once
 	places  map[int]gamehome.Place
 	entered bool
+	draw    *surprise // the random game that is on its way
+	last    string    // the one before it
 }
 
 // browse lists the games of a console by category. An older service has none, so
@@ -223,16 +226,93 @@ func (r *catalogRoute) remember() {
 	}
 }
 
+// surprise is a request for a random game. The page stays as it is meanwhile.
+type surprise struct {
+	reply chan surpriseResult
+	stop  context.CancelFunc
+}
+
+type surpriseResult struct {
+	game games.Game
+	err  error
+}
+
+func (g *gameGroups) asking() bool { return g != nil && g.draw != nil }
+
+func (g *gameGroups) surprised() <-chan surpriseResult {
+	if !g.asking() {
+		return nil
+	}
+	return g.draw.reply
+}
+
+// open gives the page of a random game. It starts nothing.
+func (g *gameGroups) open(game games.Game, tiles *gameTiles) error {
+	g.last = game.ID
+	return g.library.choose(game, games.MainSave, tiles.cover("game:"+game.ID), nil)
+}
+
+// surprises says that OK opens a random game.
+func (r *catalogRoute) surprises() bool {
+	home := r.page.gameHome
+	return home.Over(r.place) && r.place.Level == gamehome.OnSurprise && !r.place.Search && home.Surprises()
+}
+
+// drop forgets the request, because the player went on.
+func (g *gameGroups) drop() {
+	if g.asking() {
+		g.draw.stop()
+		g.draw = nil
+	}
+}
+
+// ask picks a game of the category. The same one twice is no surprise.
+func (g *gameGroups) ask(ctx context.Context) {
+	source, category, last := g.library.catalog.(games.VersionCatalog), g.list[g.at].ID, g.last
+	ctx, stop := context.WithCancel(ctx)
+	g.draw = &surprise{make(chan surpriseResult, 1), stop}
+	go func(reply chan<- surpriseResult) {
+		var result surpriseResult
+		for range theme.GameSurprises {
+			result.game, result.err = source.Random(ctx, g.system, category)
+			if result.err != nil || result.game.ID != last {
+				break
+			}
+		}
+		reply <- result
+	}(g.draw.reply)
+}
+
 // moveGroups handles the keys above the games.
 func (n *catalogNavigation) moveGroups(route *catalogRoute, action input.Action) (handled bool) {
 	home := route.page.gameHome
+	if route.place.Level == gamehome.OnSurprise {
+		switch {
+		case action.Kind == input.Back || action.Kind == input.Menu:
+			return false
+		case action.Repeat:
+		case action.Kind == input.Up:
+			route.place.Search = true
+		case action.Kind == input.Down && len(home.Groups) > 1:
+			route.place.Level = gamehome.OnGroups
+		case action.Kind == input.Down && len(home.Rows[gamehome.Games]) > 0:
+			route.place.Level = gamehome.InGames
+		}
+		return true
+	}
 	switch action.Kind {
 	case input.Left:
 		route.turnGroup(-1)
 	case input.Right:
 		route.turnGroup(1)
 	case input.Up:
-		route.place.Search = !action.Repeat
+		switch {
+		case action.Repeat:
+		case home.Surprises():
+			route.place.Level = gamehome.OnSurprise
+		default:
+			route.place.Search = true
+		}
 	case input.Down, input.OK:
 		// A held key stays on the names.
 		switch {

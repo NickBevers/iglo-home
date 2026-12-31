@@ -36,6 +36,8 @@ type groupState struct {
 	holdFile   chan struct{}             // until then Versions gives no answer
 	failFile   error
 	refuse     error    // for a choice
+	random     []string // the games that come next
+	holdRandom chan struct{}
 	files      []string // the IDs that the lookups got
 }
 
@@ -153,8 +155,26 @@ func (f groupFixture) SaveBackups(ctx context.Context, id string) ([]games.SaveB
 	f.file("backups", id)
 	return f.backups, f.wait(ctx)
 }
-func (f groupFixture) Random(context.Context, string, string) (games.Game, error) {
-	return games.Game{}, games.ErrNoRoute
+
+// Random gives its games in order, and the last one again and again.
+func (f groupFixture) Random(ctx context.Context, system, category string) (games.Game, error) {
+	f.mu.Lock()
+	f.asked = append(f.asked, "random "+system+" "+category)
+	hold := f.holdRandom
+	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.random) == 0 {
+		return games.Game{}, games.ErrGameMissing
+	}
+	id := f.random[0]
+	if len(f.random) > 1 {
+		f.random = f.random[1:]
+	}
+	return games.Game{ID: id, SystemID: system, Title: "Lucky " + id, Versions: 1, Version: "USA"}, nil
 }
 
 // ChooseVersion makes the file the one to start, like the service.

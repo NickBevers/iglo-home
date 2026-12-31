@@ -327,13 +327,23 @@ func (n *catalogNavigation) moveHome(route *catalogRoute, action input.Action, h
 			case action.Repeat:
 			case len(state.Groups) > 1:
 				place.Level = gamehome.OnGroups
+			case state.Surprises():
+				place.Level = gamehome.OnSurprise
 			default:
 				place.Search = true
 			}
 			return header, true
 		}
 		first, end := state.Range(*place)
-		n.move(route, n.pace(action), func(focus int) int { return state.Step(focus, action.Kind) }, first, end)
+		action = n.pace(action)
+		if held := n.held - 1 - theme.GameLetterAfter; held > 0 && state.ByLetter() && (action.Kind == input.Up || action.Kind == input.Down) {
+			if held%theme.GameLetterEvery == 1 {
+				*place, route.letter = state.NextLetter(*place, action.Kind == input.Down)
+				route.focus = state.Index(*place)
+			}
+			return header, true
+		}
+		n.move(route, action, func(focus int) int { return state.Step(focus, action.Kind) }, first, end)
 		*place = state.Select(*place, route.focus)
 		return header, true
 	}

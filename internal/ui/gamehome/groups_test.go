@@ -54,8 +54,64 @@ func TestGroupChangesMatchAFullPage(t *testing.T) {
 		}
 		return wholePage * 7 / 10 // the scene beside the text and the space between the parts stay
 	})
+	surprise := view.level(OnSurprise)
+	looking := surprise
+	looking.Notice = "Looking for a game"
+	follows(t, []View{view, surprise, looking, surprise, surprise.header(true, NoButton), surprise, view}, func(View, View) int { return wholePage / 2 })
 	single := groupView(t, 1, 0, 9)
-	follows(t, []View{single, single.level(InGames), single.level(InGames).on(8), single}, func(View, View) int { return wholePage })
+	follows(t, []View{single, single.level(InGames), single.level(InGames).on(8), single.level(OnSurprise), single}, func(View, View) int { return wholePage })
+}
+
+func TestLetterMatchesAFullPage(t *testing.T) {
+	view := groupView(t, 14, 0, 100).level(InGames)
+	letter := func(v View, letter string) View { v.Letter = letter; return v }
+	steps := []View{view.on(3), letter(view.on(40), "B"), letter(view.on(41), "B"), letter(view.on(80), "W"), view.on(80), letter(view.on(1), "#"), view.level(OnGroups)}
+	follows(t, steps, func(View, View) int { return wholePage * 5 / 4 }) // the text, the tiles and the letter are regions of their own
+
+	// The scene moves behind the letter and must not cover it.
+	s, dst := newScreen(t)
+	now := letter(view.on(40), "B")
+	s.Draw(dst, now)
+	still := clone(dst)
+	for range 80 {
+		now.Now = now.Now.Add(theme.EventFrame)
+		old := clone(dst)
+		regions, page := s.Advance(dst, now.Now)
+		if page {
+			s.Draw(dst, now)
+		} else if n := strays(old, dst, regions); n > 0 {
+			t.Fatal(n, "pixels outside the regions")
+		}
+	}
+	if changed(still, dst, letterArea.Inset(theme.GameLetterRadius)) {
+		t.Error("the scene covers the letter")
+	}
+}
+
+func TestNextLetter(t *testing.T) {
+	var state State
+	for i, title := range []string{"3 Hills", "Amber", "Apple", "Brook", "brass", "Bus", "Élan", "Zed", "Zoo"} {
+		state.Rows[Games] = append(state.Rows[Games], Item{Key: string(rune('a' + i)), Title: title})
+	}
+	state.Rows[Games] = append(state.Rows[Games], Item{Key: MoreKey, Title: "Loading more games"})
+	for _, test := range []struct {
+		at     int
+		down   bool
+		to     int
+		letter string
+	}{{0, true, 1, "A"}, {1, true, 3, "B"}, {2, true, 3, "B"}, {4, true, 6, "É"}, {7, true, 8, "Z"}, {8, true, 8, "Z"}, {9, true, 8, "Z"},
+		{8, false, 7, "Z"}, {7, false, 6, "É"}, {6, false, 3, "B"}, {5, false, 3, "B"}, {1, false, 0, "#"}, {0, false, 0, "#"}} {
+		place, letter := state.NextLetter(state.Select(Place{}, test.at+1), test.down)
+		if place.At(Games) != test.to || letter != test.letter {
+			t.Errorf("%+v: %d %q", test, place.At(Games), letter)
+		}
+	}
+	if state.ByLetter() {
+		t.Error("nine games go by row")
+	}
+	if state.Total = 71; !state.ByLetter() {
+		t.Error("71 games go by letter, also while they load")
+	}
 }
 
 func TestLateArtBelowTheNames(t *testing.T) {
@@ -109,6 +165,14 @@ func TestGroupPlaces(t *testing.T) {
 	smaller := view.turned(0, func(s *State) { s.Rows[Games] = s.Rows[Games][:5] })
 	if at := smaller.Follow(place).At(Games); at != 4 {
 		t.Error("the game went away, place", at)
+	}
+	up := hints.Hint{Key: "Up", Action: "Surprise me"}
+	if keys := groupHints(&view); !slices.Contains(keys, up) {
+		t.Error(keys)
+	}
+	one := view.turned(0, func(s *State) { s.Groups = slices.Clone(s.Groups); s.Groups[0].Total = 1 })
+	if keys := groupHints(&one); one.Surprises() || slices.Contains(keys, up) {
+		t.Error("one game is no surprise", keys)
 	}
 	if keys := groupHints(&view); !slices.Contains(keys, hints.Hint{Key: "Back", Action: "Consoles"}) {
 		t.Error(keys)
