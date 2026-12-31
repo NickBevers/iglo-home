@@ -129,14 +129,14 @@ func testGames(t *testing.T, f extrasFixture) gamesScreen {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gamesScreen{client: client, catalog: f, now: func() time.Time { return testNow }}
+	return gamesScreen{client: client, catalog: f, autosave: &gameAutosave{enabled: true}, now: func() time.Time { return testNow }}
 }
 
 // lookUp runs the choice of a game up to the page it loads.
 func lookUp(t *testing.T, g gamesScreen, game games.Game) catalogPage {
 	t.Helper()
 	var next openPage
-	if err := g.choose(game, games.MainSave); !errors.As(err, &next) || next.title != game.Title {
+	if err := g.choose(game, games.MainSave, nil, nil); !errors.As(err, &next) || next.title != game.Title {
 		t.Fatal("no lookup", err)
 	}
 	page, err := next.loader(t.Context())
@@ -336,7 +336,7 @@ func startGames(t *testing.T, g gamesScreen, f extrasFixture, actions chan input
 	t.Helper()
 	root := func(context.Context) (catalogPage, error) {
 		entry := command("Emerald", func(context.Context, <-chan input.Action) error {
-			return g.choose(games.Game{ID: "g", SystemID: "gba", Title: "Emerald"}, games.MainSave)
+			return g.choose(games.Game{ID: "g", SystemID: "gba", Title: "Emerald"}, games.MainSave, nil, nil)
 		})
 		entry.keepPage = true
 		return catalogPage{title: "Games", entries: []catalogEntry{entry}}, nil
@@ -679,7 +679,7 @@ func TestGameBackWhilePreparing(t *testing.T) {
 					actions <- input.Action{Kind: test.key}
 					close(f.gate)
 				}
-				go func() { done <- g.launch(t.Context(), actions, "g", games.LaunchOptions{}) }()
+				go func() { done <- g.launch(t.Context(), actions, games.Game{ID: "g"}, nil, games.LaunchOptions{}) }()
 				r := extrasRun{t: t, calls: f.calls}
 				r.expect("launch g plain ")
 				if !test.queued {
@@ -721,7 +721,7 @@ func TestGameBackWhileStreaming(t *testing.T) {
 	g.client = client
 	actions := make(chan input.Action, 4)
 	done := make(chan error, 1)
-	go func() { done <- g.launch(t.Context(), actions, "g", games.LaunchOptions{}) }()
+	go func() { done <- g.launch(t.Context(), actions, games.Game{ID: "g"}, nil, games.LaunchOptions{}) }()
 	<-streaming
 	actions <- input.Action{Kind: input.Back}
 	waitFor(t, "the key to be read", func() bool { return len(actions) == 0 })
@@ -809,7 +809,7 @@ func TestGameDuringMoreKeepsMoreWorking(t *testing.T) {
 		return catalogPage{title: "Search", gameScope: "All consoles", search: func(string) catalogLoader {
 			return func(context.Context) (catalogPage, error) {
 				game := command("Emerald", func(context.Context, <-chan input.Action) error {
-					return g.choose(games.Game{ID: "g", SystemID: "gba", Title: "Emerald"}, games.MainSave)
+					return g.choose(games.Game{ID: "g", SystemID: "gba", Title: "Emerald"}, games.MainSave, nil, nil)
 				})
 				game.keepPage, game.row.Kind = true, "Game"
 				next := link("More", "", func(ctx context.Context) (catalogPage, error) {
@@ -944,7 +944,7 @@ func TestGameBackKeepsTheReservation(t *testing.T) {
 	g.client = client
 	actions := make(chan input.Action, 4)
 	done := make(chan error, 1)
-	go func() { done <- g.launch(t.Context(), actions, "g", games.LaunchOptions{}) }()
+	go func() { done <- g.launch(t.Context(), actions, games.Game{ID: "g"}, nil, games.LaunchOptions{}) }()
 	<-reserved
 	actions <- input.Action{Kind: input.Back}
 	select {
@@ -1008,7 +1008,7 @@ func testQueuedOK(t *testing.T, filter bool) {
 			r := extrasRun{t: t, screen: screen.catalogPaintDisplay, actions: screen.actions, done: make(chan error, 1), calls: f.calls}
 			root := func(context.Context) (catalogPage, error) {
 				entry := command("Emerald", func(context.Context, <-chan input.Action) error {
-					return g.choose(games.Game{ID: "g", SystemID: "gba", Title: "Emerald"}, games.MainSave)
+					return g.choose(games.Game{ID: "g", SystemID: "gba", Title: "Emerald"}, games.MainSave, nil, nil)
 				})
 				return catalogPage{title: "Games", entries: []catalogEntry{entry}}, nil
 			}

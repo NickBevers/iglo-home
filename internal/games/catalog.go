@@ -25,6 +25,18 @@ type Catalog interface {
 	RestoreBackup(ctx context.Context, gameID, backupID string) error
 }
 
+// RecentCatalog lists games started on this TV, newest first. Checked
+// iglo-games TV API v1 in internal/tv/recent.go and internal/history
+// on 2026-12-21.
+type RecentCatalog interface {
+	Recent(context.Context) ([]Game, error)
+}
+
+// RecentRemover takes entries off that list. Saves and checkpoints stay.
+type RecentRemover interface {
+	RemoveRecent(ctx context.Context, gameID string, save Save) error
+}
+
 type System struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
@@ -37,10 +49,13 @@ type Page struct {
 }
 
 type Game struct {
-	ID       string `json:"id"`
-	SystemID string `json:"system_id"`
-	Title    string `json:"title"`
-	HasCover bool   `json:"has_cover"`
+	ID        string `json:"id"`
+	SystemID  string `json:"system_id"`
+	Title     string `json:"title"`
+	FullTitle string `json:"full_title,omitempty"`
+	HasCover  bool   `json:"has_cover"`
+	// Save is set on a recent entry for the event save.
+	Save Save `json:"save,omitempty"`
 }
 
 type Launch struct {

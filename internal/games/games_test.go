@@ -29,6 +29,19 @@ func fakeClient(t *testing.T, script string, handoff func(func() error) error) *
 	return client
 }
 
+func TestDirectHost(t *testing.T) {
+	for _, host := range []string{"192.0.2.1:48989", "games.local", "wolf-2:48989", "[2001:db8::1]:48989"} {
+		if _, err := New(Options{Host: "wolf", DirectHost: host}); err != nil {
+			t.Errorf("rejected %q: %v", host, err)
+		}
+	}
+	for _, host := range []string{" ", "https://example.com", "--help", "/tmp/file", "wolf:0", "wolf:65536", "user@wolf", "wolf\nother"} {
+		if _, err := New(Options{Host: "wolf", DirectHost: host}); err == nil {
+			t.Errorf("accepted %q", host)
+		}
+	}
+}
+
 func TestApps(t *testing.T) {
 	client := fakeClient(t, `
 [ "$QT_QPA_PLATFORM" = offscreen ] && [ "$*" = 'list -- wolf.example' ] || exit 17

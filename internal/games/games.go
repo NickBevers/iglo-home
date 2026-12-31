@@ -7,9 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"net/netip"
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -37,14 +40,18 @@ type App struct {
 	Name string
 }
 
-// Options configures a Moonlight client. Host is the Wolf address shown in
-// Iglo-OS Gaming. An empty Executable uses moonlight-qt from PATH.
-// Handoff wraps graphical commands and must wait for the command to finish.
+// Options configures a Moonlight client. Host enables the Wolf apps menu.
+// Prepared catalog games use DirectHost when set and Host otherwise.
+// An empty Executable uses moonlight-qt from PATH.
+// Handoff wraps graphical commands and waits for them to finish.
+// StreamHandoff can show game details while the stream takes over the display.
 type Options struct {
-	Host       string
-	Executable string
-	DRM        bool
-	Handoff    func(func() error) error
+	Host          string
+	DirectHost    string
+	Executable    string
+	DRM           bool
+	Handoff       func(func() error) error
+	StreamHandoff func(title string, artwork image.Image, run func() error) error
 }
 
 // Client uses the host identity and pairing stored in the user's Moonlight
@@ -57,8 +64,15 @@ type Client struct {
 
 func New(options Options) (*Client, error) {
 	options.Host = strings.TrimSpace(options.Host)
-	if !validName(options.Host) || strings.Contains(options.Host, "://") {
-		return nil, errors.New("enter the Wolf address shown in Iglo-OS Gaming")
+	if options.Host != "" || options.DirectHost == "" {
+		if !validName(options.Host) || strings.Contains(options.Host, "://") {
+			return nil, errors.New("enter the Wolf address shown in Iglo-OS Gaming")
+		}
+	}
+	if options.DirectHost == "" {
+		options.DirectHost = options.Host
+	} else if !validDirectHost(options.DirectHost) {
+		return nil, errors.New("games.direct_host needs a hostname or IP address with an optional port")
 	}
 	if options.DRM && options.Handoff == nil {
 		return nil, errors.New("Moonlight requires a display handoff on DRM")
@@ -67,6 +81,40 @@ func New(options Options) (*Client, error) {
 		options.Executable = "moonlight-qt"
 	}
 	return &Client{options: options}, nil
+}
+
+// HasWolfApps reports whether the TV has a separate Wolf apps menu.
+func (c *Client) HasWolfApps() bool {
+	return c != nil && c.options.Host != ""
+}
+
+// Moonlight Qt v6.2.0 matches a bare IP on any port. Use explicit ports for
+// two hosts on the same machine. Checked app/backend/computerseeker.cpp and
+// app/backend/nvaddress.cpp on 2026-12-21.
+func validDirectHost(address string) bool {
+	if addr, err := netip.ParseAddr(address); err == nil {
+		return addr.Zone() == ""
+	}
+	if addr, err := netip.ParseAddrPort(address); err == nil {
+		return addr.Addr().Zone() == "" && addr.Port() > 0
+	}
+	host, port, hasPort := strings.Cut(address, ":")
+	if hasPort {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return false
+		}
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return len(host) <= 253
 }
 
 // Moonlight Qt v6.2.0 from the Raspberry Pi OS Trixie vendor repository.
@@ -133,7 +181,7 @@ func (c *Client) Pair(ctx context.Context) error {
 
 	pairCtx, cancel := context.WithTimeout(ctx, pairTimeout)
 	defer cancel()
-	if err := c.runGraphical(pairCtx, "pair", "--", c.options.Host); err != nil {
+	if err := c.runGraphical(pairCtx, c.options.Handoff, "pair", "--", c.options.Host); err != nil {
 		return err
 	}
 	// The pairing window can quit with status zero on success or cancel.
@@ -145,6 +193,15 @@ func (c *Client) Pair(ctx context.Context) error {
 // Play gives the selected game the screen until Moonlight exits. The native
 // client displays connection and stream errors on the TV.
 func (c *Client) Play(ctx context.Context, app App) error {
+	return c.stream(ctx, c.options.Host, app, app.Name, nil)
+}
+
+// PlayGame shows the catalog title and artwork during the screen handoff.
+func (c *Client) PlayGame(ctx context.Context, app App, title string, artwork image.Image) error {
+	return c.stream(ctx, c.options.DirectHost, app, title, artwork)
+}
+
+func (c *Client) stream(ctx context.Context, host string, app App, title string, artwork image.Image) error {
 	if !validName(app.Name) {
 		return errors.New("choose a game with a valid title")
 	}
@@ -153,10 +210,16 @@ func (c *Client) Play(ctx context.Context, app App) error {
 	}
 	defer c.busy.Unlock()
 
-	return c.runGraphical(ctx, "stream", "--1080", "--fps", "60", "--video-codec", "HEVC", "--", c.options.Host, app.Name)
+	handoff := c.options.Handoff
+	if c.options.StreamHandoff != nil {
+		handoff = func(run func() error) error {
+			return c.options.StreamHandoff(title, artwork, run)
+		}
+	}
+	return c.runGraphical(ctx, handoff, "stream", "--1080", "--fps", "60", "--video-codec", "HEVC", "--", host, app.Name)
 }
 
-func (c *Client) runGraphical(ctx context.Context, args ...string) error {
+func (c *Client) runGraphical(ctx context.Context, handoff func(func() error) error, args ...string) error {
 	platform := ""
 	if c.options.DRM {
 		platform = "eglfs"
@@ -178,8 +241,8 @@ func (c *Client) runGraphical(ctx context.Context, args ...string) error {
 		}
 		return nil
 	}
-	if c.options.Handoff != nil {
-		return c.options.Handoff(run)
+	if handoff != nil {
+		return handoff(run)
 	}
 	return run()
 }

@@ -32,6 +32,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/lgtv"
 	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/music"
+	"github.com/NickBevers/iglo-home/internal/ui/playback/loading"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
 
@@ -157,6 +158,7 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		stateDir = filepath.Join(base, "iglo-home")
 	}
 	options.AppearancePath = filepath.Join(stateDir, "animated-background")
+	options.GameAutosavePath = filepath.Join(stateDir, "game-autosave")
 	options.IdlePath = filepath.Join(stateDir, "idle-dimming")
 	options.PlaybackDefaultsPath = filepath.Join(stateDir, "playback-defaults.json")
 	if tv && cfg.TVBrightness != (config.TVBrightness{}) {
@@ -216,13 +218,30 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 			return options, err
 		}
 	}
-	if cfg.Games.Host != "" {
+	if cfg.Games.Host != "" || cfg.Games.DirectHost != "" {
 		client, err := games.New(games.Options{
-			Host: cfg.Games.Host, Executable: cfg.Games.Moonlight, DRM: tv,
+			Host: cfg.Games.Host, DirectHost: cfg.Games.DirectHost,
+			Executable: cfg.Games.Moonlight, DRM: tv,
 			Handoff: func(run func() error) error { return display.WithRelease(screen, run) },
+			StreamHandoff: func(title string, artwork image.Image, run func() error) error {
+				output, ok := screen.(display.LoadingDisplay)
+				if !ok {
+					return display.WithRelease(screen, run)
+				}
+				frame, _, err := loading.New(loading.Details{
+					Title: title, Artwork: artwork, Status: "Starting game stream…", HideControls: true,
+				}, time.Now())
+				if err != nil {
+					return err
+				}
+				return display.WithLoadingFrame(output, frame, display.SDR, run)
+			},
 		})
 		if err != nil {
 			return options, err
+		}
+		if !client.HasWolfApps() && options.GameCatalog == nil {
+			return options, errors.New("games.direct_host needs a games catalog")
 		}
 		options.Games = client
 	}

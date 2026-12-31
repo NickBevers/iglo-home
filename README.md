@@ -261,6 +261,17 @@ pairing, select **Pair Moonlight** and enter its PIN in Iglo-OS Gaming.
 Choose a game to start a 1080p60 HEVC stream. Use Moonlight’s quit
 shortcut or press Home on the remote to return to Iglo Home.
 
+To show just the console picker and search, pair the game server during
+setup and set `games.direct_host` to its address. Configure `games.url`,
+`games.ca_file` and the private `games.token_file` for the HTTPS catalog.
+Leave `games.host` out to hide Wolf apps.
+
+To keep Wolf apps as well, use explicit ports for both
+servers when they share an IP address. For example, set `games.host` to
+`192.168.1.10:47989` and `games.direct_host` to `192.168.1.10:48989`.
+Wolf apps and **Pair Moonlight** always use `games.host`. Catalog games
+also use that address when `games.direct_host` is omitted.
+
 ## Phone remote
 
 To turn on the phone remote, configure a listener on your home network.

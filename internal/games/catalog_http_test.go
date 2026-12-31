@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -45,6 +47,40 @@ func testCatalog(t *testing.T, serve http.HandlerFunc) Catalog {
 	return client
 }
 
+func TestRecentGames(t *testing.T) {
+	c := testCatalog(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/api/gaming/tv/v1/recent" {
+			t.Errorf("history request: %s %s", r.Method, r.URL)
+		}
+		io.WriteString(w, `{"games":[{"id":"second","system_id":"gba","title":"Second","has_cover":true},{"id":"first","system_id":"gba","title":"First"}]}`)
+	})
+	items, err := c.(RecentCatalog).Recent(t.Context())
+	if err != nil || len(items) != 2 || items[0].ID != "second" || !items[0].HasCover || items[1].ID != "first" {
+		t.Fatalf("history: %v, %v", items, err)
+	}
+	old := testCatalog(t, http.NotFound)
+	if _, err := old.(RecentCatalog).Recent(t.Context()); !errors.Is(err, ErrRecentUnavailable) {
+		t.Fatalf("old service: %v", err)
+	}
+}
+
+func TestReleaseRetriesOnceOnServiceUnavailable(t *testing.T) {
+	var calls atomic.Int32
+	c := testCatalog(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodDelete || r.URL.Path != "/api/gaming/tv/v1/launches/this-session" {
+			t.Errorf("release request: %s %s", r.Method, r.URL)
+		}
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	if err := c.Cancel(t.Context(), "this-session"); err != nil || calls.Load() != 2 {
+		t.Fatalf("release requests: %d, %v", calls.Load(), err)
+	}
+}
+
 func TestCatalogRequests(t *testing.T) {
 	c := testCatalog(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + strings.TrimPrefix(r.URL.EscapedPath(), "/api/gaming/tv/v1") {
@@ -57,7 +93,7 @@ func TestCatalogRequests(t *testing.T) {
 					t.Errorf("wrong query %v", q)
 				}
 			}
-			io.WriteString(w, `{"games":[{"id":"a/b","system_id":"gba","title":"Emerald","has_cover":true}],"next_cursor":"next"}`)
+			io.WriteString(w, `{"games":[{"id":"a/b","system_id":"gba","title":"Emerald","full_title":"Emerald (USA)","has_cover":true}],"next_cursor":"next"}`)
 		case "GET /games/a%2Fb/cover":
 			io.WriteString(w, "art")
 		case "POST /launches":
@@ -83,7 +119,7 @@ func TestCatalogRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, err := c.Games(ctx, "gba", "Pokémon + &", "a?b+c=")
-	if err != nil || len(page.Games) != 1 || page.Games[0] != (Game{"a/b", "gba", "Emerald", true}) || page.NextCursor != "next" {
+	if err != nil || len(page.Games) != 1 || page.Games[0] != (Game{ID: "a/b", SystemID: "gba", Title: "Emerald", FullTitle: "Emerald (USA)", HasCover: true}) || page.NextCursor != "next" {
 		t.Fatalf("page %v, %v", page, err)
 	}
 	cover, err := c.Cover(ctx, page.Games[0].ID)
@@ -201,5 +237,70 @@ func TestCatalogRejectedToken(t *testing.T) {
 		if _, err := c.Games(t.Context(), "", "game", ""); err != ErrTVToken {
 			t.Errorf("status %d returned %v", status, err)
 		}
+	}
+}
+
+func TestPrepareWithGameAutosave(t *testing.T) {
+	client := testCatalog(t, func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["auto_save"] != true {
+			t.Errorf("launch did not opt in to autosave: %v, %v", body, err)
+		}
+		w.WriteHeader(http.StatusCreated)
+		io.WriteString(w, `{"id":"ready","app":"Iglo game session"}`)
+	})
+	if _, err := client.Prepare(t.Context(), "test-game", "request", LaunchOptions{AutoSave: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCatalogRemoveRecent(t *testing.T) {
+	status, reply := http.StatusNoContent, ""
+	var requests []string
+	client := testCatalog(t, func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.RequestURI())
+		w.WriteHeader(status)
+		io.WriteString(w, reply)
+	})
+	remover := client.(RecentRemover)
+	for _, save := range []Save{MainSave, EventSave} {
+		if err := remover.RemoveRecent(t.Context(), "test-game", save); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"DELETE /api/gaming/tv/v1/recent/test-game", "DELETE /api/gaming/tv/v1/recent/test-game?save=event"}
+	if !slices.Equal(requests, want) {
+		t.Fatalf("requests %q, want %q", requests, want)
+	}
+	for name, test := range map[string]struct {
+		status int
+		reply  string
+		want   error
+	}{
+		"old supervisor": {404, `{"error":"unavailable"}`, ErrRemoveUnsupported},
+		"old service":    {404, "404 page not found", ErrRemoveUnsupported},
+		"old verb":       {405, "Method Not Allowed", ErrRemoveUnsupported},
+		"missing":        {404, `{"error":"game_missing"}`, ErrGameMissing},
+		"offline":        {503, `{"error":"host_offline"}`, errCatalogOffline},
+		"not 204":        {200, "{}", errCatalogResponse},
+	} {
+		status, reply = test.status, test.reply
+		if err := remover.RemoveRecent(t.Context(), "test-game", MainSave); !errors.Is(err, test.want) {
+			t.Errorf("%s: %v, want %v", name, err, test.want)
+		}
+	}
+	sent := len(requests)
+	if remover.RemoveRecent(t.Context(), "..", MainSave) == nil || remover.RemoveRecent(t.Context(), "game", "other") == nil || len(requests) != sent {
+		t.Error("sent a request it should refuse")
+	}
+}
+
+func TestCatalogRecentSaves(t *testing.T) {
+	client := testCatalog(t, func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `{"games":[{"id":"a","system_id":"gba","title":"A","save":"event"},{"id":"a","system_id":"gba","title":"A"},{"id":"b","system_id":"gba","title":"B","save":"other"}]}`)
+	})
+	found, err := client.(RecentCatalog).Recent(t.Context())
+	if err != nil || len(found) != 2 || found[0].Save != EventSave || found[1].Save != MainSave {
+		t.Fatalf("recent: %+v, %v", found, err)
 	}
 }

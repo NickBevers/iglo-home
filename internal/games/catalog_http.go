@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -18,6 +19,7 @@ import (
 var (
 	ErrTVToken            = errors.New("Check the TV token for games")
 	ErrCoverMissing       = errors.New("No game cover is available")
+	ErrRecentUnavailable  = errors.New("Recently played is unavailable")
 	ErrSessionBusy        = errors.New("A game session is already in use")
 	ErrGameMissing        = errors.New("This game is no longer available")
 	ErrUnsupportedConsole = errors.New("This console cannot launch games yet")
@@ -27,6 +29,8 @@ var (
 
 	// ErrNoRoute is an older catalog, which answers a plain 404.
 	ErrNoRoute = errors.New("The games service does not offer this yet")
+	// ErrRemoveUnsupported is a service that cannot remove recent games.
+	ErrRemoveUnsupported = errors.New("The game service needs an update")
 )
 
 // catalogErrors holds our own text for each error code.
@@ -102,6 +106,12 @@ func (c *catalogClient) request(ctx context.Context, method, path string, body i
 		return res, nil
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusNotFound && path == "/recent" {
+		return nil, ErrRecentUnavailable
+	}
+	if res.StatusCode == http.StatusServiceUnavailable && method == http.MethodDelete {
+		return nil, errCatalogOffline
+	}
 	if res.StatusCode == http.StatusNotFound && strings.HasSuffix(path, "/cover") && method == http.MethodGet {
 		return nil, ErrCoverMissing
 	}
@@ -117,7 +127,9 @@ func (c *catalogClient) request(ctx context.Context, method, path string, body i
 			return nil, known
 		}
 	}
-	if res.StatusCode == http.StatusNotFound {
+	// An older service can also refuse the verb on a path it knows.
+	if res.StatusCode == http.StatusNotFound ||
+		res.StatusCode == http.StatusMethodNotAllowed && method == http.MethodDelete && strings.HasPrefix(path, "/recent/") {
 		return nil, ErrNoRoute
 	}
 	return nil, errors.New("The games service could not complete the request")
@@ -186,6 +198,45 @@ func (c *catalogClient) Games(ctx context.Context, systemID, query, cursor strin
 	if len(params) > 0 {
 		path += "?" + params.Encode()
 	}
+	return c.gamePage(ctx, path, cursor)
+}
+
+func (c *catalogClient) Recent(ctx context.Context) ([]Game, error) {
+	page, err := c.gamePage(ctx, "/recent", "")
+	if err != nil {
+		return nil, err
+	}
+	if len(page.Games) > 20 || page.NextCursor != "" {
+		return nil, errCatalogResponse
+	}
+	return page.Games, nil
+}
+
+// RemoveRecent takes one save of a game off the list. Removing an entry that
+// is not there also succeeds.
+func (c *catalogClient) RemoveRecent(ctx context.Context, gameID string, save Save) error {
+	if !validID(gameID) || save != MainSave && save != EventSave {
+		return errCatalogResponse
+	}
+	path := "/recent/" + url.PathEscape(gameID)
+	if save == EventSave {
+		path += "?save=event"
+	}
+	res, err := c.request(ctx, http.MethodDelete, path, nil)
+	// A service without the history or the verb answers 404.
+	if errors.Is(err, ErrNoRoute) {
+		return ErrRemoveUnsupported
+	}
+	if err != nil {
+		return err
+	}
+	if err := only(res, http.StatusNoContent); err != nil {
+		return err
+	}
+	return res.Body.Close()
+}
+
+func (c *catalogClient) gamePage(ctx context.Context, path, cursor string) (Page, error) {
 	var page Page
 	if err := c.json(ctx, http.MethodGet, path, nil, &page); err != nil {
 		return Page{}, err
@@ -193,9 +244,14 @@ func (c *catalogClient) Games(ctx context.Context, systemID, query, cursor strin
 	if page.Games == nil || len(page.Games) > 48 || (page.NextCursor != "" && page.NextCursor == cursor) {
 		return Page{}, errCatalogResponse
 	}
-	for _, game := range page.Games {
+	// An entry for a save this TV does not know would start the wrong one.
+	page.Games = slices.DeleteFunc(page.Games, func(game Game) bool { return game.Save != MainSave && game.Save != EventSave })
+	for i, game := range page.Games {
 		if !validID(game.ID) || !validName(game.SystemID) || !validName(game.Title) {
 			return Page{}, errCatalogResponse
+		}
+		if game.FullTitle != "" && (!validName(game.FullTitle) || len(game.FullTitle) > 255) {
+			page.Games[i].FullTitle = ""
 		}
 	}
 	return page, nil
@@ -259,7 +315,16 @@ func (c *catalogClient) Cancel(ctx context.Context, id string) error {
 	if !validID(id) {
 		return errCatalogResponse
 	}
-	res, err := c.request(ctx, http.MethodDelete, "/launches/"+url.PathEscape(id), nil)
+	path := "/launches/" + url.PathEscape(id)
+	res, err := c.request(ctx, http.MethodDelete, path, nil)
+	if errors.Is(err, errCatalogOffline) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+			res, err = c.request(ctx, http.MethodDelete, path, nil)
+		}
+	}
 	if err != nil {
 		return err
 	}

@@ -57,7 +57,7 @@ func (s *catalogSearch) resultFocus(focus int) int {
 	return focus
 }
 
-func (r *catalogRoute) updateSearch(page catalogPage, err error) {
+func (r *catalogRoute) updateSearch(page catalogPage, err error, screen *catalogsearch.Screen) {
 	state := r.search
 	more, wasInResults := state.more, state.inResults
 	state.more = false
@@ -83,11 +83,10 @@ func (r *catalogRoute) updateSearch(page catalogPage, err error) {
 	state.count = 0
 	state.partial = false
 	groups, entries := splitSearchResults(page)
-	layout := catalogsearch.NewLayout(groups)
+	var previousScroll int
 	if more {
-		layout.ScrollY = state.layout.Scroll(r.focus)
+		previousScroll = state.layout.Scroll(r.focus)
 	}
-	state.layout = layout
 	r.focus, state.inResults = nextFocus, false
 	r.page.entries = entries
 	r.rows = make([]browser.Row, len(entries))
@@ -100,6 +99,11 @@ func (r *catalogRoute) updateSearch(page catalogPage, err error) {
 			state.count++
 		}
 	}
+	layout := screen.Layout(groups, r.rows)
+	if more {
+		layout.ScrollY = previousScroll
+	}
+	state.layout = layout
 	if page.gallery != nil {
 		state.count = max(state.count, page.gallery.Total)
 	}
@@ -157,7 +161,7 @@ func splitSearchResults(page catalogPage) ([]catalogsearch.Group, []catalogEntry
 	var entries []catalogEntry
 	appendGroup := func(title string, compact bool, matches []catalogEntry) {
 		if len(matches) > 0 {
-			groups = append(groups, catalogsearch.Group{Title: title, Compact: compact, Count: len(matches)})
+			groups = append(groups, catalogsearch.Group{Title: title, Compact: compact, Count: len(matches), Wide: page.gameScope != ""})
 			entries = append(entries, matches...)
 		}
 	}

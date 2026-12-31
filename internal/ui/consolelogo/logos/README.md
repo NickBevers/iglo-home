@@ -9,6 +9,7 @@ These PNGs are rasterized from the following Wikimedia Commons files for the loc
 | gba.png | [Game Boy Advance logo](https://commons.wikimedia.org/wiki/File:Game_Boy_Advance_logo.svg) | Public domain text logo |
 | n64.png | [Nintendo 64 wordmark](https://commons.wikimedia.org/wiki/File:Nintendo_64_wordmark.svg) | Public domain text logo |
 | gc.png | [GameCube symbol by Yoshii Lizcano](https://commons.wikimedia.org/wiki/File:Nintendo_GameCube_symbol_logo.svg) | CC0 |
+| nds.png | [Nintendo DS logo](https://commons.wikimedia.org/wiki/File:Nintendo_DS_logo.png) | Public domain text logo |
 
 ## Console photographs
 
@@ -19,3 +20,4 @@ The transparent WebP copies in the adjacent photos directory were trimmed and re
 - [Game Boy Advance](https://commons.wikimedia.org/wiki/File:Nintendo-Game-Boy-Advance-Purple-FL.png)
 - [Nintendo 64](https://commons.wikimedia.org/wiki/File:N64-Console-Set.png)
 - [GameCube](https://commons.wikimedia.org/wiki/File:GameCube-Console-Set.png)
+- [Nintendo DS](https://commons.wikimedia.org/wiki/File:Nintendo-DS-Fat-Blue.png)

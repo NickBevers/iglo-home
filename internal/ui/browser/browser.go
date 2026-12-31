@@ -17,6 +17,8 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/viewport"
 )
 
+const RecentGames = "RecentGames"
+
 type Row struct {
 	ConsoleID string
 	ArtKey    string

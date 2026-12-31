@@ -8,7 +8,7 @@ Build on `feat/native-retro-games`, the branch the TV runs. Work in a fresh work
 1. Starting a game that has checkpoints opens a short list: the in-game save (default, a plain OK starts it), the newest auto checkpoint, then manual ones by name and time.
 2. The list comes from `GET /games/{id}/checkpoints`. A chosen checkpoint goes in `checkpoint_id` on `POST /launches`.
 
-The list also holds Events and Save backups when there are any. The catalog gets 2 seconds to answer, behind the usual loading page, where Back and Home cancel. Back also cancels while the session is prepared, until Moonlight takes the screen. With nothing to show, or no answer, the game then starts. Every launch sends `auto_save` except for GameCube. Checkpoints that no longer fit the emulator are left out.
+The list also holds Events and Save backups when there are any. The catalog gets 2 seconds to answer, behind the usual loading page, where Back and Home cancel. Back also cancels while the session is prepared, until Moonlight takes the screen. With nothing to show, or no answer, the game then starts. A launch sends `auto_save` when Game autosave is on, except for GameCube. A launch from a checkpoint always sends it, so a resumed game keeps saving even with the setting off. Checkpoints that no longer fit the emulator are left out.
 
 Events change a copy of the main save, the event save. When it exists the list shows Event save right after In-game save. It opens a list of its own checkpoints, or starts directly when it has none. Checkpoints of one save are never used with the other. Save backups belong to the event save.
 

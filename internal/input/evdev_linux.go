@@ -283,7 +283,13 @@ func (e *evdevInput) key(code uint16, value int32) Action {
 		return Action{}
 	}
 	if binding.action != Text {
-		return Action{Kind: binding.action, Repeat: value == 2}
+		action := Action{Kind: binding.action, Repeat: value == 2}
+		if code == 0x13c {
+			action.Source = ControllerMode
+		} else if action.Kind == Home || action.Kind == Stop {
+			action.Source = LinuxKey
+		}
+		return action
 	}
 	if bit(e.keys[:], leftCtrl) || bit(e.keys[:], rightCtrl) ||
 		bit(e.keys[:], leftAlt) || bit(e.keys[:], rightAlt) ||
