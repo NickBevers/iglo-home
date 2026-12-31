@@ -102,6 +102,7 @@ func TestDimSuspendsWhileDisplayIsReleased(t *testing.T) {
 type playbackBackend struct {
 	*imagedisplay.Display
 	hdrReleased bool
+	hidden      int
 }
 
 func (b *playbackBackend) PlaybackMode(float64) (string, string, string) {
@@ -112,7 +113,8 @@ func (b *playbackBackend) ReleaseHDRFrame(*image.RGBA, display.HDRSignal) error 
 	b.hdrReleased = true
 	return b.Release()
 }
-func (b *playbackBackend) UpdateReleasedFrame(*image.RGBA) {}
+func (b *playbackBackend) UpdateReleasedFrame(*image.RGBA)               {}
+func (b *playbackBackend) PresentHidden(*image.RGBA, ...image.Rectangle) { b.hidden++ }
 
 func TestDecoratorMaintainsHDRPlaybackInterfaces(t *testing.T) {
 	backend := &playbackBackend{Display: imagedisplay.New()}
@@ -126,6 +128,9 @@ func TestDecoratorMaintainsHDRPlaybackInterfaces(t *testing.T) {
 	}
 	if err := output.ReleaseHDRFrame(image.NewRGBA(display.Bounds()), display.PQ); err != nil || !backend.hdrReleased || !screen.released {
 		t.Fatalf("HDR playback did not release the display: %v", err)
+	}
+	if output.PresentHidden(image.NewRGBA(display.Bounds()), display.Bounds()); backend.hidden != 1 {
+		t.Fatal("the frame to come back to is lost")
 	}
 	if err := output.Acquire(); err != nil || screen.released {
 		t.Fatalf("could not restore the menu display: %v", err)

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -19,6 +18,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/NickBevers/iglo-home/internal/display"
 )
 
 var (
@@ -44,14 +45,14 @@ type App struct {
 // Prepared catalog games use DirectHost when set and Host otherwise.
 // An empty Executable uses moonlight-qt from PATH.
 // Handoff wraps graphical commands and waits for them to finish.
-// StreamHandoff can show game details while the stream takes over the display.
+// StreamHandoff keeps a picture of the page on screen until the stream draws.
 type Options struct {
 	Host          string
 	DirectHost    string
 	Executable    string
 	DRM           bool
 	Handoff       func(func() error) error
-	StreamHandoff func(title string, artwork image.Image, run func() error) error
+	StreamHandoff func(picture display.Picture, run func() error) error
 }
 
 // Client uses the host identity and pairing stored in the user's Moonlight
@@ -201,15 +202,15 @@ func (c *Client) Pair(ctx context.Context) error {
 // Play gives the selected game the screen until Moonlight exits. The native
 // client displays connection and stream errors on the TV.
 func (c *Client) Play(ctx context.Context, app App) error {
-	return c.stream(ctx, c.options.Host, app, app.Name, nil)
+	return c.stream(ctx, c.options.Host, app, display.Picture{})
 }
 
-// PlayGame shows the catalog title and artwork during the screen handoff.
-func (c *Client) PlayGame(ctx context.Context, app App, title string, artwork image.Image) error {
-	return c.stream(ctx, c.options.DirectHost, app, title, artwork)
+// PlayGame is Play for a game that the catalog has prepared.
+func (c *Client) PlayGame(ctx context.Context, app App, picture display.Picture) error {
+	return c.stream(ctx, c.options.DirectHost, app, picture)
 }
 
-func (c *Client) stream(ctx context.Context, host string, app App, title string, artwork image.Image) error {
+func (c *Client) stream(ctx context.Context, host string, app App, picture display.Picture) error {
 	if !validName(app.Name) {
 		return errors.New("choose a game with a valid title")
 	}
@@ -221,7 +222,7 @@ func (c *Client) stream(ctx context.Context, host string, app App, title string,
 	handoff := c.options.Handoff
 	if c.options.StreamHandoff != nil {
 		handoff = func(run func() error) error {
-			return c.options.StreamHandoff(title, artwork, run)
+			return c.options.StreamHandoff(picture, run)
 		}
 	}
 	return c.runGraphical(ctx, handoff, "stream", "--1080", "--fps", "60", "--video-codec", "HEVC", "--", host, app.Name)

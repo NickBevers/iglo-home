@@ -147,8 +147,8 @@ func TestRecentlyPlayed(t *testing.T) {
 	f := &recentFixture{gameFixture: gameFixture{launches: make(chan string, 3)}}
 	client, err := games.New(games.Options{
 		DirectHost: "games:48989", Executable: "true",
-		StreamHandoff: func(title string, _ image.Image, _ func() error) error {
-			f.launches <- title
+		StreamHandoff: func(display.Picture, func() error) error {
+			f.launches <- "Second"
 			return nil
 		},
 	})
@@ -213,7 +213,7 @@ func TestHomeReleasesTheDirectLaunchAfterMoonlightExits(t *testing.T) {
 	f := gameFixture{launches: make(chan string, 4)}
 	client, err := games.New(games.Options{
 		DirectHost: "games:48989", Executable: path,
-		StreamHandoff: func(_ string, _ image.Image, run func() error) error {
+		StreamHandoff: func(_ display.Picture, run func() error) error {
 			f.launches <- "starting"
 			err := run()
 			f.launches <- "restored"
@@ -251,8 +251,8 @@ func TestGamesReturnToTileAndSearch(t *testing.T) {
 	f := gameFixture{queries: make(chan string, 10), launches: make(chan string, 20)}
 	client, err := games.New(games.Options{
 		Host: "wolf", Executable: "true",
-		StreamHandoff: func(title string, _ image.Image, _ func() error) error {
-			f.launches <- title
+		StreamHandoff: func(display.Picture, func() error) error {
+			f.launches <- "Second"
 			return nil
 		},
 	})

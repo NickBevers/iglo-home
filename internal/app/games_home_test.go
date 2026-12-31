@@ -315,9 +315,9 @@ func TestStartPageLateAndMissingArt(t *testing.T) {
 }
 
 func TestRecentCoverReachesTheStream(t *testing.T) {
-	covers := make(chan image.Image, 1)
-	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(_ string, cover image.Image, _ func() error) error {
-		covers <- cover
+	covers := make(chan bool, 1)
+	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(picture display.Picture, _ func() error) error {
+		covers <- shows(picture.Frame, color.RGBA{R: 200, G: 20, B: 20, A: 255})
 		return nil
 	}})
 	if err != nil {
@@ -335,8 +335,8 @@ func TestRecentCoverReachesTheStream(t *testing.T) {
 	r.page(input.OK)
 	select {
 	case cover := <-covers:
-		if cover == nil || cover.Bounds().Dx() != theme.GameCoverSize {
-			t.Fatal("the stream start has no artwork")
+		if !cover {
+			t.Fatal("the last picture has no artwork")
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("no stream")

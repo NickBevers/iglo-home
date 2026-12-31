@@ -1,12 +1,12 @@
 package app
 
 import (
-	"image"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
@@ -24,9 +24,9 @@ func longStream(t *testing.T) (*games.Client, stream) {
 		t.Fatal(err)
 	}
 	s := stream{make(chan string, 20), make(chan string, 20)}
-	client, err := games.New(games.Options{Host: "wolf", Executable: path, StreamHandoff: func(title string, _ image.Image, run func() error) error {
-		s.began <- title
-		defer func() { s.ended <- title }()
+	client, err := games.New(games.Options{Host: "wolf", Executable: path, StreamHandoff: func(_ display.Picture, run func() error) error {
+		s.began <- "stream"
+		defer func() { s.ended <- "stream" }()
 		return run()
 	}})
 	if err != nil {
@@ -87,12 +87,12 @@ func TestHomeDuringAGameGoesToItsPage(t *testing.T) {
 			for range 2 {
 				r.ok()
 				r.expect(tc.launch)
-				assertReceived(t, s.began, "Emerald")
+				assertReceived(t, s.began, "stream")
 				// The button of the controller never ends a game.
 				r.actions <- input.Action{Kind: input.Home, Source: input.ControllerMode}
 				r.quiet()
 				r.actions <- input.Action{Kind: input.Home}
-				assertReceived(t, s.ended, "Emerald")
+				assertReceived(t, s.ended, "stream")
 				r.expect(tc.reads...)
 				r.startCard(tc.save)
 				r.rest()
@@ -132,7 +132,7 @@ func TestStopDuringAGameKeepsThePlace(t *testing.T) {
 	r.rest()
 	r.ok()
 	r.expect("launch g auto a")
-	assertReceived(t, s.began, "Emerald")
+	assertReceived(t, s.began, "stream")
 	r.actions <- input.Action{Kind: input.Stop}
 	r.expect("checkpoints")
 	r.rest()

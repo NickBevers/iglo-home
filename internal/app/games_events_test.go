@@ -1107,7 +1107,7 @@ func playNow(ctx context.Context, actions <-chan input.Action, start *gameStart)
 	if reply.err != nil {
 		return reply.err
 	}
-	return start.play(ctx, actions, reply.launch)
+	return start.play(ctx, actions, reply.launch, display.Picture{})
 }
 
 func plainStart(g gamesScreen, id string) *gameStart {

@@ -367,6 +367,21 @@ func (d *Display) UpdateReleasedFrame(frame *image.RGBA) {
 	d.copyReleasedPixels(spare, frame)
 }
 
+// PresentHidden writes to the menu buffer, which leaves the screen with a
+// release and comes back with Acquire. On screen it would tear.
+func (d *Display) PresentHidden(frame *image.RGBA, regions ...image.Rectangle) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.active || d.master || d.closed {
+		return
+	}
+	for _, region := range regions {
+		if region = region.Intersect(frame.Bounds()); !region.Empty() {
+			copyPixels(d.buf[d.front].pixels, frame, region, d.pipe.format == formatXRGB)
+		}
+	}
+}
+
 func (d *Display) flipTransition(buffer buffer, updates []change) error {
 	if len(updates) == 0 {
 		return d.flip(buffer)

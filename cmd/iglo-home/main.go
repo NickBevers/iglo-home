@@ -32,7 +32,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/lgtv"
 	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/music"
-	"github.com/NickBevers/iglo-home/internal/ui/playback/loading"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
 
@@ -223,18 +222,8 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 			Host: cfg.Games.Host, DirectHost: cfg.Games.DirectHost,
 			Executable: cfg.Games.Moonlight, DRM: tv,
 			Handoff: func(run func() error) error { return display.WithRelease(screen, run) },
-			StreamHandoff: func(title string, artwork image.Image, run func() error) error {
-				output, ok := screen.(display.LoadingDisplay)
-				if !ok {
-					return display.WithRelease(screen, run)
-				}
-				frame, _, err := loading.New(loading.Details{
-					Title: title, Artwork: artwork, Status: "Starting game stream…", HideControls: true,
-				}, time.Now())
-				if err != nil {
-					return err
-				}
-				return display.WithLoadingFrame(output, frame, display.SDR, run)
+			StreamHandoff: func(picture display.Picture, run func() error) error {
+				return display.WithPicture(screen, picture, run)
 			},
 		})
 		if err != nil {

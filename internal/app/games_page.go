@@ -27,7 +27,7 @@ type gamePage struct {
 type gameVisit struct {
 	gamepage.Subject
 	id, system string
-	cover      image.Image // what the start of the stream shows
+	cover      image.Image // from the page before, which gives the scene its colours
 	art        func(context.Context) (io.ReadCloser, error)
 	recent     string              // the file that Recently played opened
 	tile       chan *gamehome.Tile // box art that was not there yet
@@ -102,9 +102,6 @@ func (v *gameVisit) enter(ctx context.Context, stage *gamescene.Stage, tiles *ga
 
 func (v *gameVisit) take(tile *gamehome.Tile) {
 	v.Look, v.Art = tile.Tint(v.Look), tile.Front()
-	if v.cover == nil {
-		v.cover = tile.Cover
-	}
 }
 
 // late gives box art that was missing when the page opened.

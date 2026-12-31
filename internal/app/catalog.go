@@ -118,6 +118,7 @@ type catalogRoute struct {
 	search      *catalogSearch
 	failed      string // a launch error that a reload must not wipe
 	said        string // what just happened, until the next key
+	returned    bool   // from a game, and its saves are not read yet
 	// The page of events: the remote is on its tabs, and the event that each
 	// tab returns to.
 	onTabs bool
@@ -198,7 +199,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		}
 		return homebutton.Bounds()
 	}
-	present := func(damage ...image.Rectangle) error {
+	// decorate draws the buttons of the header that a change touched.
+	decorate := func(damage []image.Rectangle) []image.Rectangle {
 		include := func(box image.Rectangle, draw func()) {
 			for _, area := range damage {
 				if !area.Overlaps(box) {
@@ -212,14 +214,17 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 		}
 		if current().inDialog() {
-			return c.display.Present(c.frame, damage...)
+			return damage
 		}
 		box := homeBounds()
 		include(box, func() { homebutton.Draw(c.frame, icons, box, header == headerHome) })
 		if c.settings != nil && !current().page.inQueue() {
 			include(settingsgear.Bounds(), func() { settingsgear.Draw(c.frame, icons, header == headerSettings) })
 		}
-		return c.display.Present(c.frame, damage...)
+		return damage
+	}
+	present := func(damage ...image.Rectangle) error {
+		return c.display.Present(c.frame, decorate(damage)...)
 	}
 	var searchScreen *catalogsearch.Screen
 	var playerScreen *musicplayer.Screen
@@ -413,6 +418,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		view.Now, view.Animated = now(), animationEnabled()
 		if launching != nil {
 			view.Starting, view.Step = launching.words, launching.step
+		} else if current().returned {
+			view.Starting, view.Step = gamepage.Returned, theme.GameStartSteps
 		}
 		return view
 	}
@@ -718,8 +725,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			return true, true, nil
 		}
 		if errors.Is(err, errToGame) {
-			for len(routes) > 1 && current().page.game.listed() {
+			if len(routes) > 1 && route.page.game.listed() {
 				routes = routes[:len(routes)-1]
+				current().focus, current().returned = 0, route.returned
 			}
 			err, route, header = nil, current(), headerNone
 		}
@@ -850,12 +858,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 		case reply := <-launching.reply():
 			game := launching
-			launching = nil
 			game.timer.Stop()
 			// A key pressed before the reply still counts.
 			for len(c.actions) > 0 && reply.err == nil {
 				if action := <-c.actions; endsStart(action) {
 					game.done <- reply
+					launching = nil
 					if game.abandon(); action.Kind == input.Home {
 						return true, nil
 					}
@@ -867,8 +875,22 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if game == nil {
 				current().said = startCancelled
 			} else if err = reply.err; err == nil {
-				err = game.play(ctx, c.actions, reply.launch)
+				// The scene stops here. Nothing draws once the screen is given away.
+				launching.words, launching.step = gamepage.Handover, theme.GameStartSteps
+				if err := paint(); err != nil {
+					game.done <- reply
+					return false, err
+				}
+				err = game.play(ctx, c.actions, reply.launch, display.Picture{Frame: c.frame, Back: func(again bool) []image.Rectangle {
+					if again {
+						return decorate([]image.Rectangle{pageScreen.DrawTime(c.frame, now())})
+					}
+					launching.words = gamepage.Returned
+					return decorate([]image.Rectangle{pageScreen.Draw(c.frame, current().page.game.visit.stage, gamePageView())})
+				}})
+				current().returned = err == nil || errors.Is(err, errToGame)
 			}
+			launching = nil
 			if left, home, err := ended(catalogEntry{start: &gameStart{}}, tell(err, startProblems, strangeAnswer)); left || err != nil {
 				return home, err
 			}
@@ -1109,6 +1131,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return false, err
 			}
 		case result := <-answer:
+			if current().returned {
+				current().returned, seen = false, sight{} // nobody saw the cards before
+			}
 			wasRefreshing, wasSwitchingTab := refreshing, switchingTab
 			refreshing, switchingTab = false, false
 			pending = nil
@@ -1455,7 +1480,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			// The rows of a list can be old after a game. The remote moves over them,
 			// and OK works again with the answer.
 			browses := route.page.game != nil && !route.inDialog() && action.Kind != input.Back && (action.Kind != input.OK || header != headerNone)
-			if wait := route.page.wait; wait != waitNone && !route.page.cards() && !browses {
+			if wait := route.page.wait; wait != waitNone && (route.returned || !route.page.cards() && !browses) {
 				if wait == waitBack && action.Kind == input.Back {
 					if left, err := back(); left || err != nil {
 						return false, err

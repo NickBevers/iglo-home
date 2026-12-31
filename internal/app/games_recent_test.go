@@ -105,10 +105,9 @@ func TestGameAutosaveSetting(t *testing.T) {
 
 func TestRecentEventEntry(t *testing.T) {
 	f := testHistory(eventEntry, mainEntry)
-	var titles []string
-	var covers []image.Image
-	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(title string, cover image.Image, _ func() error) error {
-		titles, covers = append(titles, title), append(covers, cover)
+	var streams int
+	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(display.Picture, func() error) error {
+		streams++
 		return nil
 	}})
 	if err != nil {
@@ -131,6 +130,9 @@ func TestRecentEventEntry(t *testing.T) {
 		if last := page.entries[len(page.entries)-1]; last.row.Title != "Remove" || last.row.Detail != "From Recently played" {
 			t.Fatal("last row", last.row.Title)
 		}
+		if visit := page.game.visit; visit.Title != "Emerald" || visit.cover != image.Image(cover) {
+			t.Error("the page lost the title or the artwork")
+		}
 		if err := playNow(t.Context(), nil, page.entries[0].start); err != nil {
 			t.Fatal(err)
 		}
@@ -139,8 +141,8 @@ func TestRecentEventEntry(t *testing.T) {
 	if calls := f.sent(); !slices.Equal(calls, want) {
 		t.Errorf("calls %q, want %q", calls, want)
 	}
-	if !slices.Equal(titles, []string{"Emerald", "Emerald"}) || covers[0] != image.Image(cover) || covers[1] != image.Image(cover) {
-		t.Error("the stream start lost the title or the artwork", titles)
+	if streams != 2 {
+		t.Error(streams, "streams")
 	}
 	// The console list and search give the same game without the row.
 	f.eventSave = true
@@ -445,10 +447,23 @@ func (coverFixture) Cover(context.Context, string) (io.ReadCloser, error) {
 	return io.NopCloser(&data), err
 }
 
+// shows looks for one colour in a frame.
+func shows(frame *image.RGBA, ink color.RGBA) bool {
+	if frame == nil {
+		return false
+	}
+	for i := 0; i < len(frame.Pix); i += 4 {
+		if frame.Pix[i] == ink.R && frame.Pix[i+1] == ink.G && frame.Pix[i+2] == ink.B {
+			return true
+		}
+	}
+	return false
+}
+
 func TestCardCoverReachesTheStream(t *testing.T) {
-	covers := make(chan image.Image, 1)
-	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(_ string, cover image.Image, _ func() error) error {
-		covers <- cover
+	covers := make(chan bool, 1)
+	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(picture display.Picture, _ func() error) error {
+		covers <- shows(picture.Frame, color.RGBA{R: 255, A: 255})
 		return nil
 	}})
 	if err != nil {
@@ -471,8 +486,8 @@ func TestCardCoverReachesTheStream(t *testing.T) {
 	r.actions <- input.Action{Kind: input.OK} // Start
 	select {
 	case cover := <-covers:
-		if cover == nil {
-			t.Fatal("the stream start has no artwork")
+		if !cover {
+			t.Fatal("the last picture has no artwork")
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("no stream")

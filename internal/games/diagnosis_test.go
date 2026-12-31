@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/NickBevers/iglo-home/internal/display"
 )
 
 // secret stands for what a real log holds. It may never come out.
@@ -61,7 +63,7 @@ func TestStreamTellsWhyNoPictureCame(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := fakeClient(t, logged(tc.lines...)+fmt.Sprintf("exit %d\n", tc.exit), nilHandoff)
-			err := client.PlayGame(t.Context(), App{Name: "Garden"}, "Garden", nil)
+			err := client.PlayGame(t.Context(), App{Name: "Garden"}, display.Picture{})
 			if !errors.Is(err, tc.want) || (err == nil) != (tc.want == nil) {
 				t.Fatalf("PlayGame = %v. Want %v", err, tc.want)
 			}

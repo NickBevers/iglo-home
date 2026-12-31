@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"time"
 
+	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
@@ -75,10 +76,10 @@ func (r *reservation) abandon() {
 // play gives Moonlight the screen until the game ends. The service releases
 // unused requests and leaves claimed sessions alone. The page must not wait for
 // that. The next start does.
-func (s *gameStart) play(ctx context.Context, actions <-chan input.Action, launch games.Launch) error {
+func (s *gameStart) play(ctx context.Context, actions <-chan input.Action, launch games.Launch, picture display.Picture) error {
 	defer func() { go s.g.release(ctx, launch.ID) }()
 	return withMoonlight(ctx, actions, false, func(session context.Context) error {
-		return s.g.client.PlayGame(session, games.App{Name: launch.App}, s.game.Title, s.g.visit.cover)
+		return s.g.client.PlayGame(session, games.App{Name: launch.App}, picture)
 	})
 }
 

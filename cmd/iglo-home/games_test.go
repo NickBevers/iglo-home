@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/NickBevers/iglo-home/internal/config"
+	"github.com/NickBevers/iglo-home/internal/display"
 	imagedisplay "github.com/NickBevers/iglo-home/internal/display/image"
 	"github.com/NickBevers/iglo-home/internal/games"
 )
@@ -57,7 +58,7 @@ esac
 		if err := options.Games.Play(t.Context(), games.App{Name: "Steam"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := options.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, "Game", nil); err != nil {
+		if err := options.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, display.Picture{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -105,7 +106,7 @@ func TestOptionalGameCatalog(t *testing.T) {
 	if err != nil || direct.Games == nil || direct.Games.HasWolfApps() || direct.GameCatalog == nil {
 		t.Fatalf("direct games setup failed: %v", err)
 	}
-	if err := direct.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, "Game", nil); err != nil {
+	if err := direct.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, display.Picture{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(token, 0644); err != nil {
