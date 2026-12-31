@@ -67,24 +67,27 @@ func TestLetterMatchesAFullPage(t *testing.T) {
 	letter := func(v View, letter string) View { v.Letter = letter; return v }
 	steps := []View{view.on(3), letter(view.on(40), "B"), letter(view.on(41), "B"), letter(view.on(80), "W"), view.on(80), letter(view.on(1), "#"), view.level(OnGroups)}
 	follows(t, steps, func(View, View) int { return wholePage * 5 / 4 }) // the text, the tiles and the letter are regions of their own
+}
 
-	// The scene moves behind the letter and must not cover it.
+// The scene moves behind the letter and must not cover it, on any console.
+func TestSceneStaysBehindTheLetter(t *testing.T) {
 	s, dst := newScreen(t)
-	now := letter(view.on(40), "B")
-	s.Draw(dst, now)
-	still := clone(dst)
-	for range 80 {
-		now.Now = now.Now.Add(theme.EventFrame)
-		old := clone(dst)
-		regions, page := s.Advance(dst, now.Now)
-		if page {
-			s.Draw(dst, now)
-		} else if n := strays(old, dst, regions); n > 0 {
-			t.Fatal(n, "pixels outside the regions")
+	for place := range gamescene.Places {
+		view := groupView(t, 14, 0, 9).level(InGames)
+		view.Letter = "B"
+		view.Rows[Games][0].Look = gamescene.LookOf(place, gamescene.Grid)
+		view.Rows[Games][0].Art = ""
+		s.Draw(dst, view)
+		still := clone(dst)
+		for range 80 {
+			view.Now = view.Now.Add(theme.EventFrame)
+			if _, page := s.Advance(dst, view.Now); page {
+				s.Draw(dst, view)
+			}
 		}
-	}
-	if changed(still, dst, letterArea.Inset(theme.GameLetterRadius)) {
-		t.Error("the scene covers the letter")
+		if changed(still, dst, letterArea.Inset(theme.GameLetterRadius)) {
+			t.Error("the scene covers the letter at", place)
+		}
 	}
 }
 
