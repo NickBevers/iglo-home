@@ -57,7 +57,15 @@ func (p *catalogPage) things() (all []thing) {
 			all = append(all, thing{key: items[i].Key, action: items[i].Action, row: gamehome.Row(row), at: i})
 		}
 	}
+	for i := range p.gameHome.Groups {
+		all = append(all, p.groupThing(i))
+	}
 	return all
+}
+
+// groupThing is the name of a category. Its games can change beside it.
+func (p *catalogPage) groupThing(i int) thing {
+	return thing{key: "category", target: p.gameHome.Groups[i].Key, at: i}
 }
 
 // see takes note of a page that came on screen at a time.
@@ -94,6 +102,9 @@ func (s *sight) see(depth int, r *catalogRoute, at time.Time) {
 	if r.focus < len(s.things) {
 		now = s.things[r.focus]
 	}
+	if home != nil && home.Over(r.place) && !r.place.Search {
+		now = r.page.groupThing(home.Group)
+	}
 	typing := home != nil && r.search != nil && !r.search.inResults
 	if !s.keyed && now != s.focus {
 		s.since[now] = at
@@ -127,6 +138,9 @@ func (s *sight) step(r *catalogRoute, key input.Kind, held bool) time.Time {
 	game := r.page.game
 	if s.typing && searchkeys.Move(r.search.key, key) != r.search.key {
 		return s.ready() // the keys stay, whatever the matches do
+	}
+	if home := r.page.gameHome; home != nil && home.Over(r.place) && !r.place.Search {
+		return s.ready() // a category turns on its own name, and OK waits for the games below it
 	}
 	if game == nil {
 		return latest(s.ready(), s.layout)

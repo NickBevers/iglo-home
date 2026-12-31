@@ -81,7 +81,7 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		}
 		sources.gameAutosave = &gameAutosave{path: options.GameAutosavePath, enabled: enabled}
 	}
-	screenGames := gamesScreen{client: options.Games, catalog: options.GameCatalog, autosave: sources.gameAutosave, turn: make(gameTurn, 1)}
+	screenGames := gamesScreen{client: options.Games, catalog: options.GameCatalog, autosave: sources.gameAutosave, turn: make(gameTurn, 1), memory: &gameMemory{}}
 	defer screenGames.turn.settle()
 	if options.GameCatalog != nil {
 		media[home.Games] = screenGames.consoles

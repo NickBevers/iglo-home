@@ -296,6 +296,15 @@ func (n *catalogNavigation) moveHome(route *catalogRoute, action input.Action, h
 		return next, headerDirection(action.Kind)
 	}
 	arrow := action.Kind == input.Up || action.Kind == input.Down || action.Kind == input.Left || action.Kind == input.Right
+	if !place.Search && state.Over(*place) {
+		handled = n.moveGroups(route, action)
+		state = route.page.gameHome // it can be another category
+		return header, handled
+	}
+	if len(state.Groups) > 1 && !place.Search && action.Kind == input.Back {
+		place.Level = gamehome.OnGroups
+		return header, true
+	}
 	if place.Search {
 		switch action.Kind {
 		case input.Right:
@@ -311,7 +320,13 @@ func (n *catalogNavigation) moveHome(route *catalogRoute, action input.Action, h
 	}
 	if state.Row(*place) == gamehome.Games {
 		if action.Kind == input.Up && state.FirstLine(*place) {
-			place.Search = !action.Repeat
+			switch {
+			case action.Repeat:
+			case len(state.Groups) > 1:
+				place.Level = gamehome.OnGroups
+			default:
+				place.Search = true
+			}
 			return header, true
 		}
 		first, end := state.Range(*place)

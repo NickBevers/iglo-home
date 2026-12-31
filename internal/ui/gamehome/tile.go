@@ -53,6 +53,9 @@ func spans(area image.Rectangle, radius, skip int, paint func(y, from, to int)) 
 
 func (t *Tile) draw(dst *image.RGBA, area image.Rectangle, bright bool) {
 	spans(area, theme.GameTileRadius, 0, func(y, from, to int) {
+		if y < dst.Rect.Min.Y || y >= dst.Rect.Max.Y {
+			return
+		}
 		row := dst.Pix[dst.PixOffset(from, y):][:4*(to-from)]
 		copy(row, t.art.Pix[t.art.PixOffset(from-area.Min.X, y-area.Min.Y):])
 		if bright {

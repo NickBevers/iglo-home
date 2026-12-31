@@ -64,6 +64,9 @@ func (v *View) look() gamescene.Look {
 	if v.Typing != nil {
 		return gamescene.LookOf(gamescene.Igloo, gamescene.Page)
 	}
+	if v.over() {
+		return v.Look
+	}
 	return v.lookOf(v.selected())
 }
 
@@ -82,6 +85,9 @@ func (v *View) accent() color.RGBA {
 
 // FirstLook is the scene that a page opens with, before any box art.
 func FirstLook(s *State) gamescene.Look {
+	if s.Groups != nil {
+		return s.Look
+	}
 	p := s.Follow(Place{})
 	if len(s.Rows[s.Row(p)]) == 0 {
 		return gamescene.LookOf(gamescene.Igloo, gamescene.Page)
@@ -133,9 +139,14 @@ func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
 	s.drawHero(dst, &view)
 	s.drawHeading(dst, &view)
 	s.drawBar(dst, &view)
-	first, end := view.window()
-	for i := first; i < end; i++ {
-		s.drawItem(dst, &view, i)
+	if view.over() {
+		s.drawNames(dst, &view)
+		s.drawBelow(dst, &view, shelfBelow())
+	} else {
+		first, end := view.window()
+		for i := first; i < end; i++ {
+			s.drawItem(dst, &view, i)
+		}
 	}
 	s.drawStatus(dst, &view)
 	hints.DrawOn(dst, s.hero.Regular, theme.EventInk, keys(&view))
@@ -175,6 +186,9 @@ func (s *Screen) layout(view *View) {
 	s.covered = append(s.covered[:0], headerArea().Union(s.clockArea().Intersect(image.Rect(0, headerArea().Min.Y, theme.Width, headerArea().Max.Y))))
 	if view.shelf() {
 		shelf = view.strip().Min.Y
+		if view.over() {
+			shelf = theme.GameGridTop - ringReach // the scene stays when Down leads to the games
+		}
 		if bar := s.bar(view); !bar.Empty() {
 			s.covered = append(s.covered, bar)
 		}
@@ -252,6 +266,9 @@ func (s *Screen) lookAhead(view *View) {
 		if i > 1 && view.row() == Games {
 			away = away / 2 * theme.GameTilesShown // the lines above and below
 		}
+		if i == 0 && view.over() {
+			away = 0 // where Down leads
+		}
 		if next := at + away; next >= 0 && next < len(items) {
 			s.ahead[i] = view.lookOf(&items[next])
 		}
@@ -309,6 +326,12 @@ func (s *Screen) Advance(dst *image.RGBA, now time.Time) (regions []image.Rectan
 // Only another row needs the whole page.
 func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectangle {
 	s.damage = s.damage[:0]
+	if before.over() && after.over() {
+		return s.drawOver(dst, &before, &after)
+	}
+	if before.over() != after.over() {
+		return append(s.damage, s.Draw(dst, after))
+	}
 	if (before.Typing == nil) != (after.Typing == nil) || before.row() != after.row() || before.State != after.State && after.Typing == nil {
 		return append(s.damage, s.Draw(dst, after))
 	}
@@ -354,6 +377,9 @@ func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectang
 
 // Grow shows a longer list in which the selection kept its place.
 func (s *Screen) Grow(dst *image.RGBA, before, after View) []image.Rectangle {
+	if after.over() {
+		return s.DrawChange(dst, before, after)
+	}
 	s.damage = s.damage[:0]
 	from, _ := before.loaded(Games)
 	old, first := before.window()
@@ -385,6 +411,18 @@ func (s *Screen) Grow(dst *image.RGBA, before, after View) []image.Rectangle {
 func (s *Screen) DrawArt(dst *image.RGBA, view View, art string) []image.Rectangle {
 	s.damage = s.damage[:0]
 	row, renewed := view.row(), -1
+	if view.over() {
+		first, end := view.window()
+		for i := first; i < end; i++ {
+			if area := view.place(i - first).Intersect(shelfBelow()); view.Rows[row][i].Art == art {
+				s.stage.Paint(dst, area)
+				s.drawBelow(dst, &view, area)
+				s.damage = append(s.damage, area)
+			}
+		}
+		s.lookAhead(&view)
+		return s.damage
+	}
 	if view.Typing == nil && view.selected().Art == art {
 		s.DrawChange(dst, view, view)
 		renewed = view.Place.at[row]
@@ -418,6 +456,8 @@ func (s *Screen) drawSearch(dst *image.RGBA, view *View) image.Rectangle {
 func heroArea(view *View) image.Rectangle {
 	bottom := theme.GameHeroBottom
 	switch {
+	case view.over():
+		bottom = theme.GameGridTop - ringReach
 	case view.row() == Games, view.Typing != nil:
 		bottom = view.strip().Min.Y
 	}
@@ -427,6 +467,9 @@ func heroArea(view *View) image.Rectangle {
 
 // meta is the line above the title.
 func (v *View) meta() string {
+	if v.over() {
+		return v.groupMeta()
+	}
 	row := v.row()
 	at, count := v.Place.at[row]+1, len(v.Rows[row])
 	loaded, more := v.loaded(row)
@@ -442,10 +485,14 @@ func (v *View) meta() string {
 		}
 		return name
 	case Games:
-		if last {
-			return fmt.Sprintf("%s, %d of %s loaded", v.Name, loaded, v.total(row))
+		name := v.Name
+		if v.Groups != nil {
+			name = v.Groups[v.Group].Name
 		}
-		return fmt.Sprintf("%s, %d of %s", v.Name, at, v.total(row))
+		if last {
+			return fmt.Sprintf("%s, %s of %s loaded", name, Number(loaded), v.total(row))
+		}
+		return fmt.Sprintf("%s, %s of %s", name, Number(at), v.total(row))
 	case Matches:
 		if last {
 			return fmt.Sprintf("%d matches loaded", loaded)
@@ -470,6 +517,10 @@ func (v *View) named() bool {
 func (s *Screen) drawHero(dst *image.RGBA, view *View) {
 	if view.Typing != nil {
 		s.drawKeyboard(dst, view)
+		return
+	}
+	if view.over() {
+		s.drawGroup(dst, view)
 		return
 	}
 	item, accent, row := view.selected(), view.accent(), view.row()
@@ -572,6 +623,9 @@ func keys(view *View) []hints.Hint {
 	if row == Matches {
 		return searchHints(view)
 	}
+	if view.over() {
+		below = "Categories"
+	}
 	down := hints.Hint{Key: "Down or Back", Action: below}
 	next := "Home"
 	if view.Settings {
@@ -587,13 +641,19 @@ func keys(view *View) []hints.Hint {
 	case view.Place.Search:
 		return []hints.Hint{{Key: "OK", Action: "Search"}, {Key: "Right", Action: next}, down}
 	}
+	if view.over() {
+		return groupHints(view)
+	}
 	var all []hints.Hint
 	if row == Games && len(view.Rows[row]) > 1 {
 		all = append(all, hints.Hint{Key: "Arrows", Action: "Browse"})
 	} else if len(view.Rows[row]) > 1 {
 		all = append(all, hints.Hint{Key: "Left and Right", Action: "Browse"})
 	}
-	up := hints.Hint{Key: "Up", Action: "Search"}
+	up, back := hints.Hint{Key: "Up", Action: "Search"}, hints.Hint{Key: "Back", Action: "Return"}
+	if len(view.Groups) > 1 {
+		up.Action, back.Action = "Categories", "Categories"
+	}
 	other, lower, ok := view.Other(view.Place)
 	switch {
 	case ok && lower:
@@ -607,5 +667,5 @@ func keys(view *View) []hints.Hint {
 	if view.selected().Action != "" {
 		all = append(all, hints.Hint{Key: "OK", Action: view.open()})
 	}
-	return append(all, hints.Hint{Key: "Back", Action: "Return"})
+	return append(all, back)
 }

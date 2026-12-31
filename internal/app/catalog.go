@@ -59,7 +59,9 @@ type catalogPage struct {
 	// reloadOnReturn loads the page again when a page above it closes.
 	reloadOnReturn bool
 	wait           pageWait
-	more           *gameMore // the rest of a long list of games
+	more           *gameMore   // the rest of a long list of games
+	groups         *gameGroups // the categories of a console
+	restart        bool        // this part of a list replaces what came before
 	// closes drops this many pages, this one included, and loads the one then
 	// on top again.
 	closes int
@@ -618,6 +620,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	// setGames shows games and consoles that have just loaded.
 	setGames := func(route *catalogRoute) {
+		if groups := route.page.groups; groups != nil {
+			route.place = groups.enter(route.place)
+		}
 		route.place = route.page.gameHome.Follow(route.place)
 		route.focus = route.page.gameHome.Index(route.place)
 		tiles.renew()
@@ -630,9 +635,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return false, err
 	}
 
-	// moreGames asks for the next games when the selection comes near the end.
+	// moreGames asks for the next games when the selection comes near the end, and
+	// for the games of a category that has none yet.
 	moreGames := func() error {
 		route := current()
+		if route.wantsGroup() && pending == nil && searchReady == nil {
+			requestSearch(route.page.groups.load(), theme.GameGroupWait)
+			return nil
+		}
 		if route.page.more.answer() != nil || pending != nil || searchReady != nil || homeScreen == nil || !route.nearEnd() {
 			return nil
 		}
@@ -821,7 +831,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			if route.page.gameHome != nil {
 				before := gameView()
-				route.foundGames(result.page, result.err)
+				if route.page.groups != nil {
+					route.foundGroup(result.page, result.err)
+				} else {
+					route.foundGames(result.page, result.err)
+				}
 				tiles.renew()
 				tiles.next(tileCtx, route)
 				if err := present(homeScreen.DrawChange(c.frame, before, gameView())...); err != nil {
@@ -1210,6 +1224,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				var handled bool
 				if route.search == nil {
 					header, handled = navigation.moveHome(route, action, header, hasSettings)
+					if route.page.gameHome != before.State {
+						stopSearch() // that was for another category
+					}
+					route.remember()
 				} else {
 					var step gameSearchStep
 					header, step = navigation.moveSearch(route, action, header, hasSettings, searchReady != nil)
@@ -1221,12 +1239,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					}
 				}
 				after := gameView()
-				moved := after.Place != before.Place || after.Header != before.Header
+				turned := after.State != before.State && route.search == nil
+				moved := after.Place != before.Place || after.Header != before.Header || turned
 				if moved && after.Typing == nil && route.search != nil {
 					route.search.notice = ""
 				}
 				if moved || route.search != nil && handled {
-					route.page.notice, route.failed = "", ""
+					if route.failed = ""; !route.page.gameHome.Failed {
+						route.page.notice = ""
+					}
 					damage := homeScreen.DrawChange(c.frame, before, gameView())
 					if after.Header != before.Header {
 						damage = append(damage, homeBounds())

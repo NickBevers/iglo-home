@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"image"
 	"io"
 	"slices"
@@ -42,7 +41,7 @@ func (g gameLibrary) search(system string) catalogEntry {
 func (g gameLibrary) console(system games.System) catalogEntry {
 	item := gamehome.Item{Key: system.ID, Title: system.Label, Detail: gameCount(system.Count),
 		System: system.ID, Look: gamescene.LookOf(gamescene.PlaceOf(system.ID), gamescene.Page)}
-	entry := link(system.Label, item.Detail, g.list(system.ID, "", ""))
+	entry := link(system.Label, item.Detail, g.browse(system.ID))
 	entry.opening = &catalogPage{title: system.Label, gameHome: &gamehome.State{Name: system.Label, Names: g.names}}
 	entry.opening.gameHome.Rows[gamehome.Choices] = []gamehome.Item{item}
 	return entry
@@ -52,7 +51,7 @@ func gameCount(count int) string {
 	if count == 1 {
 		return "1 game"
 	}
-	return fmt.Sprintf("%d games", count)
+	return gamehome.Number(count) + " games"
 }
 
 func (g gameLibrary) addGames(page *catalogPage, matches []games.Game, row gamehome.Row, remover games.RecentRemover) {
@@ -92,52 +91,64 @@ func (g gameLibrary) addGames(page *catalogPage, matches []games.Game, row gameh
 	}
 }
 
+// list gives one entry for each file.
 func (g gameLibrary) list(system, query, cursor string) catalogLoader {
+	return g.games(gameList{system: system, query: query, cursor: cursor, flat: true})
+}
+
+// fetchFilled skips a few parts without games, because more can follow.
+func (g gameLibrary) fetchFilled(ctx context.Context, l gameList) (games.Page, error) {
+	results, err := g.fetch(ctx, l)
+	for range theme.GameEmptyPages {
+		if err != nil || len(results.Games) > 0 || results.NextCursor == "" || results.NextCursor == l.cursor {
+			break
+		}
+		l.cursor = results.NextCursor
+		if results, err = g.fetch(ctx, l); results.NextCursor == l.cursor {
+			results.NextCursor = ""
+		}
+	}
+	return results, err
+}
+
+func (g gameLibrary) games(l gameList) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
-		label := g.labels[system]
-		page := catalogPage{title: label, gameHome: &gamehome.State{}, entries: []catalogEntry{g.search(system)}}
-		row, frame := gamehome.Matches, gamescene.Page
-		if query == "" {
-			row, frame = gamehome.Games, gamescene.Grid
-			page.gameHome.Name, page.gameHome.Names, page.gameHome.Total = label, g.names, g.counts[system]
+		page := g.listPage(l.system)
+		row, frame := gamehome.Games, gamescene.Grid
+		if l.query != "" {
+			row, frame = gamehome.Matches, gamescene.Page
+			page.gameHome = &gamehome.State{}
 		}
-		scene := gamescene.LookOf(gamescene.PlaceOf(system), gamescene.Page)
-		results, err := g.catalog.Games(ctx, system, query, cursor)
-		// A page can be empty although more follow.
-		for range theme.GameEmptyPages {
-			if err != nil || len(results.Games) > 0 || results.NextCursor == "" || results.NextCursor == cursor {
-				break
-			}
-			asked := results.NextCursor
-			if results, err = g.catalog.Games(ctx, system, query, asked); results.NextCursor == asked {
-				results.NextCursor = ""
-			}
-		}
+		results, restart, err := g.collect(ctx, l)
 		switch {
-		case err != nil && (query != "" || cursor != ""):
+		case err != nil && (!l.flat || l.query != "" || l.cursor != ""):
 			return catalogPage{}, err
 		case err != nil:
-			page.add(gamehome.Choices, catalogEntry{row: browser.Row{Title: "Refresh"}, reload: true}, gamehome.Item{Key: "refresh",
-				Title: "Refresh", Headline: err.Error(), Action: "Refresh", System: system, Look: scene})
+			page.addRefresh(l.system, err)
 			return page, nil
-		case query == "" && len(results.Games) == 0 && cursor == "" && results.NextCursor == "":
-			page.addNoGames(system)
+		case l.flat && l.query == "" && len(results.Games) == 0 && l.cursor == "" && results.NextCursor == "":
+			page.addNoGames(l.system)
 			return page, nil
 		}
 		for i := range results.Games {
 			results.Games[i].Save = games.MainSave
 		}
 		g.addGames(&page, results.Games, row, nil)
-		if query != "" {
+		if l.query != "" {
 			for i := range page.gameHome.Rows[row] {
-				page.gameHome.Rows[row][i].Note = "Search: " + query
+				page.gameHome.Rows[row][i].Note = "Search: " + l.query
 			}
 		}
-		if next := results.NextCursor; next != "" && next != cursor {
+		if page.restart = restart; restart {
+			l.have = 0
+		}
+		if next := results.NextCursor; next != "" && next != l.cursor {
 			page.gameHome.More = true
-			page.more = &gameMore{load: g.list(system, query, next), row: row, title: "More games", waits: len(results.Games) == 0,
-				item: gamehome.Item{Key: gamehome.MoreKey, System: system, Look: gamescene.LookOf(gamescene.PlaceOf(system), frame)}}
-			if query != "" {
+			rest := l
+			rest.cursor, rest.have, rest.until = next, l.have+len(results.Games), 0
+			page.more = &gameMore{load: g.games(rest), row: row, title: "More games", waits: len(results.Games) == 0,
+				item: gamehome.Item{Key: gamehome.MoreKey, System: l.system, Look: gamescene.LookOf(gamescene.PlaceOf(l.system), frame)}}
+			if l.query != "" {
 				page.more.title = "More matches"
 			}
 			if page.more.waits {
@@ -215,6 +226,9 @@ func (p *catalogPage) withoutMore() ([]catalogEntry, []gamehome.Item) {
 func (p *catalogPage) addMore(next catalogPage) {
 	entries, items := p.withoutMore()
 	home := *p.gameHome
+	if next.restart {
+		entries, items = entries[:1], nil
+	}
 	home.More, home.Part = next.gameHome.More, len(items)
 	home.Rows[p.more.row] = append(slices.Clip(items), next.gameHome.Rows[p.more.row]...)
 	system, empty := p.more.item.System, p.more.row == gamehome.Games && len(home.Rows[p.more.row]) == 0
