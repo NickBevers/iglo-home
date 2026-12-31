@@ -6,9 +6,7 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
-	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
-	"github.com/NickBevers/iglo-home/internal/ui/consolelogo"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
@@ -35,75 +33,10 @@ func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, ind
 	y := layout.gridTop() + theme.MinText + gridRow*(height+theme.FilmGap)
 	box := image.Rect(x, y, x+width, y+height)
 	viewport := dst.SubImage(image.Rect(layout.contentLeft(), layout.gridTop(), theme.Right, theme.FilmGridBottom)).(*image.RGBA)
-	if layout.Cards == Squares {
-		return s.drawGameCard(viewport, box, row, cover, focused)
-	}
-	if layout.Cards == Consoles && row.Kind == browser.RecentGames {
-		return s.drawRecentGames(viewport, box, row.Title, focused)
-	}
-	if layout.Cards == Consoles && row.ConsoleID != "" {
-		return s.drawConsoleCard(viewport, box, row, focused)
-	}
-	if layout.Cards == Rows || layout.Cards == Consoles {
+	if layout.Cards == Rows {
 		return s.drawListCard(viewport, box, row, cover, focused, false)
 	}
 	return s.drawArtCard(viewport, box, row, cover, artHeight, focused, layout.Cards == Landscape).Intersect(viewport.Bounds())
-}
-
-func (s *Screen) drawRecentGames(dst *image.RGBA, box image.Rectangle, title string, focused bool) image.Rectangle {
-	if focused {
-		paint.Outlined(dst, box, theme.RowRadius, theme.FocusRing, theme.Focus, theme.GameHistoryFocusSurface)
-	} else {
-		paint.Rounded(dst, box, theme.RowRadius, theme.GameHistorySurface)
-	}
-	center := box.Min.Add(box.Size().Div(2))
-	size := theme.GameHistoryIconSize
-	top := center.Y - (size+theme.GameHistoryGap+theme.FilmLabelSize)/2
-	if icons, err := brandicon.Load(); err == nil {
-		icons.Draw(dst, image.Rect(center.X-size/2, top, center.X+size/2, top+size), brandicon.Games)
-	}
-	y := top + size + theme.GameHistoryGap + theme.FilmLabelSize/2
-	at := image.Pt(center.X-s.bold.Width(theme.FilmLabelSize, title)/2, s.bold.CenteredBaseline(theme.FilmLabelSize, y, title))
-	s.bold.Draw(dst, at, theme.FilmLabelSize, theme.Text, title)
-	return box.Intersect(dst.Bounds())
-}
-
-func (s *Screen) drawConsoleCard(dst *image.RGBA, box image.Rectangle, row browser.Row, focused bool) image.Rectangle {
-	if focused {
-		paint.Outlined(dst, box, theme.RowRadius, theme.FocusRing, theme.Focus, theme.GameConsoleFocusSurface)
-	} else {
-		paint.Rounded(dst, box, theme.RowRadius, theme.GameConsoleSurface)
-	}
-	area := box.Inset(theme.GameConsoleInset)
-	photo := image.Rect(area.Min.X, area.Min.Y, area.Max.X, area.Min.Y+theme.GameConsolePhotoHeight)
-	consolelogo.DrawPhoto(dst, photo.Inset(theme.GameConsoleLogoInset), row.ConsoleID)
-	logoTop := photo.Max.Y + theme.GameConsoleInset/2
-	logo := image.Rect(area.Min.X, logoTop, area.Min.X+theme.GameConsoleLogoWidth, logoTop+theme.GameConsoleLogoHeight)
-	consolelogo.DrawLogo(dst, logo, row.ConsoleID)
-	titleBaseline := logo.Max.Y + theme.FilmLabelSize + theme.GameConsoleInset/2
-	lineFace(s.bold, dst, area, titleBaseline, theme.FilmLabelSize, row.Title, theme.Text)
-	s.lineInk(dst, area, titleBaseline+theme.MinText+theme.GameConsoleInset/3, theme.MinText, row.Detail, theme.GameConsoleDetail)
-	return box.Intersect(dst.Bounds())
-}
-
-func (s *Screen) drawGameCard(dst *image.RGBA, box image.Rectangle, row browser.Row, cover image.Image, focused bool) image.Rectangle {
-	surface(dst, box, focused)
-	inner := box.Inset(theme.GameTileInset)
-	art := image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, inner.Min.Y+inner.Dx())
-	if row.Title != "More" || row.Kind == "Game" {
-		if cover == nil {
-			s.drawArt(dst, art, nil, "No artwork")
-		} else {
-			paint.Fill(dst, art, theme.Background)
-			artwork.ContainClipped(dst, art, cover)
-		}
-	}
-	titleBaseline := art.Max.Y + theme.FilmLabelSize + theme.GameTileInset
-	s.line(dst, inner, titleBaseline, theme.FilmLabelSize, row.Title, false)
-	// The last baseline is the inset's edge, so descenders need the inset too.
-	below := image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, box.Max.Y)
-	s.line(dst, below, titleBaseline+theme.MinText+theme.GameTileInset, theme.MinText, row.Detail, true)
-	return box.Intersect(dst.Bounds())
 }
 
 func (s *Screen) drawArtCard(dst *image.RGBA, box image.Rectangle, row browser.Row, cover image.Image, artHeight int, focused, contain bool) image.Rectangle {

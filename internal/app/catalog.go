@@ -759,7 +759,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				continue
 			}
 			before := route.search.keyFocus()
-			route.updateSearch(result.page, result.err, searchScreen)
+			route.updateSearch(result.page, result.err)
 			art.sync(ctx, route)
 			state := route.searchView(section, art.thumbs)
 			damage := searchScreen.DrawInput(c.frame, before, state, true)
@@ -1310,11 +1310,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					}
 					art.sync(ctx, route)
 					next := route.focus
-					if layout.Cards == filmgallery.Squares {
-						route.page.notice, route.failed = "", ""
-					}
 					vertical := action.Kind == input.Up || action.Kind == input.Down
-					if moved > 1 || (vertical || layout.Cards == filmgallery.Consoles) && scrollAt != nil {
+					if moved > 1 || vertical && scrollAt != nil {
 						currentFirst, _ := layout.Visible(len(route.rows), next)
 						var damage []image.Rectangle
 						if scrollAt != nil || oldFirst != currentFirst {

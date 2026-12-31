@@ -19,7 +19,6 @@ const (
 	SearchGroupGap      = 20
 	SearchCardGap       = 16
 	SearchCardHeight    = 134
-	SearchGameTitleLine = 38
 	SearchEpisodeHeight = 104
 	SearchPosterWidth   = 72
 	SearchPosterHeight  = 108

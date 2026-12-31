@@ -1,4 +1,4 @@
-// Package catalogsearch draws the shared search screen for films, music and games.
+// Package catalogsearch draws the shared search screen for films and music.
 package catalogsearch
 
 import (
@@ -16,19 +16,18 @@ import (
 )
 
 type View struct {
-	GameScope string
-	Music     bool
-	Query     string
-	Count     int
-	Partial   bool
-	Key       int
-	Focus     int
-	Selected  int
-	Status    string
-	Notice    string
-	Rows      []browser.Row
-	Art       map[string]image.Image
-	Layout    Layout
+	Music    bool
+	Query    string
+	Count    int
+	Partial  bool
+	Key      int
+	Focus    int
+	Selected int
+	Status   string
+	Notice   string
+	Rows     []browser.Row
+	Art      map[string]image.Image
+	Layout   Layout
 }
 
 type Screen struct {
@@ -51,11 +50,7 @@ func New() (*Screen, error) {
 func (s *Screen) Draw(dst *image.RGBA, view View, now time.Time) image.Rectangle {
 	paint.Fill(dst, dst.Bounds(), theme.Background)
 	section, title, instruction := "Films and series", "Search films and series", "Enter a title with the remote or keyboard."
-	back := "Return or delete"
-	if view.GameScope != "" {
-		section, title, instruction = "Games", "Search games", fit(s.fonts, theme.MinText, theme.SearchResultsLeft-theme.Left, view.GameScope)
-		back = "Return"
-	} else if view.Music {
+	if view.Music {
 		section, title, instruction = "Iglo Music", "Search music", "Enter a song, album or artist."
 	}
 	topbar.DrawLocation(dst, s.fonts, section+theme.Separator+"Search")
@@ -65,7 +60,7 @@ func (s *Screen) Draw(dst *image.RGBA, view View, now time.Time) image.Rectangle
 	s.drawQuery(dst, view)
 	searchkeys.Draw(dst, s.fonts, view.Key)
 	s.DrawResults(dst, view)
-	hints.Draw(dst, s.fonts, []hints.Hint{{Key: "OK", Action: "Choose key or open"}, {Key: "Right", Action: "Jump to results"}, {Key: "Back", Action: back}})
+	hints.Draw(dst, s.fonts, []hints.Hint{{Key: "OK", Action: "Choose key or open"}, {Key: "Right", Action: "Jump to results"}, {Key: "Back", Action: "Return or delete"}})
 	return dst.Bounds()
 }
 
@@ -131,7 +126,7 @@ func (s *Screen) DrawResultFocus(dst *image.RGBA, before View, view View) []imag
 			box := view.Layout.cards[i].Sub(image.Pt(0, view.Layout.Scroll(view.Selected)))
 			if box.In(resultsBounds) {
 				row := view.Rows[i]
-				s.drawCard(dst, box, row, view.Art[row.ArtKey], i == view.Focus, view.Layout.titles[i])
+				s.drawCard(dst, box, row, view.Art[row.ArtKey], i == view.Focus)
 				damage = append(damage, box)
 			}
 		}
@@ -154,13 +149,13 @@ func (s *Screen) drawCards(dst *image.RGBA, view View, key string) []image.Recta
 		if !box.In(resultsBounds) {
 			continue
 		}
-		s.drawCard(dst, box, view.Rows[i], view.Art[view.Rows[i].ArtKey], i == view.Focus, view.Layout.titles[i])
+		s.drawCard(dst, box, view.Rows[i], view.Art[view.Rows[i].ArtKey], i == view.Focus)
 		damage = append(damage, box)
 	}
 	return damage
 }
 
-func (s *Screen) drawCard(dst *image.RGBA, box image.Rectangle, row browser.Row, cover image.Image, focused bool, titleLines []string) {
+func (s *Screen) drawCard(dst *image.RGBA, box image.Rectangle, row browser.Row, cover image.Image, focused bool) {
 	border, fill, width := theme.DashboardBorder, theme.SelectedSurface, theme.HintCapBorder
 	if focused {
 		border, fill, width = theme.Focus, theme.FocusSurface, theme.FocusRing
@@ -188,18 +183,6 @@ func (s *Screen) drawCard(dst *image.RGBA, box image.Rectangle, row browser.Row,
 		labelX = slot.Max.X + theme.SearchCardGap
 	}
 	clip := dst.SubImage(image.Rect(labelX, content.Min.Y, content.Max.X, content.Max.Y)).(*image.RGBA)
-	if len(titleLines) != 0 {
-		height := gameTitleHeight(row, len(titleLines))
-		y := content.Min.Y + (content.Dy()-height)/2 + theme.StatusSize
-		for _, line := range titleLines {
-			s.bold.Draw(clip, image.Pt(labelX, y), theme.StatusSize, theme.Text, line)
-			y += theme.SearchGameTitleLine
-		}
-		if row.Detail != "" {
-			s.fonts.Draw(clip, image.Pt(labelX, y), theme.MinText, theme.Secondary, fit(s.fonts, theme.MinText, clip.Bounds().Dx(), row.Detail))
-		}
-		return
-	}
 	at := image.Pt(labelX, s.fonts.CenteredBaseline(theme.StatusSize, (box.Min.Y+box.Max.Y)/2, row.Title))
 	if row.Detail != "" {
 		at.Y -= theme.MinText / 2

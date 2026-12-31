@@ -123,9 +123,6 @@ func (s *Screen) DrawFocus(dst *image.RGBA, page browser.Page, layout Layout, pr
 		}
 		return append(damage, s.drawShelf(dst, page, layout, focus))
 	}
-	if layout.Cards == Squares {
-		damage = append(damage, s.drawCaption(dst, page, layout, focus))
-	}
 	for _, i := range []int{previous, focus} {
 		if i >= first && i < end {
 			damage = append(damage, s.drawCard(dst, page, layout, i, first, i == focus))
@@ -191,7 +188,7 @@ func (s *Screen) drawNav(dst *image.RGBA, page browser.Page, layout Layout, focu
 		s.navButton(dst, box, page.Rows[i].Title, i == focus, i == layout.Active)
 		x += width
 	}
-	if search >= 0 && !layout.HeaderSearch {
+	if search >= 0 {
 		box := image.Rect(area.Max.X-theme.FilmNavSearchWidth, area.Min.Y, area.Max.X, area.Max.Y)
 		s.navButton(dst, box, page.Rows[search].Title, search == focus, false)
 	}
@@ -248,8 +245,6 @@ func (s *Screen) drawShelf(dst *image.RGBA, page browser.Page, layout Layout, fo
 		s.empty.Draw(dst, box, state, state.Action != "" && focus == 0)
 	} else if layout.Results != nil {
 		s.drawResultHeadings(dst, layout.Results, first, end)
-	} else if layout.Cards == Squares {
-		s.drawCaption(dst, page, layout, focus)
 	} else if page.Section == "Games" && page.Notice != "" {
 		s.line(dst, area, area.Min.Y+theme.MinText, theme.MinText, page.Notice, true)
 	} else if !layout.SideRail {
@@ -258,19 +253,6 @@ func (s *Screen) drawShelf(dst *image.RGBA, page browser.Page, layout Layout, fo
 	for i := first; i < end; i++ {
 		s.drawCard(dst, page, layout, i, first, i == focus)
 	}
-	return area
-}
-
-// Keep the full title readable when it does not fit under a square cover.
-func (s *Screen) drawCaption(dst *image.RGBA, page browser.Page, layout Layout, focus int) image.Rectangle {
-	area := image.Rect(layout.contentLeft(), layout.shelfTop(), theme.Right, layout.gridTop()+theme.MinText)
-	paint.Fill(dst, area, theme.Background)
-	label := page.Notice
-	if label == "" && focus >= layout.Navigation && focus < len(page.Rows) {
-		label = page.Rows[focus].Title
-	}
-	baseline := s.fonts.CenteredBaseline(theme.FilmLabelSize, (area.Min.Y+area.Max.Y)/2, label)
-	s.line(dst, area, baseline, theme.FilmLabelSize, label, false)
 	return area
 }
 

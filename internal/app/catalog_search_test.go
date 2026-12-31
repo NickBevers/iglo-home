@@ -91,12 +91,12 @@ func TestSearchPaginationKeepsMatchesAndHonorsCurrentFocus(t *testing.T) {
 	page := catalogPage{entries: []catalogEntry{{row: browser.Row{Kind: "Film", Title: "Two"}}}}
 	route := catalogRoute{page: catalogPage{entries: []catalogEntry{film, episode, more}}, focus: 1,
 		search: &catalogSearch{inResults: true, more: true, count: 2, partial: true}}
-	route.updateSearch(catalogPage{}, context.DeadlineExceeded, nil)
+	route.updateSearch(catalogPage{}, context.DeadlineExceeded)
 	if len(route.page.entries) != 3 || route.focus != 1 || !route.search.partial || route.search.notice == "" {
 		t.Fatalf("failed page changed results or hid the error: %+v", route)
 	}
 	route.search.more = true
-	route.updateSearch(page, nil, nil)
+	route.updateSearch(page, nil)
 	if len(route.rows) != 3 || route.focus != 2 || route.rows[route.focus].Title != "Episode" ||
 		!route.search.inResults || route.search.partial || route.search.count != 3 {
 		t.Fatalf("next page did not retain the selected episode: %+v", route)
