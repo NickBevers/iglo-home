@@ -311,6 +311,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	sceneTimer.Stop()
 	defer sceneTimer.Stop()
 	var sceneAt <-chan time.Time
+	var skipped int // ticks in a row that gave way to keys
 	// applied is a confirmed event whose animation still plays.
 	var applied *catalogResult
 	updateScene := func() {
@@ -613,9 +614,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				continue
 			}
 			if current().page.gameHome != nil {
-				if c.allowBackdropMotion != nil && !c.allowBackdropMotion() || len(c.actions)+len(navigation.replay) > 0 {
-					continue // a key goes first
+				if c.allowBackdropMotion != nil && !c.allowBackdropMotion() {
+					continue
 				}
+				if len(c.actions)+len(navigation.replay) > 0 && skipped < theme.GameSkips {
+					skipped++ // a key goes first
+					continue
+				}
+				skipped = 0
 				regions, page := homeScreen.Advance(c.frame, now())
 				if page {
 					err = paint()

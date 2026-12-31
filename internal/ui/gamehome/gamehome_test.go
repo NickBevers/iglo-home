@@ -332,20 +332,28 @@ type remote struct {
 	began    time.Duration // from the last key to the first and the last of its scene
 	complete time.Duration
 	pages    int
+	painter  func()    // holds the work until its time has passed
+	painted  time.Time // when the scene that it works on is ready
 }
+
+// A still takes longer here than on the TV. Only the page asks for one.
+const stillTime = 30 * time.Millisecond
 
 func newRemote(t *testing.T, animated bool) *remote {
 	s, dst := newScreen(t)
 	view := testView(t).at(Consoles, 0)
 	view.Animated = animated
+	r := &remote{Screen: s, t: t, dst: dst, view: view, tick: view.Now.Add(theme.EventFrame), pressed: view.Now}
+	s.stage.Stills.Beside = func(work func()) { r.painter, r.painted = work, r.view.Now.Add(stillTime) }
 	s.Draw(dst, view)
-	return &remote{Screen: s, t: t, dst: dst, view: view, tick: view.Now.Add(theme.EventFrame), pressed: view.Now}
+	return r
 }
 
 func (r *remote) press(at int) {
 	before := r.view
 	r.view = r.view.at(Consoles, at)
 	r.pressed, r.began, r.complete = r.view.Now, 0, 0
+	r.painted = r.view.Now.Add(stillTime) // at worst the painter begins anew
 	r.DrawChange(r.dst, before, r.view)
 }
 
@@ -354,11 +362,11 @@ func (r *remote) run(until time.Duration) {
 	r.t.Helper()
 	want := r.view.lookOf(r.view.selected())
 	for end := r.pressed.Add(until); !r.tick.After(end); {
-		for wait := 0; r.stage.Stills.Ready(want) == nil && wait < 1000; wait++ {
-			r.stage.Stills.Request(want)
-			time.Sleep(time.Millisecond) // the painter keeps real time
-		}
 		r.view.Now = r.tick
+		if work := r.painter; work != nil && !r.painted.After(r.tick) {
+			r.painter = nil
+			work()
+		}
 		waiting := r.Waiting()
 		_, page := r.Advance(r.dst, r.tick)
 		if page {
@@ -430,7 +438,7 @@ func TestSceneFollowsTheRemote(t *testing.T) {
 			"the clock goes back": func(r *remote) {
 				r.press(4)
 				r.run(100 * time.Millisecond)
-				r.tick, r.view.Now = r.tick.Add(-time.Hour), r.view.Now.Add(-time.Hour)
+				r.tick, r.view.Now, r.painted = r.tick.Add(-time.Hour), r.view.Now.Add(-time.Hour), r.painted.Add(-time.Hour)
 				r.press(2)
 			},
 			"the clock goes on": func(r *remote) {
@@ -455,10 +463,13 @@ func TestNeighboursArePaintedAhead(t *testing.T) {
 	for _, animated := range []bool{true, false} {
 		r := newRemote(t, animated)
 		r.press(2)
-		for range 200 {
-			r.run(r.tick.Sub(r.pressed))
-			time.Sleep(time.Millisecond)
-		}
+		r.run(2 * time.Second)
+		// The box art of a neighbour can arrive while the selection rests.
+		red := &r.view.Rows[Consoles][3]
+		red.Art = "late"
+		r.view.Tiles = map[string]*Tile{"late": tile(t, "n64", color.RGBA{200, 20, 20, 255}, image.Pt(50, 50))}
+		r.DrawArt(r.dst, r.view, "late")
+		r.run(4 * time.Second)
 		for i := range 5 {
 			if item := &r.view.Rows[Consoles][i]; r.stage.Stills.Ready(r.view.lookOf(item)) == nil {
 				t.Errorf("animated %v: console %d has no still", animated, i)

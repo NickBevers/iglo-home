@@ -278,6 +278,7 @@ func (s *Screen) DrawArt(dst *image.RGBA, view View, art string) []image.Rectang
 			s.damage = append(s.damage, s.renewItem(dst, &view, i))
 		}
 	}
+	s.lookAhead(&view) // a neighbour can have new colours
 	return s.damage
 }
 

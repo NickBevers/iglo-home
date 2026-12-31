@@ -11,6 +11,7 @@ const (
 	GameRest        = 60 * time.Millisecond  // a selection rests before its scene follows
 	GameChange      = 320 * time.Millisecond // from the old scene to the new one
 	GameChangeFrame = 40 * time.Millisecond  // a tick while a scene waits or changes
+	GameSkips       = 2                      // ticks in a row that waiting keys may take
 	GameAhead       = 2                      // scenes painted ahead on each side of the selection
 	GameStillAt     = 4 * time.Second        // where the movement stands when animation is off
 	GameStills      = 24                     // 0.4 MB each

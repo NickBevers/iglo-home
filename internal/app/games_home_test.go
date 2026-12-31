@@ -412,6 +412,28 @@ func TestStartPageSceneFollowsQuickTaps(t *testing.T) {
 	r.finish()
 }
 
+// Keys that never stop and select nothing new must not hold up the scene.
+func TestStartPageSceneFollowsDuringABacklog(t *testing.T) {
+	r := startShelf(t, testShelf(0), shelfOptions{animated: true})
+	began, keys := time.Now(), 0
+	r.actions <- input.Action{Kind: input.Right}
+	for ; time.Since(began) < 5*time.Second && len(r.screen.fullFrames) == 0; keys++ {
+		r.at(time.Since(began))
+		for len(r.actions) > 5 {
+			time.Sleep(100 * time.Microsecond)
+		}
+		r.actions <- input.Action{Kind: [...]input.Kind{input.Up, input.Down}[keys%2]}
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Errorf("no new scene after %v and %d keys", took, keys)
+	}
+	if keys%2 == 1 {
+		r.actions <- input.Action{Kind: input.Down}
+	}
+	r.tap()
+	r.finish()
+}
+
 func TestIdleStartPageNeedsNoMemory(t *testing.T) {
 	for name, keys := range map[string][]input.Kind{"recent": nil, "consoles": {input.Down}} {
 		t.Run(name, func(t *testing.T) {
