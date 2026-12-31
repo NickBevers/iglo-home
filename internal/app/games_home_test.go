@@ -375,6 +375,43 @@ func TestStartPageSceneFollowsWithoutAnimation(t *testing.T) {
 	r.finish()
 }
 
+// Each new scene begins with one full page, also when a tap comes in the middle
+// of a change. The bound leaves room for a slow machine.
+func TestStartPageSceneFollowsQuickTaps(t *testing.T) {
+	r := startShelf(t, testShelf(0), shelfOptions{animated: true})
+	began := time.Now()
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(2 * time.Millisecond):
+				r.at(time.Since(began))
+			}
+		}
+	}()
+	time.Sleep(200 * time.Millisecond) // the neighbours get their stills
+	for i, kind := range []input.Kind{input.Right, input.Left, input.Right} {
+		for len(r.screen.fullFrames) > 0 {
+			<-r.screen.fullFrames
+		}
+		pressed := time.Now()
+		r.actions <- input.Action{Kind: kind}
+		select {
+		case <-r.screen.fullFrames:
+			if took := time.Since(pressed); took > 280*time.Millisecond {
+				t.Errorf("tap %d: the scene began after %v", i, took)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("tap %d: no new scene", i)
+		}
+		time.Sleep(100 * time.Millisecond) // in the middle of the change
+	}
+	r.finish()
+}
+
 func TestIdleStartPageNeedsNoMemory(t *testing.T) {
 	for name, keys := range map[string][]input.Kind{"recent": nil, "consoles": {input.Down}} {
 		t.Run(name, func(t *testing.T) {

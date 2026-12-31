@@ -73,7 +73,11 @@ func (p *play) same(t *testing.T, when string) {
 }
 
 func (p *play) tick() ([]image.Rectangle, bool) {
-	p.now = p.now.Add(theme.EventFrame)
+	frame := theme.EventFrame
+	if p.Waiting() {
+		frame = theme.GameChangeFrame
+	}
+	p.now = p.now.Add(frame)
 	return p.Tick(p.dst, p.now)
 }
 
@@ -221,14 +225,15 @@ func TestChangeOfScene(t *testing.T) {
 	p.page(p.dst)
 	began := p.now
 	before, again := image.NewRGBA(tv), image.NewRGBA(tv)
-	for n := 0; p.Changing(); n++ {
+	var most int
+	var longest time.Duration
+	for p.Changing() {
 		copy(before.Pix, p.dst.Pix)
+		from := time.Now()
 		regions, page := p.tick()
-		if page || len(regions) > theme.GameRegions || 40*pixels(regions) > theme.Width*theme.Height {
+		longest, most = max(longest, time.Since(from)), max(most, pixels(regions))
+		if page || len(regions) > theme.GameRegions || 16*pixels(regions) > theme.Width*theme.Height {
 			t.Fatalf("a step of the change has %d pixels in %d regions", pixels(regions), len(regions))
-		}
-		if n%4 > 0 {
-			continue
 		}
 		if count := strays(before, p.dst, regions); count > 0 {
 			t.Fatalf("a step changes %d pixels outside its regions", count)
@@ -237,9 +242,10 @@ func TestChangeOfScene(t *testing.T) {
 			t.Fatal("a paint during the change gives another picture")
 		}
 	}
-	if took := p.now.Sub(began); took < 1200*time.Millisecond || took > 1700*time.Millisecond {
+	if took := p.now.Sub(began); took != theme.GameChange {
 		t.Error("the change took", took)
 	}
+	t.Logf("busiest tick: %d pixels, %v", most, longest)
 	still := p.now
 	for range 5 {
 		p.tick()
@@ -265,9 +271,6 @@ func TestHeldKeyStartsNoChange(t *testing.T) {
 			t.Fatal("a change began while the selection moved")
 		}
 	}
-	if len(p.Stills.recent) != 1 {
-		t.Error("moving on painted", len(p.Stills.recent)-1, "stills")
-	}
 }
 
 func TestSelectionDuringAChange(t *testing.T) {
@@ -276,7 +279,7 @@ func TestSelectionDuringAChange(t *testing.T) {
 	for _, look := range looks {
 		p.Stills.Get(look)
 		p.Select(look, p.now, true)
-		for range 8 {
+		for range 5 {
 			if _, page := p.tick(); page {
 				p.page(p.dst)
 			}
@@ -289,6 +292,75 @@ func TestSelectionDuringAChange(t *testing.T) {
 	}
 	if p.Changing() || p.Stage.now.scene.look != looks[2] {
 		t.Error("the stage did not settle on the last selection")
+	}
+}
+
+// A new selection takes over from a change that did not end. The scene with most
+// of the screen stays behind the new one.
+func TestNewSelectionTakesOver(t *testing.T) {
+	from, to, other := LookOf(Windmill, Page), LookOf(Harbour, Page), LookOf(Peaks, Page)
+	for steps := range int(theme.GameChange / theme.GameChangeFrame) {
+		for _, next := range []Look{other, from} {
+			p := startChange(t, from, to)
+			for range steps {
+				p.tick()
+			}
+			behind, landed := from, 2*p.landed >= len(p.runs)
+			if landed {
+				behind = to
+			}
+			p.Stills.Get(next)
+			last := p.now
+			p.Select(next, last, true)
+			for ticks := 0; p.Waiting(); ticks++ {
+				if ticks > 20 {
+					t.Fatalf("after %d steps the new scene does not come", steps)
+				}
+				_, page := p.tick()
+				if page {
+					p.page(p.dst)
+					if p.Changing() && p.Stage.old.scene.look != behind || p.Stage.now.scene.look != next || !p.Changing() && behind != next {
+						t.Fatalf("after %d steps the wrong scene stays", steps)
+					}
+				}
+				if !p.Changing() && p.Stage.now.scene.look != next {
+					t.Fatalf("after %d steps the old target ends first", steps)
+				}
+				p.same(t, "during the second change")
+			}
+			if took := p.now.Sub(last); took > 450*time.Millisecond {
+				t.Errorf("after %d steps the new scene took %v", steps, took)
+			}
+		}
+	}
+	// Back to the scene that comes in: the change goes on.
+	p := startChange(t, from, to)
+	p.tick()
+	p.Select(other, p.now, true)
+	p.Select(to, p.now, true)
+	for p.Changing() {
+		if _, page := p.tick(); page {
+			t.Fatal("the same change began again")
+		}
+	}
+	p.same(t, "after a tap there and back")
+}
+
+// Late ticks do not make the change longer than their own delay.
+func TestLateTicksEndInTime(t *testing.T) {
+	p := startChange(t, LookOf(Windmill, Page), LookOf(Bridge, Grid))
+	for range 3 {
+		if !p.Changing() {
+			t.Fatal("the change ended early")
+		}
+		p.now = p.now.Add(140 * time.Millisecond)
+		if regions, _ := p.Tick(p.dst, p.now); len(regions) > theme.GameRegions {
+			t.Fatal("too many regions", len(regions))
+		}
+		p.same(t, "after a late tick")
+	}
+	if p.Changing() {
+		t.Error("the change waits for more ticks")
 	}
 }
 
@@ -319,8 +391,9 @@ func TestTicksNeedNoMemory(t *testing.T) {
 		}
 	}
 	p := newPlay(LookOf(Canyon, Page), true)
-	p.begin(p.Stills.Get(LookOf(Harbour, Page)))
-	if n := testing.AllocsPerRun(10, func() { p.tick() }); n > 0 || !p.Changing() {
+	p.want = LookOf(Harbour, Page)
+	p.begin(p.Stills.Get(p.want))
+	if n := testing.AllocsPerRun(5, func() { p.tick() }); n > 0 || !p.Changing() {
 		t.Errorf("%v allocations in a step of the change", n)
 	}
 }
@@ -501,6 +574,22 @@ func TestTextStaysReadable(t *testing.T) {
 	t.Logf("lowest contrast: %.3v, date %v, clock %v", lowest, date, clock)
 }
 
+// The text of a new selection stands on the old scene until its own begins.
+func TestNewAccentOnTheOldScene(t *testing.T) {
+	lowest := 21.0
+	for old := range Places {
+		still := paintScene(LookOf(old, Page), nil).still
+		for next := range Places {
+			ink := color.RGBA(LookOf(next, Page).Palette[theme.GameAccent])
+			lowest = min(lowest, worst(still, ink, outward(image.Rect(theme.Left, theme.EventMetaY-theme.MinText, theme.Left+theme.EventTextWidth, theme.EventMetaY))))
+		}
+	}
+	if lowest < 4.5 {
+		t.Errorf("contrast %.3v", lowest)
+	}
+	t.Logf("lowest contrast: %.3v", lowest)
+}
+
 // startChange stops at the tick where the change begins.
 func startChange(t *testing.T, from, to Look) *play {
 	t.Helper()
@@ -527,7 +616,7 @@ func TestLayoutDuringAChange(t *testing.T) {
 		"cover goes":   func(p *play) { p.layout(shelf, cover); p.tick(); p.layout(shelf, texts) },
 		"shelf at top": func(p *play) { p.layout(0, texts) },
 	} {
-		for _, after := range []int{0, 4, 12} {
+		for _, after := range []int{0, 2, 5} {
 			p := startChange(t, LookOf(Windmill, Page), LookOf(Canyon, Page))
 			p.bare = true // cards leave gaps, so what lies under them counts too
 			p.page(p.dst)
@@ -542,7 +631,7 @@ func TestLayoutDuringAChange(t *testing.T) {
 						t.Errorf("%s: an empty region", name)
 					}
 				}
-				if n%4 == 0 {
+				if n%2 == 0 {
 					p.same(t, name+" during the change")
 				}
 				if t.Failed() {

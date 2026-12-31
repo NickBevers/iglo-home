@@ -318,7 +318,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		sceneAt = nil
 		scene := current().page.scene
 		switch {
-		case current().page.gameHome != nil && (animationEnabled() || homeScreen != nil && homeScreen.Waiting()):
+		case current().page.gameHome != nil && homeScreen != nil && homeScreen.Waiting():
+			sceneTimer.Reset(theme.GameChangeFrame)
+		case current().page.gameHome != nil && (animationEnabled() || homeScreen != nil && !homeScreen.Idle()):
 			sceneTimer.Reset(theme.EventFrame)
 		case scene != nil && scene.Step == eventscene.Applying:
 			sceneTimer.Reset(theme.EventApplyFrame)
@@ -611,8 +613,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				continue
 			}
 			if current().page.gameHome != nil {
-				if c.allowBackdropMotion != nil && !c.allowBackdropMotion() {
-					continue
+				if c.allowBackdropMotion != nil && !c.allowBackdropMotion() || len(c.actions)+len(navigation.replay) > 0 {
+					continue // a key goes first
 				}
 				regions, page := homeScreen.Advance(c.frame, now())
 				if page {

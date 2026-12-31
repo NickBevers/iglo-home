@@ -9,7 +9,7 @@
 
 Recently played shows box art in the order in which the games were last started on this TV. A game shows once for its main save and once for its event save. When both are there, each tile names its save. The consoles wait one second for this list. After that they show first, and the games come in above them without moving the focus. OK opens the choices for that save. The last row, **Remove from Recently played**, asks first and keeps every save and checkpoint.
 
-`internal/ui/gamehome` draws the page over a scene from `internal/ui/gamescene`. A console has its own scene and colours. A game uses the scene of its console in the colours of its box art. With Animated background off the scene stands still and follows once the selection rests.
+`internal/ui/gamehome` draws the page over a scene from `internal/ui/gamescene`. A console has its own scene and colours. A game uses the scene of its console in the colours of its box art. The scene follows a tap within half a second, and a new tap takes over from a change that still runs. With Animated background off the scene stands still and switches in one step.
 
 **Game autosave** saves a checkpoint every minute. GameCube has no checkpoints. A game resumed from a checkpoint always keeps saving, also with the setting off.
 

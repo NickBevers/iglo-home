@@ -114,7 +114,7 @@ type Stage struct {
 	now, old layer // old is set during a change
 	want     Look
 	last     time.Time
-	rested   time.Duration // since want was selected
+	since    time.Time     // when want was selected
 	elapsed  time.Duration // of the movement, which stops during a change
 	runs     []run
 	landed   int           // runs on the screen
@@ -202,8 +202,8 @@ func (s *Stage) Select(look Look, now time.Time, animated bool) bool {
 	}
 	if look != s.want {
 		s.want = look
-		s.rested = -s.step(now) // the next tick also counts the time before this
-		s.Stills.Cancel()
+		s.since = now
+		s.Stills.Request(s.want) // it paints beside the page
 	}
 	return false
 }
@@ -255,28 +255,37 @@ func (s *Stage) Tick(dst *image.RGBA, now time.Time) (regions []image.Rectangle,
 	}
 	step := s.step(now)
 	s.last = now
-	if s.rested < theme.GameRest {
-		s.rested += step
+	if now.Before(s.since) {
+		s.since = now // the clock went back
 	}
-	if s.old.scene != nil {
-		s.changing += step
-		return s.change(dst), false
-	}
-	if s.want != s.now.scene.look && s.rested >= theme.GamePaintAfter {
-		next := s.Stills.Ready(s.want)
-		if next == nil {
-			s.Stills.Request(s.want) // the only tick that takes memory
-		} else if s.rested >= theme.GameRest {
+	if s.want != s.now.scene.look && now.Sub(s.since) >= theme.GameRest {
+		if next := s.Stills.Ready(s.want); next != nil {
 			s.begin(next)
 			return nil, true
 		}
+		s.Stills.Request(s.want) // the only tick that takes memory
+	}
+	if s.old.scene != nil {
+		if s.want != s.now.scene.look {
+			return nil, false // nobody waits for this scene any more
+		}
+		s.changing += step
+		return s.change(dst), false
 	}
 	s.elapsed += step
 	return s.move(dst), false
 }
 
+// Look is the newest scene on the screen.
+func (s *Stage) Look() Look { return s.now.scene.look }
+
 // Changing says that a new scene is on its way in.
 func (s *Stage) Changing() bool { return s.old.scene != nil }
+
+// Waiting says that the scene of the selection is not complete yet.
+func (s *Stage) Waiting() bool {
+	return s.now.scene != nil && (s.old.scene != nil || s.want != s.now.scene.look)
+}
 
 // move draws the parts with a new pose, as far as the regions reach. The rest
 // goes first in the next tick.
@@ -292,7 +301,7 @@ func (s *Stage) move(dst *image.RGBA) []image.Rectangle {
 			continue
 		}
 		from, to := s.visible(l.poses[i].box.Sub(lift)), s.visible(next.box.Sub(lift))
-		if !from.Empty() && !to.Empty() && !from.Inset(-theme.GameTile).Overlaps(to) {
+		if !from.Empty() && !to.Empty() && !from.Inset(-theme.GameMoverJump).Overlaps(to) {
 			next, to = pose{}, image.Rectangle{} // it shows at the new place in the next tick
 		}
 		change := from.Union(to)
@@ -361,9 +370,17 @@ type run struct {
 }
 
 // begin puts the new scene behind the text at once, since the page draws that
-// again anyway. The rest follows in runs of tiles, from the text outward.
+// again anyway. The rest follows in runs of tiles, from the text outward. Of a
+// change that did not end, the scene with most of the screen stays behind it.
 func (s *Stage) begin(next *Scene) {
-	s.old, s.now = s.now, s.old
+	if s.old.scene == nil || 2*s.landed >= len(s.runs) {
+		s.old, s.now = s.now, s.old
+	}
+	if s.old.scene.look == next.look { // back before the other one was there
+		s.old, s.now = s.now, s.old
+		s.settle()
+		return
+	}
 	s.now.show(next, s.moment())
 	zone := image.Rect(theme.GameTextEnd, theme.GameChangeTop, width, min(s.shelf, theme.GameChangeEnd))
 	if next.look.Frame == Grid || s.old.scene.look.Frame == Grid {
@@ -412,10 +429,10 @@ func (s *Stage) mark(area image.Rectangle, shown bool) {
 	}
 }
 
-// change lands the runs that are due by the clock. A late tick never lands
-// more than a tick may draw.
+// change lands the runs that are due by the clock. After a late tick they share
+// the regions, so that the change still ends in time.
 func (s *Stage) change(dst *image.RGBA) []image.Rectangle {
-	due := min(len(s.runs), int(s.changing*theme.GameRegions/theme.EventFrame), s.landed+theme.GameRegions)
+	due := min(len(s.runs), int(time.Duration(len(s.runs))*s.changing/theme.GameChange))
 	regions := s.regions[:0]
 	for ; s.landed < due; s.landed++ {
 		// The layout may have changed since the run was planned.
@@ -425,7 +442,18 @@ func (s *Stage) change(dst *image.RGBA) []image.Rectangle {
 		}
 		s.mark(area, true)
 		s.compose(dst, screen(area), true)
-		regions = append(regions, area)
+		if len(regions) < theme.GameRegions {
+			regions = append(regions, area)
+			continue
+		}
+		best, growth := 0, 0
+		for r, region := range regions {
+			u := region.Union(area)
+			if g := u.Dx()*u.Dy() - region.Dx()*region.Dy(); r == 0 || g < growth {
+				best, growth = r, g
+			}
+		}
+		regions[best] = regions[best].Union(area)
 	}
 	if s.landed == len(s.runs) {
 		s.settle()

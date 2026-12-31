@@ -8,18 +8,21 @@ import (
 // The games pages share the canvas, the veil and the frame time of the events.
 const (
 	GameHistoryWait = time.Second            // the consoles wait this long for the recent games
-	GameRest        = 320 * time.Millisecond // a selection rests before its scene follows
-	GamePaintAfter  = 160 * time.Millisecond // painting beside the page starts here
+	GameRest        = 60 * time.Millisecond  // a selection rests before its scene follows
+	GameChange      = 320 * time.Millisecond // from the old scene to the new one
+	GameChangeFrame = 40 * time.Millisecond  // a tick while a scene waits or changes
+	GameAhead       = 2                      // scenes painted ahead on each side of the selection
 	GameStillAt     = 4 * time.Second        // where the movement stands when animation is off
 	GameStills      = 24                     // 0.4 MB each
 	GameRegions     = 8                      // the web display sends full frames above this
 	GameTickArea    = EventCanvasWidth * EventCanvasHeight / 32
 
 	// A change of scene lands in short runs of tiles, right of the text.
-	GameTile       = 8
-	GameRunMin     = 3
-	GameRunMax     = 5
+	GameTile       = 16
+	GameRunMin     = 2
+	GameRunMax     = 4
 	GameTileSpread = 96
+	GameMoverJump  = 8    // a part that moves further leaves its old place first
 	GameSunLight   = 0.86 // the disc is toned down for the OLED
 
 	// The text ends at GameTextEnd. A grid page lifts the scene and ends it

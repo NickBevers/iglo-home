@@ -285,7 +285,7 @@ func TestSceneWithoutAnimation(t *testing.T) {
 		next := view.at(Consoles, i)
 		next.Now = view.Now.Add(100 * time.Millisecond)
 		s.DrawChange(dst, view, next)
-		if regions, page := s.Advance(dst, next.Now.Add(80*time.Millisecond)); page || len(regions) > 0 || s.stage.Stills.Ready(next.lookOf(next.selected())) != nil {
+		if regions, page := s.Advance(dst, next.Now.Add(theme.GameChangeFrame)); page || len(regions) > 0 {
 			t.Fatal("a held key changed the scene")
 		}
 		view = next
@@ -318,6 +318,155 @@ func TestSceneWithoutAnimation(t *testing.T) {
 	}
 	if s.Waiting() {
 		t.Error("the clock stopped the scene")
+	}
+}
+
+// remote plays the loop of the catalogue with a clock of its own.
+type remote struct {
+	*Screen
+	t        *testing.T
+	dst      *image.RGBA
+	view     View
+	tick     time.Time // the next one
+	pressed  time.Time
+	began    time.Duration // from the last key to the first and the last of its scene
+	complete time.Duration
+	pages    int
+}
+
+func newRemote(t *testing.T, animated bool) *remote {
+	s, dst := newScreen(t)
+	view := testView(t).at(Consoles, 0)
+	view.Animated = animated
+	s.Draw(dst, view)
+	return &remote{Screen: s, t: t, dst: dst, view: view, tick: view.Now.Add(theme.EventFrame), pressed: view.Now}
+}
+
+func (r *remote) press(at int) {
+	before := r.view
+	r.view = r.view.at(Consoles, at)
+	r.pressed, r.began, r.complete = r.view.Now, 0, 0
+	r.DrawChange(r.dst, before, r.view)
+}
+
+// run lets the time pass until a moment after the last key.
+func (r *remote) run(until time.Duration) {
+	r.t.Helper()
+	want := r.view.lookOf(r.view.selected())
+	for end := r.pressed.Add(until); !r.tick.After(end); {
+		for wait := 0; r.stage.Stills.Ready(want) == nil && wait < 1000; wait++ {
+			r.stage.Stills.Request(want)
+			time.Sleep(time.Millisecond) // the painter keeps real time
+		}
+		r.view.Now = r.tick
+		waiting := r.Waiting()
+		_, page := r.Advance(r.dst, r.tick)
+		if page {
+			r.pages++
+			r.Draw(r.dst, r.view)
+			r.began = r.tick.Sub(r.pressed)
+		}
+		if waiting && !r.Waiting() {
+			r.complete = r.tick.Sub(r.pressed)
+		}
+		if waiting && !r.stage.Changing() && r.stage.Look() != want && r.pages > 0 && page {
+			r.t.Fatal("a scene that nobody wants is complete")
+		}
+		frame := theme.EventFrame
+		if r.Waiting() {
+			frame = theme.GameChangeFrame
+		}
+		r.tick = r.tick.Add(frame)
+	}
+	r.view.Now = r.pressed.Add(until)
+}
+
+func (r *remote) inTime(when string) {
+	r.t.Helper()
+	r.run(600 * time.Millisecond)
+	if r.began == 0 || r.began > 100*time.Millisecond || r.complete == 0 || r.complete > 450*time.Millisecond {
+		r.t.Errorf("%s: the scene begins after %v and is complete after %v", when, r.began, r.complete)
+	}
+	if r.stage.Look() != r.view.lookOf(r.view.selected()) {
+		r.t.Errorf("%s: another scene stays", when)
+	}
+	same(r.t, r.Screen, r.dst, r.view, when)
+}
+
+func TestSceneFollowsTheRemote(t *testing.T) {
+	for _, animated := range []bool{true, false} {
+		for name, play := range map[string]func(r *remote){
+			"taps": func(r *remote) {
+				for i := 1; i <= 5; i++ {
+					r.press(i % 5)
+					r.run(100 * time.Millisecond)
+				}
+				r.press(1)
+			},
+			"a tap during the change": func(r *remote) {
+				r.press(1)
+				r.run(250 * time.Millisecond)
+				r.press(2)
+			},
+			"there and back": func(r *remote) {
+				for i := range 9 {
+					r.press(1 - i%2)
+					r.run(time.Duration(60+20*i) * time.Millisecond)
+				}
+				r.press(0)
+				r.run(150 * time.Millisecond)
+				r.press(1)
+			},
+			"a held arrow": func(r *remote) {
+				for i := range 40 {
+					r.press(i % 5)
+					r.run(50 * time.Millisecond)
+				}
+				if r.pages > 0 {
+					r.t.Error("the scene changed while the arrow was down")
+				}
+				r.press(3)
+			},
+			"the clock goes back": func(r *remote) {
+				r.press(4)
+				r.run(100 * time.Millisecond)
+				r.tick, r.view.Now = r.tick.Add(-time.Hour), r.view.Now.Add(-time.Hour)
+				r.press(2)
+			},
+			"the clock goes on": func(r *remote) {
+				r.press(4)
+				r.run(200 * time.Millisecond)
+				r.tick, r.view.Now = r.tick.Add(time.Hour), r.view.Now.Add(time.Hour)
+				r.press(2)
+			},
+		} {
+			for shift := range 4 { // the key falls anywhere between two ticks
+				r := newRemote(t, animated)
+				r.tick = r.tick.Add(-time.Duration(shift) * 23 * time.Millisecond)
+				play(r)
+				r.inTime(fmt.Sprint(name, ", animated ", animated, ", shift ", shift))
+			}
+		}
+	}
+}
+
+// What an arrow can ask for next is painted while the selection rests.
+func TestNeighboursArePaintedAhead(t *testing.T) {
+	for _, animated := range []bool{true, false} {
+		r := newRemote(t, animated)
+		r.press(2)
+		for range 200 {
+			r.run(r.tick.Sub(r.pressed))
+			time.Sleep(time.Millisecond)
+		}
+		for i := range 5 {
+			if item := &r.view.Rows[Consoles][i]; r.stage.Stills.Ready(r.view.lookOf(item)) == nil {
+				t.Errorf("animated %v: console %d has no still", animated, i)
+			}
+		}
+		if !animated && !r.Idle() {
+			t.Error("the loop goes on without work")
+		}
 	}
 }
 
