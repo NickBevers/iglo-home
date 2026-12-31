@@ -1,7 +1,10 @@
 // Package display defines how the menu sends frames to a screen.
 package display
 
-import "image"
+import (
+	"image"
+	"time"
+)
 
 const (
 	Width  = 1920
@@ -21,4 +24,13 @@ type Display interface {
 	Present(frame *image.RGBA, regions ...image.Rectangle) error
 	Release() error
 	Acquire() error
+}
+
+// ShownAt is when the last frame that Present gave to a display became visible.
+// Some displays go on working after that, and say so with Shown.
+func ShownAt(screen Display) time.Time {
+	if screen, ok := screen.(interface{ Shown() time.Time }); ok {
+		return screen.Shown()
+	}
+	return time.Now()
 }

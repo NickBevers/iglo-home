@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"image"
 	"time"
 
@@ -19,7 +18,7 @@ import (
 // consoles is the start page: the games played last, with the consoles under
 // them. Its entries are Search, the games and the consoles, in that order.
 func (g gamesScreen) consoles(ctx context.Context) (catalogPage, error) {
-	library := gameLibrary{g, make(map[string]string)}
+	library := gameLibrary{gamesScreen: g, labels: make(map[string]string), counts: make(map[string]int)}
 	played := make(chan recentGames, 1)
 	history, hasHistory := g.catalog.(games.RecentCatalog)
 	patience := time.NewTimer(theme.GameHistoryWait)
@@ -50,7 +49,8 @@ func (g gamesScreen) consoles(ctx context.Context) (catalogPage, error) {
 		return page, nil
 	}
 	for _, system := range systems {
-		library.labels[system.ID] = system.Label
+		library.labels[system.ID], library.counts[system.ID] = system.Label, system.Count
+		library.names = append(library.names, system.Label)
 	}
 	if !hasHistory {
 		return library.start(systems, nil, recentGames{}), nil
@@ -104,6 +104,7 @@ func (g gameLibrary) addApps(page *catalogPage, row gamehome.Row) {
 // start is the page with the consoles. A service without history has none.
 func (g gameLibrary) start(systems []games.System, history games.RecentCatalog, played recentGames) catalogPage {
 	page, note := g.home(), ""
+	page.gameHome.Names = g.names
 	if history != nil {
 		page.gameHome.Partial = played.err != nil
 		if played.err != nil && !errors.Is(played.err, games.ErrRecentUnavailable) {
@@ -115,12 +116,10 @@ func (g gameLibrary) start(systems []games.System, history games.RecentCatalog, 
 		}
 	}
 	for _, system := range systems {
-		detail := fmt.Sprintf("%d games", system.Count)
-		if system.Count == 1 {
-			detail = "1 game"
-		}
-		page.add(gamehome.Consoles, link(system.Label, detail, g.list(system.ID, "", "")), gamehome.Item{Key: system.ID, Title: system.Label,
-			Detail: detail, Note: note, Action: "Browse games", System: system.ID, Look: gamescene.LookOf(gamescene.PlaceOf(system.ID), gamescene.Page)})
+		entry := g.console(system)
+		item := entry.opening.gameHome.Rows[gamehome.Choices][0]
+		item.Note, item.Action = note, "Browse games"
+		page.add(gamehome.Consoles, entry, item)
 	}
 	g.addApps(&page, gamehome.Consoles)
 	return page
@@ -138,31 +137,51 @@ func (g gameLibrary) addRecent(page *catalogPage, history games.RecentCatalog, p
 		}
 	}
 	remover, _ := history.(games.RecentRemover)
-	first := len(page.entries)
-	g.addGames(page, available, theme.GameCoverSize, remover)
+	g.addGames(page, available, gamehome.Recent, remover)
 	for i, game := range available {
-		entry := page.entries[first+i]
-		item := gamehome.Item{Key: entry.key, Title: game.Title, Detail: g.labels[game.SystemID], Note: "Main save", Action: "Choose where to start",
-			System: game.SystemID, Art: entry.artID, Look: gamescene.LookOf(gamescene.PlaceOf(game.SystemID), gamescene.Page)}
-		item.Look.Variant = gamescene.Variant(game.ID)
+		item := &page.gameHome.Rows[gamehome.Recent][i]
+		item.Note, item.Action = "Main save", "Choose where to start"
 		if game.Save == games.EventSave {
 			item.Note, item.Save, item.EventSave = "Event save. Your main save stays as it is.", "Event save", true
 		} else if seen[[2]string{game.ID, string(games.EventSave)}] {
 			item.Save = "Main save"
 		}
-		page.gameHome.Rows[gamehome.Recent] = append(page.gameHome.Rows[gamehome.Recent], item)
 	}
 }
 
-// gameTiles gets the box art of the recent games, one at a time and beside the
+// gameTiles gets the box art of the games, one at a time and beside the
 // page, from the selection outward. The catalogue loop owns it.
 type gameTiles struct {
 	shown  map[string]*gamehome.Tile
 	failed map[string]bool // until the page loads again
 	ready  chan tileResult
 	job    int                // the running one, or 0
+	art    string             // what it gets
 	jobs   int                // begun so far
 	stop   context.CancelFunc // ends the running job
+	left   context.CancelFunc // ends the art for the page of a game
+	brush  chan struct{}      // held by the one that decodes
+}
+
+// alone runs the work on one image at a time, and not when nobody waits for it
+// any more. A large one takes too much memory to have several.
+func (t *gameTiles) alone(ctx context.Context, work func()) {
+	select {
+	case t.brush <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
+	defer func() { <-t.brush }()
+	if ctx.Err() == nil {
+		work()
+	}
+}
+
+// visit ends the art of the game that was open before.
+func (t *gameTiles) visit(ctx context.Context) context.Context {
+	t.left()
+	ctx, t.left = context.WithCancel(ctx)
+	return ctx
 }
 
 type tileResult struct {
@@ -172,7 +191,7 @@ type tileResult struct {
 }
 
 func newGameTiles() *gameTiles {
-	return &gameTiles{shown: map[string]*gamehome.Tile{}, failed: map[string]bool{}, ready: make(chan tileResult, 1), stop: func() {}}
+	return &gameTiles{shown: map[string]*gamehome.Tile{}, failed: map[string]bool{}, ready: make(chan tileResult, 1), stop: func() {}, left: func() {}, brush: make(chan struct{}, 1)}
 }
 
 // renew begins a page that has just loaded. What was asked for the page before
@@ -183,37 +202,47 @@ func (t *gameTiles) renew() {
 	clear(t.failed)
 }
 
-// near gives the recent entries that keep their art, with the closest first,
+// near gives the games that keep their art, with the closest first,
 // until yield returns false.
 func (t *gameTiles) near(route *catalogRoute, yield func(entry *catalogEntry, item *gamehome.Item) bool) {
-	items := route.page.gameHome.Rows[gamehome.Recent]
-	at := route.place.At(gamehome.Recent)
-	for away := range theme.GameTiles / 2 {
-		for _, i := range [...]int{at + away, at - away} {
-			if i >= 0 && i < len(items) && (away > 0 || i == at) && !yield(&route.page.entries[1+i], &items[i]) {
-				return
-			}
-		}
+	if route.page.gameHome == nil {
+		return
 	}
+	route.page.gameHome.Near(route.place, func(index int, item *gamehome.Item) bool {
+		return yield(&route.page.entries[index], item)
+	})
 }
 
-// next starts on the closest art that is missing.
+// next starts on the closest art that is missing. Art that the player has left
+// behind gives way.
 func (t *gameTiles) next(ctx context.Context, route *catalogRoute) {
-	if t.job != 0 || route.page.gameHome == nil {
-		return
+	if t.job != 0 {
+		wanted := false
+		t.near(route, func(_ *catalogEntry, item *gamehome.Item) bool { wanted = item.Art == t.art; return !wanted })
+		if wanted {
+			return
+		}
+		t.stop()
+		t.job = 0
 	}
 	t.near(route, func(entry *catalogEntry, item *gamehome.Item) bool {
 		if entry.art == nil || t.shown[item.Art] != nil || t.failed[item.Art] {
 			return true
 		}
 		t.jobs++
-		t.job = t.jobs
+		t.job, t.art = t.jobs, item.Art
 		ctx, t.stop = context.WithCancel(ctx)
 		number, job, system := t.job, *entry, item.System
 		go func() {
-			tile, err := gamehome.NewTile(system, bytes.NewReader(readArt(ctx, job)))
-			if err != nil {
-				tile = nil
+			data := readArt(ctx, job)
+			var tile *gamehome.Tile
+			t.alone(ctx, func() {
+				if made, err := gamehome.NewTile(system, bytes.NewReader(data)); err == nil {
+					tile = made
+				}
+			})
+			if ctx.Err() != nil {
+				return
 			}
 			select {
 			case t.ready <- tileResult{number, job.artID, tile}:
@@ -236,9 +265,7 @@ func (t *gameTiles) receive(result tileResult, route *catalogRoute) bool {
 	}
 	if len(t.shown) >= theme.GameTiles {
 		keep := map[string]bool{}
-		if route.page.gameHome != nil {
-			t.near(route, func(_ *catalogEntry, item *gamehome.Item) bool { keep[item.Art] = true; return true })
-		}
+		t.near(route, func(_ *catalogEntry, item *gamehome.Item) bool { keep[item.Art] = true; return true })
 		for art := range t.shown {
 			if !keep[art] {
 				delete(t.shown, art)
@@ -256,7 +283,8 @@ func (t *gameTiles) cover(art string) image.Image {
 	return nil
 }
 
-// moveHome handles the arrows on the start page, and Back in its header.
+// moveHome handles the arrows on the start page and in the list of a console,
+// and Back in their header.
 func (n *catalogNavigation) moveHome(route *catalogRoute, action input.Action, header headerControl, hasSettings bool) (next headerControl, handled bool) {
 	state, place := route.page.gameHome, &route.place
 	defer func() { route.focus = state.Index(*place) }()
@@ -281,9 +309,19 @@ func (n *catalogNavigation) moveHome(route *catalogRoute, action input.Action, h
 	if !arrow {
 		return header, false
 	}
-	action = n.pace(action)
+	if state.Row(*place) == gamehome.Games {
+		if action.Kind == input.Up && state.FirstLine(*place) {
+			place.Search = !action.Repeat
+			return header, true
+		}
+		first, end := state.Range(*place)
+		n.move(route, n.pace(action), func(focus int) int { return state.Step(focus, action.Kind) }, first, end)
+		*place = state.Select(*place, route.focus)
+		return header, true
+	}
 	switch action.Kind {
 	case input.Up, input.Down:
+		n.pace(action)
 		// A held key stays in its row.
 		if action.Repeat {
 			break
@@ -294,13 +332,7 @@ func (n *catalogNavigation) moveHome(route *catalogRoute, action input.Action, h
 			place.Search = true
 		}
 	default:
-		step := 1
-		if action.Kind == input.Left {
-			step = -1
-		}
-		first, end := state.Range(*place)
-		n.move(route, action, func(focus int) int { return min(end-1, max(first, focus+step)) }, first, end)
-		*place = state.Select(*place, route.focus)
+		n.moveRow(route, action)
 	}
 	return header, true
 }

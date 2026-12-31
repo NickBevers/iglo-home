@@ -4,49 +4,73 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"image"
 	"io"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
-	"github.com/NickBevers/iglo-home/internal/ui/filmempty"
-	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
+	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
+	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 )
 
 type gameLibrary struct {
 	gamesScreen
 	labels map[string]string
+	counts map[string]int
+	names  []string // of all consoles, for the size of their titles
 }
 
 func (g gameLibrary) search(system string) catalogEntry {
-	return link("Search", "", func(context.Context) (catalogPage, error) {
-		scope := g.labels[system]
-		if scope == "" {
-			scope = "All consoles"
-		}
-		return catalogPage{title: "Search", gameScope: scope, search: func(query string) catalogLoader { return g.list(system, query, "") }}, nil
-	})
-}
-
-func (g gameLibrary) grid(title, system string) catalogPage {
-	return catalogPage{
-		title: title, entries: []catalogEntry{g.search(system)}, initialFocus: 1,
-		gallery: &filmgallery.Layout{HeaderSearch: true, Navigation: 1, Active: -1, Cards: filmgallery.Squares},
+	scope := g.labels[system]
+	if scope == "" {
+		scope = allConsoles
 	}
+	page := catalogPage{title: "Search", gameScope: scope, gameHome: &gamehome.State{},
+		search: func(query string) catalogLoader { return g.list(system, query, "") }}
+	entry := link("Search", "", func(context.Context) (catalogPage, error) { return page, nil })
+	entry.opening = &page
+	return entry
 }
 
-func (g gameLibrary) addGames(page *catalogPage, matches []games.Game, size int, remover games.RecentRemover) {
+// console opens the list of a console, and shows its name and scene meanwhile.
+func (g gameLibrary) console(system games.System) catalogEntry {
+	item := gamehome.Item{Key: system.ID, Title: system.Label, Detail: gameCount(system.Count),
+		System: system.ID, Look: gamescene.LookOf(gamescene.PlaceOf(system.ID), gamescene.Page)}
+	entry := link(system.Label, item.Detail, g.list(system.ID, "", ""))
+	entry.opening = &catalogPage{title: system.Label, gameHome: &gamehome.State{Name: system.Label, Names: g.names}}
+	entry.opening.gameHome.Rows[gamehome.Choices] = []gamehome.Item{item}
+	return entry
+}
+
+func gameCount(count int) string {
+	if count == 1 {
+		return "1 game"
+	}
+	return fmt.Sprintf("%d games", count)
+}
+
+func (g gameLibrary) addGames(page *catalogPage, matches []games.Game, row gamehome.Row, remover games.RecentRemover) {
+	frame := gamescene.Page
+	if row == gamehome.Games {
+		frame = gamescene.Grid
+	}
 	for _, game := range matches {
 		title := game.Title
-		if page.gameScope != "" && game.FullTitle != "" {
+		if row == gamehome.Matches && game.FullTitle != "" {
 			title = game.FullTitle
 		}
+		detail := g.labels[game.SystemID]
+		if detail == "" {
+			detail = game.SystemID
+		}
 		// A held OK must not start a game, also after one has closed.
-		entry := catalogEntry{row: browser.Row{Kind: "Game", Title: title}, keepPage: true, fresh: true, thumbArt: true}
-		entry.key = game.ID + "/" + string(game.Save)
+		entry := catalogEntry{row: browser.Row{Kind: "Game", Title: title, Detail: detail}, keepPage: true, fresh: true}
 		var forget func(context.Context) error
 		if remover != nil {
 			forget = func(ctx context.Context) error { return remover.RemoveRecent(ctx, game.ID, game.Save) }
@@ -54,51 +78,188 @@ func (g gameLibrary) addGames(page *catalogPage, matches []games.Game, size int,
 		entry.play = func(_ context.Context, _ <-chan input.Action, artwork image.Image) error {
 			return g.choose(game, game.Save, artwork, forget)
 		}
-		entry.row.Detail = g.labels[game.SystemID]
-		if entry.row.Detail == "" {
-			entry.row.Detail = game.SystemID
+		if game.HasCover {
+			entry.artID = "game:" + game.ID
+			entry.art = func(ctx context.Context) (io.ReadCloser, error) { return g.catalog.Cover(ctx, game.ID) }
 		}
+		item := gamehome.Item{Key: game.ID + "/" + string(game.Save), Title: title, Detail: detail, Action: "Open game",
+			System: game.SystemID, Art: entry.artID, Look: gamescene.LookOf(gamescene.PlaceOf(game.SystemID), frame)}
+		item.Look.Variant = gamescene.Variant(game.ID)
 		if game.Save == games.EventSave {
 			entry.row.Detail = "Event save"
 		}
-		if game.HasCover {
-			entry.artID = "game:" + game.ID
-			entry.artPreview = image.Pt(size, size)
-			entry.artContain = true
-			entry.art = func(ctx context.Context) (io.ReadCloser, error) { return g.catalog.Cover(ctx, game.ID) }
-		}
-		page.entries = append(page.entries, entry)
+		page.add(row, entry, item)
 	}
 }
 
 func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
-		results, err := g.catalog.Games(ctx, system, query, cursor)
-		if err != nil {
-			return catalogPage{}, err
-		}
-		page := catalogPage{title: g.labels[system]}
-		size := theme.GameCoverSize
+		label := g.labels[system]
+		page := catalogPage{title: label, gameHome: &gamehome.State{}, entries: []catalogEntry{g.search(system)}}
+		row, frame := gamehome.Matches, gamescene.Page
 		if query == "" {
-			page = g.grid(page.title, system)
-			if len(results.Games) == 0 && cursor == "" && results.NextCursor == "" {
-				page.gallery.Empty = &filmempty.State{Heading: page.title, Title: "No games yet"}
+			row, frame = gamehome.Games, gamescene.Grid
+			page.gameHome.Name, page.gameHome.Names, page.gameHome.Total = label, g.names, g.counts[system]
+		}
+		scene := gamescene.LookOf(gamescene.PlaceOf(system), gamescene.Page)
+		results, err := g.catalog.Games(ctx, system, query, cursor)
+		// A page can be empty although more follow.
+		for range theme.GameEmptyPages {
+			if err != nil || len(results.Games) > 0 || results.NextCursor == "" || results.NextCursor == cursor {
+				break
 			}
-		} else {
-			page.gameScope = "Games"
-			size = theme.SearchSquareArt
+			asked := results.NextCursor
+			if results, err = g.catalog.Games(ctx, system, query, asked); results.NextCursor == asked {
+				results.NextCursor = ""
+			}
+		}
+		switch {
+		case err != nil && (query != "" || cursor != ""):
+			return catalogPage{}, err
+		case err != nil:
+			page.add(gamehome.Choices, catalogEntry{row: browser.Row{Title: "Refresh"}, reload: true}, gamehome.Item{Key: "refresh",
+				Title: "Refresh", Headline: err.Error(), Action: "Refresh", System: system, Look: scene})
+			return page, nil
+		case query == "" && len(results.Games) == 0 && cursor == "" && results.NextCursor == "":
+			page.addNoGames(system)
+			return page, nil
 		}
 		for i := range results.Games {
 			results.Games[i].Save = games.MainSave
 		}
-		g.addGames(&page, results.Games, size, nil)
+		g.addGames(&page, results.Games, row, nil)
+		if query != "" {
+			for i := range page.gameHome.Rows[row] {
+				page.gameHome.Rows[row][i].Note = "Search: " + query
+			}
+		}
 		if next := results.NextCursor; next != "" && next != cursor {
-			more := link("More", "", g.list(system, query, next))
-			more.searchMore = query != ""
-			more.appendGrid = query == ""
-			page.entries = append(page.entries, more)
+			page.gameHome.More = true
+			page.more = &gameMore{load: g.list(system, query, next), row: row, title: "More games", waits: len(results.Games) == 0,
+				item: gamehome.Item{Key: gamehome.MoreKey, System: system, Look: gamescene.LookOf(gamescene.PlaceOf(system), frame)}}
+			if query != "" {
+				page.more.title = "More matches"
+			}
+			if page.more.waits {
+				page.showMore(true)
+			}
 		}
 		return page, nil
+	}
+}
+
+func (p *catalogPage) addNoGames(system string) {
+	p.add(gamehome.Choices, catalogEntry{}, gamehome.Item{Key: "empty", Title: "No games yet", Detail: "This console has no games.",
+		System: system, Look: gamescene.LookOf(gamescene.PlaceOf(system), gamescene.Page)})
+}
+
+// gameMore is the rest of a long list. The list loads it by itself, one part at
+// a time, unless waits is set. Then its tile asks for OK.
+type gameMore struct {
+	load  catalogLoader
+	row   gamehome.Row
+	title string
+	item  gamehome.Item // its tile
+	waits bool
+	reply <-chan catalogResult // of the request that runs
+	stop  context.CancelFunc
+}
+
+// ask loads the next part. The request belongs to the list, so it goes on while
+// the page of a game covers that.
+func (m *gameMore) ask(ctx context.Context) {
+	ctx, m.stop = context.WithCancel(ctx)
+	reply := make(chan catalogResult, 1)
+	m.reply = reply
+	go func() { page, err := m.load(ctx); reply <- catalogResult{page, err} }()
+}
+
+func (m *gameMore) answer() <-chan catalogResult {
+	if m == nil {
+		return nil
+	}
+	return m.reply
+}
+
+// end drops the request, if one runs.
+func (m *gameMore) end() {
+	if m != nil && m.reply != nil {
+		m.stop()
+		m.reply = nil
+	}
+}
+
+// showMore puts the tile at the end of the list, or changes its words.
+func (p *catalogPage) showMore(waits bool) {
+	more, home := p.more, *p.gameHome
+	item := more.item
+	item.Title, item.Action = "Loading "+strings.ToLower(more.title), ""
+	if waits {
+		item.Title, item.Action = more.title, "Load more"
+	}
+	entries, items := p.withoutMore()
+	home.Rows[more.row] = append(slices.Clip(items), item)
+	p.gameHome = &home
+	p.entries = append(slices.Clip(entries), catalogEntry{key: item.Key, row: browser.Row{Title: item.Title}, fresh: true})
+}
+
+func (p *catalogPage) withoutMore() ([]catalogEntry, []gamehome.Item) {
+	entries, items := p.entries, p.gameHome.Rows[p.more.row]
+	if end := len(items) - 1; end >= 0 && items[end].Key == gamehome.MoreKey {
+		return entries[:len(entries)-1], items[:end]
+	}
+	return entries, items
+}
+
+// addMore puts the next part in the place of the tile.
+func (p *catalogPage) addMore(next catalogPage) {
+	entries, items := p.withoutMore()
+	home := *p.gameHome
+	home.More, home.Part = next.gameHome.More, len(items)
+	home.Rows[p.more.row] = append(slices.Clip(items), next.gameHome.Rows[p.more.row]...)
+	system, empty := p.more.item.System, p.more.row == gamehome.Games && len(home.Rows[p.more.row]) == 0
+	p.entries, p.gameHome, p.more, p.notice = append(slices.Clip(entries), next.entries[1:]...), &home, next.more, ""
+	if empty {
+		p.addNoGames(system)
+	}
+}
+
+func (r *catalogRoute) showMore(waits bool) {
+	before, was := r.page.gameHome, r.place
+	r.page.showMore(waits)
+	r.place = r.page.gameHome.Hold(r.place, before, was)
+	r.rows = rowsOf(r.page.entries)
+	r.page.notice = ""
+	if r.search != nil {
+		r.search.notice = ""
+	}
+}
+
+// nearEnd says that the list wants its next part.
+func (r *catalogRoute) nearEnd() bool {
+	return r.page.more != nil && !r.page.more.waits && r.typing() == nil && r.page.gameHome.NearEnd(r.place)
+}
+
+// addMore takes the answer for the next part. An error leaves the games alone.
+func (r *catalogRoute) addMore(next catalogPage, err error) {
+	before, was := r.page.gameHome, r.place
+	if err != nil {
+		r.page.more.waits = true
+		r.showMore(true)
+		if r.page.notice = err.Error(); r.search != nil {
+			r.page.notice, r.search.notice = "", "Could not load more matches. Choose More to retry."
+			if errors.Is(err, games.ErrTVToken) {
+				r.search.notice = err.Error()
+			}
+		}
+	} else {
+		r.page.addMore(next)
+		r.rows = rowsOf(r.page.entries)
+	}
+	r.place = r.page.gameHome.Hold(r.page.gameHome.Follow(r.place), before, was)
+	r.focus = r.page.gameHome.Index(r.place)
+	if r.search != nil {
+		r.countMatches()
 	}
 }
 
@@ -111,20 +272,59 @@ func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, ga
 		return err
 	}
 	// The service releases unused requests and leaves claimed sessions alone.
-	defer g.release(ctx, launch.ID)
+	// The page must not wait for that. The next start does.
+	defer func() { go g.release(ctx, launch.ID) }()
 	return withMoonlight(ctx, actions, false, func(session context.Context) error {
 		return g.client.PlayGame(session, games.App{Name: launch.App}, game.Title, artwork)
 	})
 }
 
 func (g gamesScreen) release(ctx context.Context, launchID string) {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer g.turn.leave()
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLimit)
 	defer cancel()
 	_ = g.catalog.Cancel(cleanup, launchID)
 }
 
-// prepareLimit is the catalog client's own request timeout.
-const prepareLimit = 15 * time.Second
+const (
+	// prepareLimit is the catalog client's own request timeout.
+	prepareLimit = 15 * time.Second
+	releaseLimit = 3 * time.Second
+)
+
+// gameTurn lets one game follow another. A start holds it from before its
+// reservation until that is cancelled, so no two are ever open.
+type gameTurn chan struct{}
+
+func (t gameTurn) take(ctx context.Context) error {
+	if t == nil {
+		return ctx.Err()
+	}
+	select {
+	case t <- struct{}{}:
+		// One reading decides, because the cancel can come right after it.
+		err := ctx.Err()
+		if err != nil {
+			t.leave()
+		}
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (t gameTurn) leave() {
+	if t != nil {
+		<-t
+	}
+}
+
+// settle waits for a cancel that still runs when the app ends.
+func (t gameTurn) settle() {
+	ctx, stop := context.WithTimeout(context.Background(), releaseLimit)
+	defer stop()
+	_ = t.take(ctx)
+}
 
 type prepared struct {
 	launch games.Launch
@@ -135,12 +335,21 @@ type prepared struct {
 // Back still cancels, as Home and Stop do. ready says to go on and stream.
 func (g gamesScreen) prepare(ctx context.Context, actions <-chan input.Action, id string, options games.LaunchOptions) (games.Launch, bool, error) {
 	done := make(chan prepared, 1)
+	waiting, stop := context.WithCancel(ctx)
+	defer stop()
 	// A cancelled request can still reserve the session, and its ID would be
 	// lost. So the request outlives the page, and only the wait for it ends.
 	go func() {
+		if err := g.turn.take(waiting); err != nil {
+			done <- prepared{err: err}
+			return
+		}
 		request, cancel := context.WithTimeout(context.WithoutCancel(ctx), prepareLimit)
 		defer cancel()
 		launch, err := g.catalog.Prepare(request, id, rand.Text(), options)
+		if err != nil {
+			g.turn.leave()
+		}
 		done <- prepared{launch, err}
 	}()
 	abandon := func(home bool) (games.Launch, bool, error) {

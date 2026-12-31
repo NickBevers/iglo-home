@@ -54,6 +54,8 @@ type Stills struct {
 	brush   sync.Mutex  // held by whoever paints
 	work    sync.WaitGroup
 	paint   func(Look, *atomic.Bool) *Scene // for tests, paintScene when nil
+	// Beside runs the painter, in a goroutine when nil. A test can hold it.
+	Beside func(work func())
 }
 
 // Get paints the scene here when it is not in the cache.
@@ -127,7 +129,11 @@ func (s *Stills) Request(look Look) {
 	s.next, s.waiting = look, true
 	if !s.working {
 		s.working = true
-		s.work.Go(s.paintBeside)
+		if s.Beside != nil {
+			s.Beside(s.paintBeside)
+		} else {
+			s.work.Go(s.paintBeside)
+		}
 	}
 }
 

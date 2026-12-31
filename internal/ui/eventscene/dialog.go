@@ -5,173 +5,62 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/dialog"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
-// block is one part of a dialog, from top to bottom.
-type block struct {
-	height int
-	draw   func(dst *image.RGBA, area image.Rectangle)
-}
-
-// layout is a dialog that is ready to draw.
-type layout struct {
-	box    image.Rectangle
-	blocks []block
-	fits   bool
-}
-
-// layout takes the first size that shows the whole text. Only when none does
-// it cuts words anywhere, to use every line in full.
-func (s *Screen) layout(view View) (result layout) {
-	for _, tight := range [...]bool{false, true} {
-		for i, size := range theme.EventDialogLayouts {
-			if tight && i < len(theme.EventDialogLayouts)-1 {
-				continue
-			}
-			result.blocks = s.blocks(view, size.Width-2*theme.EventDialogPad, size.Text, size.Line, tight)
-			height := 2 * theme.EventDialogPad
-			if len(view.Buttons) > 0 {
-				height += 2*theme.EventDialogGap + theme.EventDialogButtonH
-			}
-			for _, b := range result.blocks {
-				height += b.height
-			}
-			room := theme.Height - 2*theme.SafeY
-			result.fits = height <= room
-			height = min(height, room)
-			left, top := (theme.Width-size.Width)/2, (theme.Height-height)/2
-			result.box = image.Rect(left, top, left+size.Width, top+height)
-			if result.fits {
-				return result
-			}
-		}
-	}
-	return result
+func (s *Screen) layout(view View) dialog.Layout {
+	return dialog.Plan(s.hero, s.accent, len(view.Buttons) > 0, func(w *dialog.Writer) { s.write(w, view) })
 }
 
 // Fits says whether the dialog shows its whole text.
-func (s *Screen) Fits(view View) bool { return s.layout(view).fits }
+func (s *Screen) Fits(view View) bool { return s.layout(view).Fits }
 
-// breakLines wraps at spaces and splits a word that is wider than a line.
-// Tight fills every line and splits words anywhere.
-func breakLines(measure func(string) int, width int, label string, tight bool) (lines []string) {
-	line := ""
-	for _, word := range strings.Fields(label) {
-		next := strings.TrimPrefix(line+" "+word, " ")
-		if measure(next) > width && line != "" && !tight {
-			lines = append(lines, line)
-			next = word
-		}
-		for measure(next) > width {
-			letters := []rune(next)
-			kept := max(1, sort.Search(len(letters), func(n int) bool { return measure(string(letters[:n+1])) > width }))
-			if kept == len(letters) {
-				break
-			}
-			lines = append(lines, string(letters[:kept]))
-			next = strings.TrimSpace(string(letters[kept:]))
-		}
-		line = next
-	}
-	if line != "" {
-		lines = append(lines, line)
-	}
-	return lines
-}
-
-func (s *Screen) blocks(view View, width, size, lineHeight int, tight bool) (blocks []block) {
-	for _, line := range breakLines(s.hero.MetaWidth, width, strings.ToUpper(view.Title), tight) {
-		blocks = append(blocks, block{theme.EventDialogMetaH, func(dst *image.RGBA, area image.Rectangle) {
-			s.hero.Meta(dst, image.Pt(area.Min.X, area.Min.Y+theme.MinText), s.accent, line)
-		}})
-	}
-	gap := func(height int) { blocks = append(blocks, block{height: height}) }
-	paragraph := func(ink color.RGBA, indent int, label string) {
-		for i, line := range breakLines(func(l string) int { return s.fonts.Width(size, l) }, width-indent, label, tight) {
-			blocks = append(blocks, block{lineHeight, func(dst *image.RGBA, area image.Rectangle) {
-				middle := (area.Min.Y + area.Max.Y) / 2
-				if i == 0 && indent > 0 {
-					dot := image.Rect(0, 0, theme.EventDialogBullet, theme.EventDialogBullet).Add(image.Pt(area.Min.X, middle-theme.EventDialogBullet/2))
-					paint.Rounded(dst, dot, theme.EventDialogBullet/2, s.accent)
-				}
-				s.fonts.Draw(dst, image.Pt(area.Min.X+indent, area.Min.Y+size), size, ink, line)
-			}})
-		}
-	}
-	panel := func(label, value string) {
-		pad := theme.EventCardPad
-		lines := breakLines(func(l string) int { return s.bold.Width(size, l) }, width-2*pad, value, tight)
-		blocks = append(blocks, block{(len(lines)+1)*lineHeight + pad, func(dst *image.RGBA, area image.Rectangle) {
-			paint.Rounded(dst, area, theme.EventButtonRadius, theme.EventDialogPanel)
-			at := image.Pt(area.Min.X+pad, area.Min.Y+pad/2+size)
-			s.fonts.Draw(dst, at, theme.MinText, theme.EventMuted, label)
-			for _, line := range lines {
-				at.Y += lineHeight
-				s.bold.Draw(dst, at, size, theme.Text, line)
-			}
-		}})
-	}
+func (s *Screen) write(w *dialog.Writer, view View) {
 	words := wordsOf(view.Events[view.Selected])
-	heading := map[Step]string{Review: "Review event", Applying: "Applying event", Ready: words.ready, Failed: "The event was not confirmed"}[view.Step]
-	blocks = append(blocks, block{theme.EventDialogTitleH, func(dst *image.RGBA, area image.Rectangle) {
-		s.bold.Draw(dst, image.Pt(area.Min.X, area.Min.Y+theme.EventDialogTitle), theme.EventDialogTitle, theme.Text, heading)
-	}})
+	w.Meta(view.Title)
+	w.Heading(map[Step]string{Review: "Review event", Applying: "Applying event", Ready: words.ready, Failed: "The event was not confirmed"}[view.Step])
 	switch view.Step {
 	case Review:
 		for _, line := range view.Lines {
-			paragraph(theme.EventMuted, theme.EventDialogIndent, line)
-			gap(theme.EventDialogGap / 3)
+			w.Paragraph(theme.EventMuted, theme.EventDialogIndent, line)
+			w.Gap(theme.EventDialogGap / 3)
 		}
-		gap(theme.EventDialogGap / 2)
-		panel(words.where, view.Collect)
-		gap(theme.EventDialogGap)
-		paragraph(theme.EventNote, 0, "Your main save stays as it is.")
+		w.Gap(theme.EventDialogGap / 2)
+		w.Panel(words.where, view.Collect)
+		w.Gap(theme.EventDialogGap)
+		w.Paragraph(theme.EventNote, 0, "Your main save stays as it is.")
 	case Applying:
-		paragraph(theme.EventMuted, 0, "To your event save. Your main save stays as it is.")
-		gap(theme.EventDialogGap)
-		blocks = append(blocks, s.applyBlocks(view)...)
+		w.Paragraph(theme.EventMuted, 0, "To your event save. Your main save stays as it is.")
+		w.Gap(theme.EventDialogGap)
+		w.Add(s.applyBlocks(view)...)
 	case Ready:
-		paragraph(theme.EventMuted, 0, view.Collect)
-		gap(theme.EventDialogGap)
+		w.Paragraph(theme.EventMuted, 0, view.Collect)
+		w.Gap(theme.EventDialogGap)
 		saved := "Event save"
 		if view.Place != "" {
 			saved += ", " + view.Place
 		}
-		panel("Saved to", saved)
-		gap(theme.EventDialogGap)
-		paragraph(theme.EventNote, 0, words.start)
+		w.Panel("Saved to", saved)
+		w.Gap(theme.EventDialogGap)
+		w.Paragraph(theme.EventNote, 0, words.start)
 	case Failed:
-		paragraph(theme.EventMuted, 0, view.Collect)
+		w.Paragraph(theme.EventMuted, 0, view.Collect)
 	}
 	if view.Notice != "" && view.Step != Applying {
-		gap(theme.EventDialogGap)
-		paragraph(theme.Pending, 0, view.Notice)
+		w.Gap(theme.EventDialogGap)
+		w.Paragraph(theme.Pending, 0, view.Notice)
 	}
-	return blocks
 }
 
 func (s *Screen) drawDialog(dst *image.RGBA, view View) {
 	plan := s.layout(view)
-	box := plan.box
-	paint.Outlined(dst, box, theme.EventDialogRadius, theme.EventDialogBorder, theme.EventDialogEdge, theme.EventDialog)
-	body := box.Inset(theme.EventDialogPad)
+	plan.Draw(dst)
 	if len(view.Buttons) > 0 {
-		s.drawButtons(dst, view, box)
-		body.Max.Y -= theme.EventDialogButtonH + theme.EventDialogGap
-	}
-	clipped := dst.SubImage(body).(*image.RGBA)
-	y := body.Min.Y
-	for _, b := range plan.blocks {
-		if b.draw != nil {
-			b.draw(clipped, image.Rect(body.Min.X, y, body.Max.X, y+b.height))
-		}
-		y += b.height
+		s.drawButtons(dst, view, plan.Box)
 	}
 	if view.Step == Applying {
 		s.apply.shown = -1
@@ -181,33 +70,12 @@ func (s *Screen) drawDialog(dst *image.RGBA, view View) {
 
 // DrawButtons shows a new focus in the dialog that is on screen.
 func (s *Screen) DrawButtons(dst *image.RGBA, view View) image.Rectangle {
-	return s.drawButtons(dst, view, s.layout(view).box)
+	return s.drawButtons(dst, view, s.layout(view).Box)
 }
 
-// drawButtons ends at the right. The last button is the main one.
+// The last button is the main one.
 func (s *Screen) drawButtons(dst *image.RGBA, view View, box image.Rectangle) image.Rectangle {
-	body := box.Inset(theme.EventDialogPad)
-	row := image.Rect(body.Min.X, body.Max.Y-theme.EventDialogButtonH, body.Max.X, body.Max.Y).Inset(-theme.EventDialogRingGap - theme.EventDialogRing)
-	paint.Fill(dst, row, theme.EventDialog)
-	corner := image.Pt(body.Max.X, body.Max.Y-theme.EventDialogButtonH)
-	for i := len(view.Buttons) - 1; i >= 0; i-- {
-		label := view.Buttons[i]
-		width := s.bold.Width(theme.EventLabelSize, label) + 2*theme.EventActionPad
-		area := image.Rect(corner.X-width, corner.Y, corner.X, corner.Y+theme.EventDialogButtonH)
-		fill, ink := theme.EventDialog, theme.Text
-		if i == len(view.Buttons)-1 {
-			fill, ink = s.accent, theme.EventInk
-		}
-		if i == view.Focus {
-			ring := area.Inset(-theme.EventDialogRingGap - theme.EventDialogRing)
-			paint.Outlined(dst, ring, theme.EventButtonRadius+theme.EventDialogRingGap+theme.EventDialogRing, theme.EventDialogRing, theme.Text, theme.EventDialog)
-		}
-		paint.Rounded(dst, area, theme.EventButtonRadius, fill)
-		s.bold.Draw(dst, image.Pt(area.Min.X+theme.EventActionPad, s.bold.CenteredBaseline(theme.EventLabelSize, (area.Min.Y+area.Max.Y)/2, "A")),
-			theme.EventLabelSize, ink, label)
-		corner.X = area.Min.X - theme.EventCardPad
-	}
-	return row
+	return dialog.Buttons(dst, s.hero, s.accent, box, view.Buttons, view.Focus, len(view.Buttons)-1)
 }
 
 var stages = [...]struct {
@@ -281,24 +149,24 @@ type applyView struct {
 	filled  int
 }
 
-func (s *Screen) applyBlocks(view View) []block {
+func (s *Screen) applyBlocks(view View) []dialog.Block {
 	s.apply.wellAt = image.Rectangle{}
-	var blocks []block
+	var blocks []dialog.Block
 	if view.Animated {
-		blocks = append(blocks, block{theme.EventWellHeight, func(dst *image.RGBA, area image.Rectangle) {
+		blocks = append(blocks, dialog.Block{Height: theme.EventWellHeight, Draw: func(dst *image.RGBA, area image.Rectangle) {
 			s.drawWell(area)
 			draw.Draw(dst, area, s.apply.well, area.Min, draw.Src)
 			middle := image.Pt((area.Min.X+area.Max.X)/2, (area.Min.Y+area.Max.Y)/2)
 			reach := theme.EventRing + theme.EventRing/2
 			s.apply.wellAt = area
 			s.apply.moving = image.Rect(middle.X-reach, area.Min.Y, middle.X+reach, area.Max.Y)
-		}}, block{height: theme.EventDialogGap})
+		}}, dialog.Block{Height: theme.EventDialogGap})
 	}
-	return append(blocks, block{theme.EventStatusHeight, func(_ *image.RGBA, area image.Rectangle) {
+	return append(blocks, dialog.Block{Height: theme.EventStatusHeight, Draw: func(_ *image.RGBA, area image.Rectangle) {
 		s.apply.status, s.apply.percent = area, area
 		s.apply.status.Max.X -= theme.EventPercentWidth
 		s.apply.percent.Min.X = s.apply.status.Max.X
-	}}, block{theme.EventBarHeight + theme.EventDialogGap, func(_ *image.RGBA, area image.Rectangle) {
+	}}, dialog.Block{Height: theme.EventBarHeight + theme.EventDialogGap, Draw: func(_ *image.RGBA, area image.Rectangle) {
 		area.Max.Y = area.Min.Y + theme.EventBarHeight
 		s.apply.bar = area
 	}})

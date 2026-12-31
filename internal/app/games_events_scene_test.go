@@ -26,6 +26,7 @@ type eventDisplay struct {
 	bar, most atomic.Int32 // percent, or -1 without a bar
 	parts     atomic.Int32
 	shown     atomic.Pointer[func()] // runs once, after the next full page
+	coming    atomic.Pointer[func()] // the same, just before it
 }
 
 func (d *eventDisplay) Present(frame *image.RGBA, regions ...image.Rectangle) error {
@@ -36,6 +37,9 @@ func (d *eventDisplay) Present(frame *image.RGBA, regions ...image.Rectangle) er
 		d.parts.Add(1)
 	}
 	if len(regions) == 1 && regions[0] == display.Bounds() {
+		if then := d.coming.Swap(nil); then != nil {
+			(*then)()
+		}
 		if then := d.shown.Swap(nil); then != nil {
 			defer (*then)()
 		}
@@ -316,6 +320,7 @@ func TestEventHomeAndBack(t *testing.T) {
 
 func TestEventCancel(t *testing.T) {
 	f := auroraExtras()
+	skipFullMinute()
 	r := startEvents(t, f, f, false, true)
 	r.page(input.OK)
 	r.expect("preview " + mainEntry.ID + " aurora-ticket")
@@ -342,9 +347,11 @@ func TestEventStartsTheEventSave(t *testing.T) {
 	r.ready()
 	confirmable()
 	r.actions <- input.Action{Kind: input.Left}
-	r.page(input.OK) // the lookup, then back on the dialog
-	r.expect("checkpoints event", "launch "+mainEntry.ID+" auto  event")
-	r.back(2)
+	r.page(input.OK) // the page of the event save
+	r.expect("checkpoints event")
+	r.page(input.OK)
+	r.expect("launch "+mainEntry.ID+" auto  event", "checkpoints event")
+	r.back(3)
 	r.finish()
 }
 
@@ -381,6 +388,7 @@ func TestEventMotion(t *testing.T) {
 		"on": {true, true, true}, "off": {false, true, false}, "dimmed": {true, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			skipFullMinute()
 			f := auroraExtras()
 			r := startEvents(t, f, f, tc.animated, tc.motion)
 			r.shown.parts.Store(0)
@@ -410,7 +418,7 @@ func TestEventWithoutAnimation(t *testing.T) {
 	r.finish()
 }
 
-// A dialog or plain confirm page that something covered must be read again
+// A dialog that something covered must be read again
 // before OK counts.
 func TestCoveredConfirmNeedsAnotherMoment(t *testing.T) {
 	for _, page := range []string{"event", "restore", "remove"} {
@@ -422,11 +430,7 @@ func TestCoveredConfirmNeedsAnotherMoment(t *testing.T) {
 				loader := map[string]catalogLoader{
 					"event": g.events(mainEntry, nil), "restore": g.backups(mainEntry),
 					"remove": func(context.Context) (catalogPage, error) {
-						return catalogPage{entries: []catalogEntry{link("Remove", "", func(context.Context) (catalogPage, error) {
-							page := removePage("Emerald", "Remove?", func(context.Context) error { f.calls <- "remove"; return errors.New("Not now") })
-							page.initialFocus = 1
-							return page, nil
-						})}}, nil
+						return g.startPage(mainEntry, games.MainSave, nil, gameExtras{}, func(context.Context) error { f.calls <- "remove"; return errors.New("Not now") }), nil
 					},
 				}[page]
 				screen := &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 100)}
@@ -451,9 +455,16 @@ func TestCoveredConfirmNeedsAnotherMoment(t *testing.T) {
 					r.done <- err
 				}()
 				screen.waitForPage(t)
-				r.page(input.OK)
 				if page == "event" {
+					r.page(input.OK)
 					r.expect("preview " + mainEntry.ID + " aurora-ticket")
+				} else {
+					if page == "remove" {
+						r.move(input.Right)
+					}
+					r.actions <- input.Action{Kind: input.OK}
+					r.frame()
+					r.move(input.Right) // Cancel has the focus
 				}
 				confirmable()
 				if cover == "settings" {

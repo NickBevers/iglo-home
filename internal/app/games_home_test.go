@@ -89,12 +89,16 @@ type shelfOptions struct {
 	animated, still bool // still holds the movement, as a dark screen does
 	settings        func(context.Context) (bool, error)
 	first           func(chan input.Action) // runs when the first page is on screen
+	root            catalogLoader           // instead of the start page
 }
 
 func startShelf(t *testing.T, f shelfFixture, options shelfOptions) eventRun {
 	t.Helper()
 	g := testGames(t, f.extrasFixture)
 	g.catalog = f
+	if options.root == nil {
+		options.root = g.consoles
+	}
 	screen := &eventDisplay{catalogPaintDisplay: &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 200)}}
 	r := eventRun{shown: screen, clock: new(atomic.Int64), home: make(chan bool, 1), extrasRun: extrasRun{t: t,
 		screen: screen.catalogPaintDisplay, actions: make(chan input.Action, 100), done: make(chan error, 1), calls: f.calls}}
@@ -108,7 +112,7 @@ func startShelf(t *testing.T, f shelfFixture, options shelfOptions) eventRun {
 		home, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions, settings: options.settings,
 			musicBackdrop: func() bool { return options.animated }, allowBackdropMotion: func() bool { return !options.still },
 			now: func() time.Time { return testNow.Add(time.Duration(r.clock.Load())) },
-		}).run(ctx, "Games", g.consoles)
+		}).run(ctx, "Games", options.root)
 		r.home <- home
 		r.done <- err
 	}()
@@ -135,6 +139,7 @@ func (r eventRun) opened(call string) {
 	r.expect(call)
 	r.back(1)
 	r.frame() // the page loads again
+	r.rest()  // an OK from before that would mean another tile
 }
 
 func TestStartPageKeepsBothPlaces(t *testing.T) {
@@ -153,6 +158,7 @@ func TestStartPageKeepsBothPlaces(t *testing.T) {
 	*f.list = append([]games.Game{list[2], list[0], list[1]}, list[3:]...)
 	r.back(1)
 	r.frame()
+	r.rest()
 	r.opened("open r2")
 	r.tap(input.Right)
 	r.opened("open r0")
@@ -257,7 +263,7 @@ func TestStartPageHeader(t *testing.T) {
 	r.tap(input.Right)
 	r.opened("open r1")
 	r.tap(input.Up)
-	r.page(input.OK) // the search
+	r.turn(input.OK) // the search, which needs no load
 	r.back(1)
 	r.frame()
 	waitFor(t, "Search after a search", onSearch)
@@ -340,6 +346,7 @@ func TestRecentCoverReachesTheStream(t *testing.T) {
 func TestStartPageMotion(t *testing.T) {
 	for name, options := range map[string]shelfOptions{"moves": {animated: true}, "dark screen": {animated: true, still: true}, "off": {}} {
 		t.Run(name, func(t *testing.T) {
+			skipFullMinute()
 			r := startShelf(t, testShelf(3), options)
 			for i := range 30 {
 				r.at(time.Duration(i) * theme.EventFrame)
@@ -353,8 +360,17 @@ func TestStartPageMotion(t *testing.T) {
 	}
 }
 
+// skipFullMinute is for tests that count frames. The clock on the page draws one
+// of its own at each full minute.
+func skipFullMinute() {
+	if left := untilNextMinute(time.Now()); left < 5*time.Second {
+		time.Sleep(left + 100*time.Millisecond)
+	}
+}
+
 // With animation off the scene follows in one page and then nothing draws.
 func TestStartPageSceneFollowsWithoutAnimation(t *testing.T) {
+	skipFullMinute()
 	r := startShelf(t, testShelf(0), shelfOptions{})
 	r.actions <- input.Action{Kind: input.Right}
 	waitFor(t, "the selection", func() bool { return r.shown.parts.Load() == 1 })
@@ -409,6 +425,28 @@ func TestStartPageSceneFollowsQuickTaps(t *testing.T) {
 		}
 		time.Sleep(100 * time.Millisecond) // in the middle of the change
 	}
+	r.finish()
+}
+
+// Keys that never stop and select nothing new must not hold up the scene.
+func TestStartPageSceneFollowsDuringABacklog(t *testing.T) {
+	r := startShelf(t, testShelf(0), shelfOptions{animated: true})
+	began, keys := time.Now(), 0
+	r.actions <- input.Action{Kind: input.Right}
+	for ; time.Since(began) < 5*time.Second && len(r.screen.fullFrames) == 0; keys++ {
+		r.at(time.Since(began))
+		for len(r.actions) > 5 {
+			time.Sleep(100 * time.Microsecond)
+		}
+		r.actions <- input.Action{Kind: [...]input.Kind{input.Up, input.Down}[keys%2]}
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Errorf("no new scene after %v and %d keys", took, keys)
+	}
+	if keys%2 == 1 {
+		r.actions <- input.Action{Kind: input.Down}
+	}
+	r.tap()
 	r.finish()
 }
 
@@ -483,15 +521,19 @@ func TestGameTilesAreBounded(t *testing.T) {
 // takes no key before it ends.
 func (r eventRun) afterPage(then func()) { r.shown.shown.Store(&then) }
 
+// beforePage runs once while the next full page is on its way to the screen.
+func (r eventRun) beforePage(then func()) { r.shown.coming.Store(&then) }
+
 // remove takes the selected game from the list. The labels are held, so the old
 // tiles stay on screen.
 func (r eventRun) remove(calls ...string) {
 	r.t.Helper()
 	r.page(input.OK)
 	r.expect(calls[0])
-	r.actions <- input.Action{Kind: input.Down}
-	r.page(input.OK)
-	r.actions <- input.Action{Kind: input.Down}
+	r.actions <- input.Action{Kind: input.Right}
+	r.actions <- input.Action{Kind: input.OK}
+	r.frame()
+	r.actions <- input.Action{Kind: input.Right}
 	confirmable()
 	r.actions <- input.Action{Kind: input.OK}
 	r.expect(calls[1])
@@ -522,20 +564,29 @@ func TestBackWhileTheOldTilesShow(t *testing.T) {
 func (r eventRun) says(notice string) bool { return r.saysAt(theme.Left, notice) }
 
 func (r eventRun) saysAt(left int, notice string) bool {
+	return r.writtenAt(theme.EventMetaY, theme.GameHeroBottom, left, theme.EventNote, notice)
+}
+
+// writtenAt looks for a line with its baseline from top to end.
+func (r eventRun) writtenAt(top, end, left int, ink color.RGBA, notice string) bool {
 	fonts, err := text.New()
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	shown := r.screen.Snapshot(image.Rect(left, 0, left+fonts.Width(theme.MinText, notice), theme.GameHeroBottom))
-	for y := theme.EventMetaY; y < theme.GameHeroBottom; y++ {
+	return written(fonts, r.screen.Snapshot(display.Bounds()), top, end, left, ink, notice)
+}
+
+func written(fonts *text.Fonts, screen *image.RGBA, top, end, left int, ink color.RGBA, notice string) bool {
+	shown := screen.SubImage(image.Rect(left, 0, left+fonts.Width(theme.MinText, notice), end)).(*image.RGBA)
+	for y := top; y < end; y++ {
 		want := image.NewRGBA(shown.Rect)
 		draw.Draw(want, want.Rect, shown, shown.Rect.Min, draw.Src)
-		fonts.Draw(want, image.Pt(left, y), theme.MinText, theme.EventNote, notice)
+		fonts.Draw(want, image.Pt(left, y), theme.MinText, ink, notice)
 		// Where the text is already, drawing it again changes only its edges.
 		changed, line := 0, want.SubImage(image.Rect(left, y-theme.MinText, shown.Rect.Max.X, y)).(*image.RGBA)
 		for at := line.Rect.Min; at.Y < line.Rect.Max.Y; at.Y++ {
 			for at.X = line.Rect.Min.X; at.X < line.Rect.Max.X; at.X++ {
-				if line.RGBAAt(at.X, at.Y) == theme.EventNote && shown.RGBAAt(at.X, at.Y).G < theme.EventNote.G-32 {
+				if line.RGBAAt(at.X, at.Y) == ink && shown.RGBAAt(at.X, at.Y).G < ink.G-32 {
 					changed++
 				}
 			}
@@ -553,10 +604,8 @@ func TestOKWhileTheNewTilesAppear(t *testing.T) {
 	f := bothSaves()
 	r := startShelf(t, f, shelfOptions{})
 	r.remove("open r0", "remove r0 ")
-	if !r.says("Loading") {
-		t.Error("the page takes no OK and does not say why")
-	}
-	r.afterPage(func() { r.actions <- input.Action{Kind: input.OK, At: time.Now()} })
+	waitFor(t, "why the page takes no OK", func() bool { return r.says("Loading") })
+	r.beforePage(func() { r.actions <- input.Action{Kind: input.OK, At: time.Now()} })
 	f.labels <- struct{}{}
 	r.frame()
 	r.quiet()

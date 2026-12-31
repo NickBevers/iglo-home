@@ -255,7 +255,7 @@ func TestSceneStaysClearOfThePage(t *testing.T) {
 				t.Fatalf("tick %d leaves its %d regions", tick, len(regions))
 			}
 			moved += len(regions)
-			for _, quiet := range []image.Rectangle{heroArea(), next.strip(), headerArea()} {
+			for _, quiet := range []image.Rectangle{heroArea(&next), next.strip(), headerArea()} {
 				if changed(old, dst, quiet) {
 					t.Fatalf("tick %d moves behind %v", tick, quiet)
 				}
@@ -332,20 +332,33 @@ type remote struct {
 	began    time.Duration // from the last key to the first and the last of its scene
 	complete time.Duration
 	pages    int
+	row      Row
+	painter  func()    // holds the work until its time has passed
+	painted  time.Time // when the scene that it works on is ready
 }
+
+// A still takes longer here than on the TV. Only the page asks for one.
+const stillTime = 30 * time.Millisecond
 
 func newRemote(t *testing.T, animated bool) *remote {
 	s, dst := newScreen(t)
 	view := testView(t).at(Consoles, 0)
 	view.Animated = animated
+	r := &remote{Screen: s, t: t, dst: dst, view: view, tick: view.Now.Add(theme.EventFrame), pressed: view.Now, row: Consoles}
+	s.stage.Stills.Beside = func(work func()) { r.painter, r.painted = work, r.view.Now.Add(stillTime) }
 	s.Draw(dst, view)
-	return &remote{Screen: s, t: t, dst: dst, view: view, tick: view.Now.Add(theme.EventFrame), pressed: view.Now}
+	return r
 }
 
 func (r *remote) press(at int) {
 	before := r.view
-	r.view = r.view.at(Consoles, at)
+	if r.row == Consoles {
+		r.view = r.view.at(Consoles, at)
+	} else {
+		r.view = r.view.on(at)
+	}
 	r.pressed, r.began, r.complete = r.view.Now, 0, 0
+	r.painted = r.view.Now.Add(stillTime) // at worst the painter begins anew
 	r.DrawChange(r.dst, before, r.view)
 }
 
@@ -354,11 +367,11 @@ func (r *remote) run(until time.Duration) {
 	r.t.Helper()
 	want := r.view.lookOf(r.view.selected())
 	for end := r.pressed.Add(until); !r.tick.After(end); {
-		for wait := 0; r.stage.Stills.Ready(want) == nil && wait < 1000; wait++ {
-			r.stage.Stills.Request(want)
-			time.Sleep(time.Millisecond) // the painter keeps real time
-		}
 		r.view.Now = r.tick
+		if work := r.painter; work != nil && !r.painted.After(r.tick) {
+			r.painter = nil
+			work()
+		}
 		waiting := r.Waiting()
 		_, page := r.Advance(r.dst, r.tick)
 		if page {
@@ -430,7 +443,7 @@ func TestSceneFollowsTheRemote(t *testing.T) {
 			"the clock goes back": func(r *remote) {
 				r.press(4)
 				r.run(100 * time.Millisecond)
-				r.tick, r.view.Now = r.tick.Add(-time.Hour), r.view.Now.Add(-time.Hour)
+				r.tick, r.view.Now, r.painted = r.tick.Add(-time.Hour), r.view.Now.Add(-time.Hour), r.painted.Add(-time.Hour)
 				r.press(2)
 			},
 			"the clock goes on": func(r *remote) {
@@ -455,10 +468,13 @@ func TestNeighboursArePaintedAhead(t *testing.T) {
 	for _, animated := range []bool{true, false} {
 		r := newRemote(t, animated)
 		r.press(2)
-		for range 200 {
-			r.run(r.tick.Sub(r.pressed))
-			time.Sleep(time.Millisecond)
-		}
+		r.run(2 * time.Second)
+		// The box art of a neighbour can arrive while the selection rests.
+		red := &r.view.Rows[Consoles][3]
+		red.Art = "late"
+		r.view.Tiles = map[string]*Tile{"late": tile(t, "n64", color.RGBA{200, 20, 20, 255}, image.Pt(50, 50))}
+		r.DrawArt(r.dst, r.view, "late")
+		r.run(4 * time.Second)
 		for i := range 5 {
 			if item := &r.view.Rows[Consoles][i]; r.stage.Stills.Ready(r.view.lookOf(item)) == nil {
 				t.Errorf("animated %v: console %d has no still", animated, i)
@@ -479,7 +495,7 @@ func consolesNamed(t testing.TB, names ...string) View {
 		items[i] = view.Rows[Consoles][i%5]
 		items[i].Key, items[i].Title, items[i].Detail, items[i].Note = name, name, "12 games", "A note."
 	}
-	view.State = &State{}
+	view.State = &State{Names: names}
 	view.Rows[Consoles] = items
 	return view.at(Consoles, 0)
 }
@@ -494,7 +510,7 @@ func TestConsoleNamesHaveOneSize(t *testing.T) {
 		view := consolesNamed(t, names...)
 		s, dst := newScreen(t)
 		s.Draw(dst, view)
-		usual, _, _ := s.hero.Title("Game Boy Advance", 1)
+		usual, _, _ := s.hero.Title("Game Boy Advance", theme.EventTitleSizes, 1)
 		if s.nameSize < usual || name != "one" && s.nameSize != usual {
 			t.Errorf("%s: the names have size %d, and Game Boy Advance fits at %d", name, s.nameSize, usual)
 		}
@@ -502,7 +518,7 @@ func TestConsoleNamesHaveOneSize(t *testing.T) {
 		under := image.Rect(theme.Left, theme.EventMetaY+theme.EventTitleLead+s.nameSize+theme.EventDetailGap-theme.SummarySize*3/4, theme.Left+theme.EventTextWidth, theme.GameHeroBottom)
 		for i := range names {
 			next := view.at(Consoles, i)
-			size, _, lines := s.title(names[i], Consoles)
+			size, _, lines := s.title(names[i], &next)
 			if fits := s.hero.Bold.Reach(s.nameSize, names[i]) <= theme.EventTextWidth; fits != (size == s.nameSize) || fits && len(lines) != 1 {
 				t.Errorf("%s: %q has size %d in %d lines", name, names[i], size, len(lines))
 			}
@@ -548,14 +564,16 @@ func TestSettingTurnsMotionOff(t *testing.T) {
 }
 
 func TestIdleFramesNeedNoMemory(t *testing.T) {
-	for _, animated := range []bool{true, false} {
-		s, dst := newScreen(t)
-		view := testView(t)
-		view.Animated = animated
-		s.Draw(dst, view)
-		now := start
-		if n := testing.AllocsPerRun(200, func() { now = now.Add(theme.EventFrame); s.Advance(dst, now) }); n > 0 {
-			t.Errorf("animated %v: %v allocations", animated, n)
+	matches := listView(t, Matches, 60, false)
+	for name, view := range map[string]View{"start page": testView(t), "list": listView(t, Games, 60, false), "match": matches, "keyboard": matches.typing("har", 3, "", "")} {
+		for _, animated := range []bool{true, false} {
+			s, dst := newScreen(t)
+			view.Animated = animated
+			s.Draw(dst, view)
+			now := start
+			if n := testing.AllocsPerRun(200, func() { now = now.Add(theme.EventFrame); s.Advance(dst, now) }); n > 0 {
+				t.Errorf("%s, animated %v: %v allocations", name, animated, n)
+			}
 		}
 	}
 }
@@ -653,7 +671,7 @@ func TestLongTextsStayInTheirArea(t *testing.T) {
 		s.stage.Paint(dst, tv)
 		s.stage.Paint(bare, tv)
 		s.drawHero(dst, &v)
-		if n := strays(bare, dst, []image.Rectangle{heroArea()}); n > 0 {
+		if n := strays(bare, dst, []image.Rectangle{heroArea(&v)}); n > 0 {
 			t.Errorf("%s: %d pixels outside the area", name, n)
 		}
 	}

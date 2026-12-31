@@ -223,6 +223,7 @@ func TestCatalogSaveProblems(t *testing.T) {
 		{"pc_full", http.StatusConflict, "The PC boxes are full. Make room in the game, save and quit."},
 		{"key_items_full", http.StatusConflict, "Key Items is full. Make room in the game, save and quit."},
 		{"gift_waiting", http.StatusConflict, "A gift is still being delivered. Continue the game, save and quit."},
+		{"gift_slots_full", http.StatusConflict, "Too many gifts are waiting. Collect one in the game, save and quit."},
 		{"save_first", http.StatusConflict, "Continue the game, save normally and quit. Then try again."},
 		{"emerald_save_unsupported", http.StatusUnprocessableEntity, "The game's save could not be used. Continue the game, save normally and quit."},
 	} {

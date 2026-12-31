@@ -37,19 +37,40 @@ func TestTextStaysInItsWidth(t *testing.T) {
 		}
 	}
 	for _, name := range names {
-		size, _, lines := shared.Title(name, 2)
+		size, _, lines := shared.Title(name, theme.EventTitleSizes, 2)
 		for _, line := range lines {
 			if left, right := ink(shared.Bold, size, line); right > theme.EventTextWidth || left < -theme.GameTilePad {
 				t.Errorf("title %q paints from %d to %d at size %d", line, left, right, size)
 			}
 		}
-		if kept := strings.Join(lines, " "); kept != name && !strings.HasSuffix(kept, "…") {
+		if kept := strings.Join(lines, " "); kept != name && strings.Join(lines, "") != name && !strings.HasSuffix(kept, "…") {
 			t.Errorf("title %q became %q", name, kept)
 		}
 		for _, line := range Wrap(shared.Regular, theme.SummarySize, theme.EventTextWidth, 2, strings.Repeat(name+" ", 5)) {
 			if _, right := ink(shared.Regular, theme.SummarySize, line); right > theme.EventTextWidth {
 				t.Errorf("detail %q paints up to %d", line, right)
 			}
+		}
+	}
+}
+
+// Two editions can differ only at the end of one long word.
+func TestEditionsStayApart(t *testing.T) {
+	shared, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	word := strings.Repeat("港", 24)
+	for name, sizes := range map[string][]theme.TitleFit{"page": theme.EventTitleSizes, "list": theme.GameListTitles} {
+		_, _, red := shared.Title(word+"赤", sizes, theme.GameTitleLines)
+		_, _, green := shared.Title(word+"緑", sizes, theme.GameTitleLines)
+		if strings.Join(red, "") != word+"赤" || strings.Join(green, "") != word+"緑" {
+			t.Errorf("%s: %q and %q", name, red, green)
+		}
+	}
+	for _, line := range Wrap(shared.Bold, theme.MinText, 180, 3, word+"赤") {
+		if shared.Bold.Reach(theme.MinText, line) > 180 {
+			t.Errorf("%q is too long", line)
 		}
 	}
 }

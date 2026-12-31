@@ -15,7 +15,6 @@ type Group struct {
 	Title   string
 	Count   int
 	Compact bool
-	Wide    bool
 }
 
 type heading struct {
@@ -28,15 +27,9 @@ type Layout struct {
 	cards    []image.Rectangle
 	headings []heading
 	lines    [][]int
-	titles   [][]string
-	wide     []bool
 }
 
 func NewLayout(groups []Group) Layout {
-	return newLayout(groups, nil)
-}
-
-func newLayout(groups []Group, gameTitle func(int, int) ([]string, int)) Layout {
 	layout := Layout{}
 	y := resultsBounds.Min.Y
 	w := (resultsBounds.Dx() - theme.SearchCardGap) / 2
@@ -52,29 +45,17 @@ func newLayout(groups []Group, gameTitle func(int, int) ([]string, int)) Layout 
 		if group.Compact {
 			h = theme.SearchEpisodeHeight
 		}
-		columns, width := 2, w
-		if group.Wide {
-			columns, width = 1, resultsBounds.Dx()
-		}
+		const columns = 2
 		for remaining := group.Count; remaining > 0; remaining -= columns {
 			var line []int
-			rowHeight := h
 			for column := range min(columns, remaining) {
 				index := len(layout.cards)
-				x := resultsBounds.Min.X + column*(width+theme.SearchCardGap)
-				var title []string
-				if group.Wide && gameTitle != nil {
-					var titleHeight int
-					title, titleHeight = gameTitle(index, width)
-					rowHeight = max(rowHeight, titleHeight)
-				}
-				layout.titles = append(layout.titles, title)
-				layout.cards = append(layout.cards, image.Rect(x, y, x+width, y+rowHeight))
+				x := resultsBounds.Min.X + column*(w+theme.SearchCardGap)
+				layout.cards = append(layout.cards, image.Rect(x, y, x+w, y+h))
 				line = append(line, index)
 			}
 			layout.lines = append(layout.lines, line)
-			layout.wide = append(layout.wide, group.Wide)
-			y += rowHeight + theme.SearchCardGap
+			y += h + theme.SearchCardGap
 		}
 		y += theme.SearchGroupGap
 	}
@@ -95,9 +76,6 @@ func (l Layout) Move(index int, kind input.Kind) int {
 			}
 			return items[column-1]
 		case input.Right:
-			if l.wide[line] && line+1 < len(l.lines) {
-				return l.lines[line+1][0]
-			}
 			return items[min(column+1, len(items)-1)]
 		case input.Up:
 			if line > 0 {

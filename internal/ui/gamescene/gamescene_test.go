@@ -305,8 +305,15 @@ func TestNewSelectionTakesOver(t *testing.T) {
 			for range steps {
 				p.tick()
 			}
-			behind, landed := from, 2*p.landed >= len(p.runs)
-			if landed {
+			// What a viewer sees most of counts, not how many runs have landed.
+			behind, shown, all := from, 0, 0
+			for _, flag := range p.flags {
+				if flag&open != 0 {
+					all++
+					shown += int(flag&fresh) / int(fresh)
+				}
+			}
+			if 2*shown >= all {
 				behind = to
 			}
 			p.Stills.Get(next)

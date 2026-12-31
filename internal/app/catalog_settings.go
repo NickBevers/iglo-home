@@ -56,7 +56,7 @@ func headerDirection(kind input.Kind) bool {
 
 // inDialog says that a dialog covers the page and its header.
 func (r *catalogRoute) inDialog() bool {
-	return r.page.scene != nil && r.page.scene.Step != eventscene.Browse
+	return r.page.scene != nil && r.page.scene.Step != eventscene.Browse || r.page.game.inDialog()
 }
 
 // tabsFocused says that the remote is on the groups of events, or in the header

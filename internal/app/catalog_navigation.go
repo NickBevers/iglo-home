@@ -10,11 +10,11 @@ const catalogVerticalBatch = 4
 type catalogNavigation struct {
 	source <-chan input.Action
 	replay chan input.Action
-	held   int // repeats of one arrow over events or recent games
+	held   int // repeats of one arrow over events or games
 	last   input.Kind
 }
 
-// pace counts a key over events or recent games and sets the step of a held arrow. A TV
+// pace counts a key over events or games and sets the step of a held arrow. A TV
 // remote repeats slowly, so a long list needs larger steps.
 func (n *catalogNavigation) pace(action input.Action) input.Action {
 	if !action.Repeat || action.Kind != n.last {
@@ -75,7 +75,7 @@ func (n *catalogNavigation) move(route *catalogRoute, action input.Action, next 
 	moved := 0
 	inside := func(index int) bool { return index >= first && index < end }
 	// Here one row runs from left to right.
-	paced := route.page.scene != nil || route.page.gameHome != nil
+	paced := route.page.scene != nil || route.page.gameHome != nil || route.page.game != nil
 	batch := inside(route.focus) && (action.Kind == input.Up || action.Kind == input.Down || paced)
 	for i := 0; i < catalogVerticalBatch; i++ {
 		for range max(1, min(3, int(action.VerticalSteps))) {

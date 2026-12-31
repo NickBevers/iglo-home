@@ -2,12 +2,11 @@ package app
 
 import (
 	"context"
-	"image"
-	"sync/atomic"
+	"errors"
+	"slices"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/games"
-	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/ui/eventscene"
 )
 
@@ -22,6 +21,8 @@ type openPage struct {
 	replace bool
 	wait    pageWait
 	scene   *eventscene.State // on screen while loader runs
+	show    *catalogPage      // the same for the page of a game
+	ready   bool              // show is the whole page, so loader waits for a reload
 }
 
 // pageWait says which keys a page takes while it loads. Home always works.
@@ -40,10 +41,8 @@ type gameExtras struct {
 	events      []games.Event
 	backups     []games.SaveBackup
 	eventSave   bool
-}
-
-func (x gameExtras) empty() bool {
-	return len(x.checkpoints)+len(x.events)+len(x.backups) == 0 && !x.eventSave
+	missed      bool // an answer failed or came too late
+	looking     bool // the first answer is on its way, so Remove has no place yet
 }
 
 // extras asks for everything at once. A failed or late answer must never stop a
@@ -58,16 +57,21 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	found.checkpoints = nil
+	found.checkpoints, found.missed = nil, false
 	results := make(chan func(), 3)
 	ask := func(fetch func() func()) { go func() { results <- fetch() }() }
+	// An older service does not have all of them, and that is no failure.
+	failed := func(err error) bool {
+		found.missed = found.missed || err != nil && !errors.Is(err, games.ErrNoRoute)
+		return err != nil
+	}
 	asked := 0
 	if save == games.MainSave {
 		asked = 2
 		ask(func() func() {
 			list, err := g.catalog.Events(ctx, game.ID)
 			return func() {
-				if err == nil {
+				if !failed(err) {
 					found.events, found.eventSave = list.Events, found.eventSave || list.EventSave
 				}
 			}
@@ -75,7 +79,7 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 		ask(func() func() {
 			list, err := g.catalog.SaveBackups(ctx, game.ID)
 			return func() {
-				if err == nil {
+				if !failed(err) {
 					found.backups = list
 				}
 			}
@@ -87,13 +91,8 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 		ask(func() func() {
 			list, err := g.catalog.Checkpoints(ctx, game.ID, save)
 			return func() {
-				if err != nil {
-					return
-				}
-				for _, point := range list {
-					if point.Compatible {
-						found.checkpoints = append(found.checkpoints, point)
-					}
+				if !failed(err) {
+					found.checkpoints = usable(list)
 				}
 			}
 		})
@@ -103,106 +102,32 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 		case apply := <-results:
 			apply()
 		case <-ctx.Done():
+			found.missed = true
 			return found
 		}
 	}
 	return found
 }
 
+// usable gives the newest automatic checkpoint first and then those that the
+// player made. The others need another emulator or are older automatic ones.
+func usable(list []games.Checkpoint) (points []games.Checkpoint) {
+	latest := slices.IndexFunc(list, func(p games.Checkpoint) bool { return p.Compatible && p.Kind == "auto" })
+	if latest >= 0 {
+		points = append(points, list[latest])
+	}
+	for _, point := range list {
+		if point.Compatible && point.Kind == "manual" {
+			points = append(points, point)
+		}
+	}
+	return points
+}
+
 // autoSave follows the setting, not the lookup: a catalog can take it without
 // having checkpoint routes. GameCube has no checkpoints and refuses it.
 func (g gamesScreen) autoSave(game games.Game) bool {
 	return game.SystemID != "gc" && g.autosave != nil && g.autosave.enabled
-}
-
-// choose looks a save up behind the usual loading page, so Home and Back cancel
-// it. With nothing to choose from, the page asks to start the game instead. A
-// game from Recently played has forget, and then always gets the list.
-func (g gamesScreen) choose(game games.Game, save games.Save, artwork image.Image, forget func(context.Context) error) error {
-	// A list that was shown once must never start a game on a later load.
-	var shown atomic.Pointer[gameExtras]
-	return openPage{title: game.Title, wait: waitBack, loader: func(ctx context.Context) (catalogPage, error) {
-		var before gameExtras
-		last := shown.Load()
-		if last != nil {
-			before = *last
-		}
-		found := g.extras(ctx, game, save, before)
-		if forget == nil && found.empty() && last == nil {
-			return catalogPage{title: game.Title, start: func(ctx context.Context, actions <-chan input.Action) error {
-				return g.launch(ctx, actions, game, artwork, games.LaunchOptions{AutoSave: g.autoSave(game), Save: save})
-			}}, nil
-		}
-		shown.Store(&found)
-		return g.startPage(game, save, artwork, found, forget), nil
-	}}
-}
-
-// startPage lists one save. The save and its checkpoints were fetched together,
-// so they also travel together in every launch.
-func (g gamesScreen) startPage(game games.Game, save games.Save, artwork image.Image, found gameExtras, forget func(context.Context) error) catalogPage {
-	start := func(key, title, detail, checkpoint string) catalogEntry {
-		entry := command(title, func(ctx context.Context, actions <-chan input.Action) error {
-			// The server resumes a checkpoint only with autosave on.
-			options := games.LaunchOptions{AutoSave: g.autoSave(game) || checkpoint != "", CheckpointID: checkpoint, Save: save}
-			return g.launch(ctx, actions, game, artwork, options)
-		})
-		entry.key, entry.row.Detail, entry.fresh = key, detail, true
-		return entry
-	}
-	// Events, restores and new event saves change what this list holds.
-	page := catalogPage{title: game.Title, notice: "Choose where to start", reloadOnReturn: true,
-		entries: []catalogEntry{start("save", "In-game save", "", "")}}
-	if save == games.EventSave {
-		page.notice = "Event save. Choose where to start"
-	}
-	if found.eventSave {
-		entry := command("Event save", func(context.Context, <-chan input.Action) error {
-			return g.choose(game, games.EventSave, artwork, nil)
-		})
-		entry.key, entry.fresh = "event-save", true
-		page.entries = append(page.entries, entry)
-	}
-	for _, point := range found.checkpoints {
-		if point.Kind == "auto" {
-			page.entries = append(page.entries, start("latest", "Latest checkpoint", g.when(point.Created), point.ID))
-			break
-		}
-	}
-	for _, point := range found.checkpoints {
-		if point.Kind != "manual" {
-			continue
-		}
-		name := point.Name
-		if name == "" {
-			name = "Checkpoint"
-		}
-		page.entries = append(page.entries, start("point:"+point.ID, name, g.when(point.Created), point.ID))
-	}
-	if len(found.events) > 0 {
-		entry := link("Events", "", g.events(game, artwork))
-		entry.key = "events"
-		page.entries = append(page.entries, entry)
-	}
-	if len(found.backups) > 0 {
-		entry := link("Save backups", "", g.backups(game))
-		entry.key = "backups"
-		page.entries = append(page.entries, entry)
-	}
-	if forget != nil {
-		entry := command("Remove from Recently played", func(context.Context, <-chan input.Action) error {
-			body := "Remove from Recently played? Your saves and checkpoints stay."
-			if save == games.EventSave {
-				body = "Remove from Recently played? Your event save and checkpoints stay."
-			}
-			return openPage{title: game.Title, loader: func(context.Context) (catalogPage, error) {
-				return removePage(game.Title, body, forget), nil
-			}}
-		})
-		entry.key, entry.fresh = "remove", true
-		page.entries = append(page.entries, entry)
-	}
-	return page
 }
 
 // when names a time in the TV's zone.

@@ -17,18 +17,15 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/viewport"
 )
 
-const RecentGames = "RecentGames"
-
 type Row struct {
-	ConsoleID string
-	ArtKey    string
-	Kind      string
-	Wide      bool
-	Title     string
-	Detail    string
-	Summary   string
-	Progress  float64
-	Watched   bool
+	ArtKey   string
+	Kind     string
+	Wide     bool
+	Title    string
+	Detail   string
+	Summary  string
+	Progress float64
+	Watched  bool
 }
 
 type Page struct {

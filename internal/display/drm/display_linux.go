@@ -9,6 +9,7 @@ import (
 	"image"
 	"path/filepath"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/NickBevers/iglo-home/internal/display"
@@ -26,6 +27,7 @@ type Display struct {
 	hdr    hdrState
 	buf    [2]buffer
 	front  int
+	shown  time.Time // the last flip of Present
 	master bool
 	active bool
 	closed bool
@@ -274,13 +276,20 @@ func (d *Display) Present(frame *image.RGBA, regions ...image.Rectangle) error {
 		}
 		return fmt.Errorf("flip DRM framebuffer: %w", err)
 	}
-	d.front = 1 - d.front
+	d.front, d.shown = 1-d.front, time.Now()
 	// The old front buffer is free after the blocking flip. Mirror only the
 	// written regions so it can be used as the next back buffer.
 	for _, region := range regions {
 		copyPixels(front.pixels, back.pixels, region, false)
 	}
 	return nil
+}
+
+// Shown is when the last presented frame came on screen.
+func (d *Display) Shown() time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.shown
 }
 
 func (d *Display) Release() error {

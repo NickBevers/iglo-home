@@ -373,7 +373,7 @@ type run struct {
 // again anyway. The rest follows in runs of tiles, from the text outward. Of a
 // change that did not end, the scene with most of the screen stays behind it.
 func (s *Stage) begin(next *Scene) {
-	if s.old.scene == nil || 2*s.landed >= len(s.runs) {
+	if s.old.scene == nil || s.mostlyNew() {
 		s.old, s.now = s.now, s.old
 	}
 	if s.old.scene.look == next.look { // back before the other one was there
@@ -409,6 +409,20 @@ func (s *Stage) begin(next *Scene) {
 	if len(s.runs) == 0 {
 		s.settle()
 	}
+}
+
+// mostlyNew says that the scene that comes in fills half of what moves.
+func (s *Stage) mostlyNew() bool {
+	balance := 0
+	for _, flag := range s.flags {
+		switch flag {
+		case open:
+			balance--
+		case open | fresh:
+			balance++
+		}
+	}
+	return balance >= 0
 }
 
 func (s *Stage) settle() {

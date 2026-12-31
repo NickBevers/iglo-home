@@ -53,6 +53,7 @@ var catalogErrors = map[string]error{
 	"pc_full":                  errors.New("The PC boxes are full. Make room in the game, save and quit."),
 	"key_items_full":           errors.New("Key Items is full. Make room in the game, save and quit."),
 	"gift_waiting":             errors.New("A gift is still being delivered. Continue the game, save and quit."),
+	"gift_slots_full":          errors.New("Too many gifts are waiting. Collect one in the game, save and quit."),
 	"save_first":               errors.New("Continue the game, save normally and quit. Then try again."),
 	"emerald_save_unsupported": errors.New("The game's save could not be used. Continue the game, save normally and quit."),
 	"backup_missing":           errors.New("This backup is no longer available"),
