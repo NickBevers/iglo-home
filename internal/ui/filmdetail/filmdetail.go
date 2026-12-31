@@ -203,7 +203,7 @@ func (s *Screen) drawBreadcrumb(dst *image.RGBA, state State) {
 	if state.Season != "" {
 		season := theme.Separator + state.Season
 		header.Max.X -= s.bold.Width(size, season)
-		series = fit(s.bold, size, header.Dx(), series)
+		series = s.bold.Fit(size, header.Dx(), series)
 		line(s.bold, dst, header, theme.HeaderBaseline, size, theme.Secondary, series)
 		header.Min.X += s.bold.Width(size, series)
 		header.Max.X += s.bold.Width(size, season)
@@ -270,17 +270,6 @@ func (s *Screen) drawAction(dst *image.RGBA, state State, index int, focused boo
 	return box
 }
 
-func fit(fonts *text.Fonts, size, width int, label string) string {
-	if fonts.Width(size, label) <= width {
-		return label
-	}
-	characters := []rune(label)
-	for len(characters) > 0 && fonts.Width(size, string(characters)+"…") > width {
-		characters = characters[:len(characters)-1]
-	}
-	return string(characters) + "…"
-}
-
 func line(fonts *text.Fonts, dst *image.RGBA, area image.Rectangle, baseline, size int, ink color.RGBA, label string) {
-	fonts.Draw(dst.SubImage(area).(*image.RGBA), image.Pt(area.Min.X, baseline), size, ink, fit(fonts, size, area.Dx(), label))
+	fonts.Draw(dst.SubImage(area).(*image.RGBA), image.Pt(area.Min.X, baseline), size, ink, fonts.Fit(size, area.Dx(), label))
 }

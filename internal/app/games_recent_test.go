@@ -459,8 +459,8 @@ func TestLongEventDescriptionWraps(t *testing.T) {
 	long := "Take the ferry from Lilycove City to Navel Rock to battle Ho-Oh and Lugia."
 	f := testExtras()
 	f.events = []games.Event{{ID: "e", Title: "Ticket", Detail: long}}
-	page, err := testGames(t, f).events(mainEntry)(t.Context())
-	if err != nil || page.entries[0].row.Summary != long || page.entries[0].row.Detail != "" {
+	page, err := testGames(t, f).events(mainEntry, nil)(t.Context())
+	if err != nil || page.scene.Events[0].Detail != long || page.entries[0].row.Detail != "" {
 		t.Fatal(page.entries, err)
 	}
 }

@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
-	"strings"
+	"errors"
+	"image"
 	"sync"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/ui/eventscene"
 )
 
 // changes is held by each change to a save or to Recently played until it ends.
@@ -49,39 +51,76 @@ func settled(ctx context.Context) error {
 	return nil
 }
 
-func (g gamesScreen) events(game games.Game) catalogLoader {
+func (g gamesScreen) events(game games.Game, artwork image.Image) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
 		list, err := g.catalog.Events(ctx, game.ID)
 		if err != nil {
 			return catalogPage{}, err
 		}
-		page := catalogPage{title: "Events", notice: "Gifts go to your event save. Your main save stays as it is."}
+		page := catalogPage{title: "Events", notice: "Goes to your event save. Your main save stays as it is."}
 		if len(list.Events) == 0 {
 			page.notice = "No events for this game."
+			return page, nil
 		}
+		page.scene = &eventscene.State{Game: game.Title}
 		for _, event := range list.Events {
-			// A row clips a long description. The pane beside it wraps.
-			entry := link(event.Title, "", g.preview(game, event.ID))
-			entry.row.Summary = event.Detail
+			page.scene.Events = append(page.scene.Events, eventscene.Event{ID: event.ID, Title: event.Title, Detail: event.Detail})
+		}
+		for i, event := range list.Events {
+			scene := *page.scene
+			scene.Selected = i
+			entry := link(event.Title, "", g.preview(game, scene, artwork))
+			entry.key, entry.scene = event.ID, &scene
 			page.entries = append(page.entries, entry)
 		}
 		return page, nil
 	}
 }
 
-func (g gamesScreen) preview(game games.Game, eventID string) catalogLoader {
+var errEventText = errors.New("The event text does not fit on the screen, so it can't be confirmed here.")
+
+// preview asks before the selected event changes the save.
+func (g gamesScreen) preview(game games.Game, scene eventscene.State, artwork image.Image) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
+		scene := scene // a late lookup can still run beside the next one
+		eventID := scene.Events[scene.Selected].ID
 		preview, err := g.catalog.PreviewEvent(ctx, game.ID, eventID)
 		if err != nil {
 			return catalogPage{}, err
 		}
-		return confirmPage(preview.Title, "Your main save stays as it is.", "Add to save",
-			strings.Join(preview.Changes, " ")+" Where to collect: "+preview.Collect,
-			func(ctx context.Context) (string, string, error) {
+		scene.Title = preview.Title
+		cancel := command("Cancel", closePage)
+		add := command("Add to event save", func(ctx context.Context, _ <-chan input.Action) error {
+			sent := sendChange(ctx, func(ctx context.Context) catalogPage {
 				collect, err := g.catalog.ApplyEvent(ctx, game.ID, eventID, preview.Digest)
-				return "Gift added to your event save", "Start Event save to collect it. " + collect, err
-			}), nil
+				if err != nil {
+					back := command("Back to events", closePage)
+					return scenePage(scene, eventscene.Failed, err.Error(), nil, back)
+				}
+				start := command("Start event save", func(context.Context, <-chan input.Action) error {
+					return g.choose(game, games.EventSave, artwork, nil)
+				})
+				return scenePage(scene, eventscene.Ready, collect, nil, start, command("Done", closePage))
+			})
+			applying := scene
+			applying.Step = eventscene.Applying
+			return openPage{title: preview.Title, replace: true, wait: waitHold, loader: sent, scene: &applying}
+		})
+		return scenePage(scene, eventscene.Review, preview.Collect, preview.Changes, cancel, add), nil
 	}
+}
+
+func closePage(context.Context, <-chan input.Action) error { return openPage{} }
+
+// scenePage is a dialog over the event. The last button has the focus. No
+// button takes a held OK, or one from before the dialog was on screen.
+func scenePage(scene eventscene.State, step eventscene.Step, collect string, lines []string, buttons ...catalogEntry) catalogPage {
+	scene.Step, scene.Collect, scene.Lines = step, collect, lines
+	for i := range buttons {
+		buttons[i].fresh = true
+		scene.Buttons = append(scene.Buttons, buttons[i].row.Title)
+	}
+	return catalogPage{title: scene.Title, confirms: true, scene: &scene, entries: buttons, initialFocus: len(buttons) - 1}
 }
 
 func (g gamesScreen) backups(game games.Game) catalogLoader {

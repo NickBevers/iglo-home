@@ -15,8 +15,10 @@ Events change a copy of the main save, the event save. When it exists the list s
 ## Events
 3. Events cover Pokémon, Super Mario Advance 4 and Animal Crossing (GameCube). An Events entry in the game's start list, shown only when `GET /games/{id}/events` lists any.
 4. Pick an event, show the preview from `POST /games/{id}/events/{eid}/preview`, confirm, then apply with the preview digest.
-5. After an apply, a note says where to collect the gift in game. A busy session or a duplicate gift shows the catalog's error text.
+5. After an apply, a dialog says where to collect the gift in game. A busy session or a duplicate gift shows the catalog's error text.
 6. A Save backups entry lists `GET /games/{id}/save-backups` and can restore one, with a confirm.
+
+The approved design is [design/pokemon-events.html](design/pokemon-events.html). `internal/ui/eventscene` draws it. The animation waits at 87% until the catalog confirms the change. With Animated background off, the scene stands still and an apply shows only its bar.
 
 ## Fallback for the in-game menu
 7. Only if the menu in the stream can't work: catch the chord (hold Select, press R) in `withMoonlight`, keep the Wolf session alive while Moonlight closes, show the menu here, then reconnect. Check Wolf facb8e0 and Moonlight 6.2.0 first.

@@ -52,6 +52,7 @@ type Screen struct {
 	mark       image.Rectangle
 	lastInput  time.Time
 	released   bool
+	woken      time.Time
 	step       int
 	last, dark *image.RGBA
 }
@@ -64,6 +65,13 @@ func (s *Screen) OLEDSettings() (Level, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.level, s.deep
+}
+
+// Woken is when a key last brought the menu back from dimming or the mark.
+func (s *Screen) Woken() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.woken
 }
 
 // AllowMotion is false while OLED care is obscuring the menu.
@@ -225,7 +233,9 @@ func (s *Screen) activity(now time.Time) (bool, error) {
 	}
 	s.step = 0
 	s.mark = image.Rectangle{}
-	return true, s.output.Present(s.last)
+	err := s.output.Present(s.last)
+	s.woken = time.Now()
+	return true, err
 }
 
 func (s *Screen) advance(now time.Time) (time.Duration, error) {

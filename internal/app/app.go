@@ -392,6 +392,11 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					return look.animated
 				}, allowBackdropMotion: func() bool {
 					return idle == nil || idle.AllowMotion()
+				}, woken: func() time.Time {
+					if idle == nil {
+						return time.Time{}
+					}
+					return idle.Woken()
 				}, settings: func(ctx context.Context) (bool, error) {
 					sectionPage := map[int]int{home.Films: settings.Films, home.Music: settings.Music, home.Games: settings.Games}
 					return openSettings(ctx, sectionPage[section])

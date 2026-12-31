@@ -170,6 +170,9 @@ func TestDarkIdleScreen(t *testing.T) {
 			if woke, err := screen.activity(start.Add(time.Minute)); !woke || err != nil || at(0, 0) != theme.Focus {
 				t.Fatalf("wake did not restore latest frame: %v, %v", woke, err)
 			}
+			if since := time.Since(screen.Woken()); since > time.Minute {
+				t.Fatal("the wake was not recorded", since)
+			}
 		})
 	}
 }
