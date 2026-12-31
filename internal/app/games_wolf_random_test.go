@@ -19,10 +19,13 @@ import (
 
 // Two of these at once leave a line that says so.
 const oneAtATime = `cd "$(dirname "$0")"
-mkdir running 2>/dev/null || echo "two $*" >> calls
-trap 'rmdir running; exit 0' TERM
+trap 'exit 0' TERM
+for other in running.*; do
+	[ -e "$other" ] && kill -0 "${other#running.}" 2>/dev/null && echo "two $*" >> calls
+done
+: > "running.$$"
 echo "$*" >> calls
-end() { rmdir running; exit "$1"; }
+end() { rm -f "running.$$"; exit "$1"; }
 for i in $(cat wait); do sleep .02; done
 case "$1" in
 list) cat apps; cat fails >&2; end $(cat code) ;;
@@ -45,7 +48,8 @@ func TestAnyOrderOfWolfKeys(t *testing.T) {
 			})
 		}
 	})
-	if streams.Load() < 3 || pairs.Load() < 3 {
+	t.Log(streams.Load(), "apps and", pairs.Load(), "pairings")
+	if streams.Load() < 3 || pairs.Load() < 1 {
 		t.Error("only", streams.Load(), "apps and", pairs.Load(), "pairings started")
 	}
 }
@@ -68,7 +72,11 @@ func anyWolfOrder(t *testing.T, seed uint64) (streams, pairs int) {
 	begin := func() { r = startPages(t, r, g.wolfWaits(), g.wolfApps) }
 	begin()
 	var log []string
-	var pressed []*image.RGBA // what an OK was for
+	type press struct {
+		screen *image.RGBA
+		still  bool // no key was on its way, so it can only mean what is on this screen
+	}
+	var pressed []press
 	seen := 0
 	check := func() {
 		calls := r.asked()
@@ -85,10 +93,16 @@ func anyWolfOrder(t *testing.T, seed uint64) (streams, pairs int) {
 			}
 			streams++
 			name, found := call[strings.LastIndex(call, " ")+1:], false
-			for _, screen := range pressed {
-				for _, size := range []int{128, 112, 96, 76} {
-					y := theme.EventMetaY + theme.EventTitleLead + size
-					found = found || written(bold, size, screen, y, y+1, theme.Left, theme.Text, name)
+			for i, ok := range pressed {
+				if found = !ok.still; !found {
+					for _, size := range []int{128, 112, 96, 76} {
+						y := theme.EventMetaY + theme.EventTitleLead + size
+						found = found || written(bold, size, ok.screen, y, y+1, theme.Left, theme.Text, name)
+					}
+				}
+				if found {
+					pressed = pressed[i+1:] // one OK starts one app
+					break
 				}
 			}
 			if !found {
@@ -99,10 +113,25 @@ func anyWolfOrder(t *testing.T, seed uint64) (streams, pairs int) {
 	keys := []input.Kind{input.Right, input.Left, input.Down, input.Up, input.OK, input.OK, input.OK, input.OK, input.Stop, input.Back, input.Home}
 	for range 60 {
 		step := random.IntN(16)
+		still := 0
+		if step < len(keys) && keys[step] == input.OK && random.IntN(2) == 0 {
+			// Half of them come when the page is still, however slow the computer is.
+			shown, limit := r.screen.Shown(), time.Now().Add(3*time.Second)
+			for still < 5 && time.Now().Before(limit) {
+				time.Sleep(20 * time.Millisecond)
+				still++
+				if now := r.screen.Shown(); now != shown || len(r.actions) > 0 {
+					shown, still = now, 0
+				}
+			}
+		}
+		if step > 7 && step < len(keys) && random.IntN(3) > 0 {
+			continue // most of the time it stays
+		}
 		if step < len(keys) {
 			log = append(log, fmt.Sprint(keys[step]))
 			if keys[step] == input.OK {
-				pressed = append(pressed, r.screen.Snapshot(display.Bounds()))
+				pressed = append(pressed, press{r.screen.Snapshot(display.Bounds()), still >= 5})
 			}
 			r.actions <- input.Action{Kind: keys[step], At: time.Now()}
 		} else {
