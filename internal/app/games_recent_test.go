@@ -321,16 +321,17 @@ func TestFailedEventCardLaunchStaysOnEventSave(t *testing.T) {
 	r.page(input.OK) // the checkpoints
 	r.expect("checkpoints event")
 	down.Store(true)
-	r.page(input.OK) // the list loads again after the game
-	r.expect("launch g auto c event", "checkpoints event")
+	key := func(kind input.Kind, calls ...string) {
+		r.quiet()
+		r.actions <- input.Action{Kind: kind}
+		r.expect(calls...)
+	}
+	key(input.OK, "launch g auto c event", "checkpoints event") // the list loads again after the game
 	// The old checkpoint may no longer be the latest, so it goes.
-	r.page(input.OK) // only Retry
-	r.expect("checkpoints event")
-	r.page(input.Back)
-	r.expect("checkpoints event")
+	key(input.OK, "checkpoints event") // only Retry
+	key(input.Back, "checkpoints event")
 	// The event save stays the one that starts.
-	r.page(input.OK)
-	r.expect("launch g auto  event", "checkpoints event")
+	key(input.OK, "launch g auto  event", "checkpoints event")
 }
 
 // namedFixture says of which game and save the checkpoints are asked.

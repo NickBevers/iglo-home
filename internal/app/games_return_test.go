@@ -135,6 +135,7 @@ func TestStopDuringAGameKeepsThePlace(t *testing.T) {
 	assertReceived(t, s.began, "stream")
 	r.actions <- input.Action{Kind: input.Stop}
 	r.expect("checkpoints")
+	r.focusOnRow(0)
 	r.rest()
 	r.ok()
 	r.expect("launch g auto a")
