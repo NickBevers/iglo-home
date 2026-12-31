@@ -130,6 +130,8 @@ type catalogRoute struct {
 	letter string
 	// top is the first row of a list on the page of a game.
 	top int
+	// reopened stops a second reload in a row that no key asked for.
+	reopened bool
 }
 
 // Keep the current viewport as the starting point for the next focus.
@@ -632,6 +634,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	reopen := func(page catalogPage) error {
 		route := current()
 		if route.search != nil {
+			route.reopened = true
 			inResults := route.search.inResults
 			route.clearGames()
 			route.search.jump = inResults
@@ -639,7 +642,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			return paint()
 		}
 		route.page.groups.end()
-		*route, header = catalogRoute{loader: route.loader, page: page}, headerNone
+		*route, header = catalogRoute{loader: route.loader, page: page, reopened: true}, headerNone
 		load()
 		return paint()
 	}
@@ -853,12 +856,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		case result := <-current().page.more.answer():
 			route := current()
 			route.page.more.end()
-			if errors.Is(result.err, games.ErrCursor) {
+			if errors.Is(result.err, games.ErrCursor) && !route.reopened {
 				if err := reopen(result.page); err != nil {
 					return false, err
 				}
 				continue
 			}
+			route.reopened = false
 			before := gameView()
 			route.addMore(result.page, result.err)
 			tiles.next(tileCtx, route)

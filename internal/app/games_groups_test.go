@@ -34,6 +34,7 @@ type groupState struct {
 	hold       map[string]chan struct{} // by "category/cursor", answers in spite of a cancel
 	fails      map[string]error         // by category, and "" for the list of categories
 	epoch      int                      // of the library, part of each cursor
+	refuseMore bool                     // every cursor is refused
 	asked      []string                 // "category/cursor", in order
 	found      func(query string) []games.Game
 	versions   map[string]games.Versions // by the ID of any file
@@ -92,7 +93,7 @@ func (f groupFixture) Grouped(_ context.Context, system, category, query, cursor
 	defer f.mu.Unlock()
 	first := 0
 	if epoch, at, ok := strings.Cut(cursor, "-"); ok {
-		if epoch != strconv.Itoa(f.epoch) {
+		if f.refuseMore || epoch != strconv.Itoa(f.epoch) {
 			return games.Page{}, games.ErrCursor
 		}
 		first, _ = strconv.Atoi(at)
@@ -652,4 +653,28 @@ func (r eventRun) tells(line string) bool {
 		}
 	}
 	return false
+}
+
+// The service can refuse every next part. The console then opens again once.
+func TestRefusedPartsReloadOnce(t *testing.T) {
+	f := testGroups(150, 20)
+	r := startGroups(t, f)
+	r.rest()
+	f.change(func(s *groupState) { s.refuseMore = true })
+	r.tap(input.Down, input.Down, input.Down, input.Down, input.Down)
+	asked := func() (n int) {
+		for _, request := range f.requests() {
+			if request != "all/" {
+				n++
+			}
+		}
+		return n
+	}
+	waitFor(t, "the second refusal", func() bool { return asked() >= 2 })
+	time.Sleep(300 * time.Millisecond)
+	r.quiet()
+	if n := asked(); n != 2 {
+		t.Errorf("the next part was asked for %d times", n)
+	}
+	r.finish()
 }
