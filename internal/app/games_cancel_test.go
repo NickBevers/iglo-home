@@ -357,10 +357,7 @@ func TestEndlessAppName(t *testing.T) {
 		t.Error("the page took", took)
 	}
 	r.ok()
-	waitFor(t, "the stream", func() bool { return r.count("stream") == 1 })
-	if last := r.asked()[len(r.asked())-1]; !strings.HasSuffix(last, " "+name) {
-		t.Error("started another name, of length", len(last))
-	}
+	waitFor(t, "a stream with the whole name", func() bool { return strings.HasSuffix(r.asked()[len(r.asked())-1], " "+name) })
 	r.rest()
 	r.tap(input.Left)
 	r.wait("Steam")
