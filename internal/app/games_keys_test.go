@@ -20,6 +20,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
+	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
@@ -746,6 +747,14 @@ func TestSightOfTheKeyboard(t *testing.T) {
 	}
 	r.page.gameHome = page("b")
 	seen.see(1, r, at(20))
+	for _, kind := range []input.Kind{input.Right, input.OK, input.Down} {
+		if seen.early(r, key(kind), at(15), headerNone, time.Time{}) {
+			t.Error("new matches hold up the letters", kind)
+		}
+	}
+	for next := -1; next != r.search.key; {
+		next, r.search.key = r.search.key, searchkeys.Move(r.search.key, input.Down)
+	}
 	if !seen.early(r, key(input.Down), at(15), headerNone, time.Time{}) || !seen.early(r, key(input.OK), at(15), headerNone, time.Time{}) {
 		t.Error("an old Down and its OK count")
 	}

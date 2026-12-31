@@ -7,6 +7,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 	"github.com/NickBevers/iglo-home/internal/ui/gamepage"
+	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 )
 
 // thing is a tile, card, row or button at its place. It stays the same when the
@@ -124,6 +125,9 @@ func (s *sight) ready() time.Time {
 // step is since when an arrow leads from the focus to where it leads now.
 func (s *sight) step(r *catalogRoute, key input.Kind, held bool) time.Time {
 	game := r.page.game
+	if s.typing && searchkeys.Move(r.search.key, key) != r.search.key {
+		return s.ready() // the keys stay, whatever the matches do
+	}
 	if game == nil {
 		return latest(s.ready(), s.layout)
 	}
