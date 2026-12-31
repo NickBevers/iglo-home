@@ -27,6 +27,10 @@ const (
 	BackupsIcon
 	RemoveIcon
 	SearchIcon
+	SaveIcon
+	ClockIcon
+	ArrowIcon
+	RefreshIcon
 	icons
 )
 
@@ -82,6 +86,11 @@ var shapes = [icons][]shape{
 		stroke(5, point{31, 19}, point{31, 32}, point{40, 37}))},
 	RemoveIcon: {body(slab(6, 6, 48, 48, 10)), detail(stroke(6, point{21, 21}, point{39, 39}), stroke(6, point{39, 21}, point{21, 39}))},
 	SearchIcon: {body(stroke(5, arc(26, 26, 16.5, 0, 2*math.Pi)...), stroke(5, point{39, 39}, point{52, 52}))},
+	SaveIcon: {body(stroke(4.5, point{10, 7.5}, point{40, 7.5}, point{50, 17.5}, point{50, 52.5}, point{10, 52.5}, point{10, 7.5}),
+		stroke(4.5, point{20, 7.5}, point{20, 25}, point{40, 25}, point{40, 7.5}), stroke(4.5, point{20, 52.5}, point{20, 35}, point{40, 35}, point{40, 52.5}))},
+	ClockIcon:   {body(stroke(4.5, arc(30, 30, 22, 0, 2*math.Pi)...), stroke(4.5, point{30, 17}, point{30, 30}, point{40, 35}))},
+	RefreshIcon: {body(stroke(6, arc(31, 31, 21, -2.45, math.Pi+.05)...), [][]point{{{5, 7}, {24, 17}, {9, 25}}})},
+	ArrowIcon:   {body(stroke(6, point{7.5, 30}, point{50, 30}), stroke(6, point{32.5, 12.5}, point{50, 30}, point{32.5, 47.5}))},
 }
 
 func join(sets ...[][]point) (all [][]point) {

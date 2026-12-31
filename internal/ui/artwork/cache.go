@@ -72,7 +72,7 @@ func (c *Cache) scaled(id string, size image.Point, contain bool, open func() (i
 			return nil, err
 		}
 		defer file.Close()
-		source, err = decode(file)
+		source, err = Decode(file)
 		if err != nil {
 			return nil, err
 		}
@@ -152,7 +152,8 @@ func valid(size image.Point) bool {
 	return size.X > 0 && size.Y > 0 && size.X <= maxPixels/size.Y
 }
 
-func decode(reader io.Reader) (image.Image, error) {
+// Decode reads a picture that is not too large to handle.
+func Decode(reader io.Reader) (image.Image, error) {
 	var header bytes.Buffer
 	cfg, _, err := image.DecodeConfig(io.TeeReader(io.LimitReader(reader, maxHeaderBytes), &header))
 	if err != nil {
@@ -170,7 +171,7 @@ func Crop(reader io.Reader, size image.Point) (image.Image, error) {
 	if !valid(size) {
 		return nil, fmt.Errorf("invalid artwork size %v", size)
 	}
-	source, err := decode(reader)
+	source, err := Decode(reader)
 	if err != nil {
 		return nil, err
 	}
@@ -184,13 +185,18 @@ func Contain(reader io.Reader, size image.Point) (image.Image, error) {
 	if !valid(size) {
 		return nil, fmt.Errorf("invalid artwork size %v", size)
 	}
-	source, err := decode(reader)
+	source, err := Decode(reader)
 	if err != nil {
 		return nil, err
 	}
+	return Contained(source, size), nil
+}
+
+// Contained is Contain for a picture that is already decoded.
+func Contained(source image.Image, size image.Point) *image.RGBA {
 	scaled := image.NewRGBA(image.Rectangle{Max: size})
 	scaleToContain(draw.BiLinear, scaled, scaled.Bounds(), source)
-	return scaled, nil
+	return scaled
 }
 
 // ContainClipped centers the entire image in area, clipping to dst.

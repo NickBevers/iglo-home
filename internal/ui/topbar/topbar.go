@@ -62,6 +62,18 @@ func WriteSectionTime(dst *image.RGBA, fonts *text.Fonts, now time.Time) {
 	writeTime(dst, fonts, fonts, theme.ClockSize, now, theme.SectionHeaderRight, true)
 }
 
+// ClockBounds is what WriteClock paints.
+func ClockBounds() image.Rectangle {
+	return image.Rect(theme.SectionHeaderRight-theme.SectionClockSlot-theme.SectionClockReach, theme.SafeY, theme.SectionHeaderRight, theme.HeaderBaseline+theme.HeaderSpacing)
+}
+
+// WriteClock is WriteSectionTime without the date, where Search has its place.
+func WriteClock(dst *image.RGBA, fonts *text.Fonts, now time.Time) {
+	clock := now.Format(theme.ClockFormat)
+	at := image.Pt(theme.SectionHeaderRight-fonts.Width(theme.ClockSize, clock), fonts.CenteredBaseline(theme.ClockSize, theme.SectionHeaderCenterY, clock))
+	fonts.Draw(dst, at, theme.ClockSize, theme.Text, clock)
+}
+
 func timeBounds(right int, section bool) image.Rectangle {
 	left := right - theme.ClockWidth
 	if section {

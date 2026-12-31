@@ -1,0 +1,333 @@
+package gamehome
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"time"
+
+	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
+	"github.com/NickBevers/iglo-home/internal/ui/headersearch"
+	"github.com/NickBevers/iglo-home/internal/ui/hero"
+	"github.com/NickBevers/iglo-home/internal/ui/hints"
+	"github.com/NickBevers/iglo-home/internal/ui/topbar"
+)
+
+// Header is the button in the header that has the keys. Search is part of Place.
+type Header int
+
+const (
+	NoButton Header = iota
+	AtSettings
+	AtHome
+)
+
+// View is a state with what the screen around it knows.
+type View struct {
+	*State
+	Place    Place
+	Section  string
+	Notice   string // takes the place of the note
+	Header   Header
+	Settings bool // the header has a settings button
+	Tiles    map[string]*Tile
+	Now      time.Time
+	Animated bool
+}
+
+func (v *View) row() Row        { return v.Row(v.Place) }
+func (v *View) selected() *Item { return v.Selected(v.Place) }
+func (v *View) onRow() bool     { return v.Header == NoButton && !v.Place.Search }
+
+// lookOf gives an item the colours of its box art.
+func (v *View) lookOf(item *Item) gamescene.Look {
+	look := item.Look
+	if tile := v.Tiles[item.Art]; tile != nil && tile.tinted {
+		look.Palette = tile.palette
+	}
+	return look
+}
+
+func (v *View) accent() color.RGBA {
+	return color.RGBA(v.lookOf(v.selected()).Palette[theme.GameAccent])
+}
+
+// FirstLook is the scene that a page opens with, before any box art.
+func FirstLook(s *State) gamescene.Look { return s.Selected(s.Follow(Place{})).Look }
+
+type Screen struct {
+	hero    hero.Type
+	stage   *gamescene.Stage
+	stencil gamescene.Stencil
+	covered []image.Rectangle
+	damage  []image.Rectangle
+
+	started, animated bool
+	// Without animation the stage would paint a new scene in the key handler. So
+	// the wanted one waits here until it is painted beside the page.
+	want, shown gamescene.Look
+	since       time.Time
+}
+
+// New takes the stills from outside, so that the first one can be painted while
+// the page loads.
+func New(stills *gamescene.Stills) (*Screen, error) {
+	shared, err := hero.New()
+	if err != nil {
+		return nil, err
+	}
+	return &Screen{hero: shared, stage: gamescene.NewStage(stills)}, nil
+}
+
+// Draw replaces the whole page.
+func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
+	s.layout(&view)
+	s.follow(&view)
+	s.stage.Paint(dst, dst.Rect)
+	topbar.WriteLocation(dst, s.hero.Regular, view.Section)
+	topbar.WriteClock(dst, s.hero.Regular, view.Now)
+	s.drawSearch(dst, &view)
+	s.drawHero(dst, &view)
+	s.drawHeading(dst, &view)
+	s.drawBar(dst, &view)
+	first, end := view.window()
+	for i := first; i < end; i++ {
+		s.drawItem(dst, &view, i)
+	}
+	hints.DrawOn(dst, s.hero.Regular, theme.EventInk, keys(&view))
+	return dst.Rect
+}
+
+// layout tells the stage where text and cards are.
+func (s *Screen) layout(view *View) {
+	shelf := theme.Height
+	s.covered = append(s.covered[:0], headerArea())
+	if view.shelf() {
+		shelf = view.strip().Min.Y
+		if bar := s.bar(view); !bar.Empty() {
+			s.covered = append(s.covered, bar)
+		}
+	}
+	s.covered = append(s.covered, image.Rect(0, 0, theme.GameTextEnd*theme.EventScale, shelf))
+	s.stage.Layout(shelf, s.covered)
+}
+
+func headerArea() image.Rectangle {
+	top := theme.SectionHeaderCenterY - theme.SettingsGearSize/2
+	return image.Rect(theme.SectionSearchLeft, top, theme.SectionHeaderRight, top+theme.SettingsGearSize)
+}
+
+// follow names the scene of the selection.
+func (s *Screen) follow(view *View) {
+	look := view.lookOf(view.selected())
+	// The first scene comes from the loader, and a switched setting only from
+	// the settings, so painting at once holds up no key.
+	if view.Animated || s.animated || !s.started {
+		s.stage.Select(look, view.Now, view.Animated)
+		s.want, s.shown = look, look
+	}
+	s.started, s.animated = true, view.Animated
+	if look != s.want {
+		s.want, s.since = look, view.Now
+	}
+}
+
+// Waiting says that Advance has work to do though animation is off.
+func (s *Screen) Waiting() bool { return !s.animated && s.want != s.shown }
+
+// Advance draws the next frame of what moves. The regions are valid until the
+// next call. When page is true a new scene begins and the page has to be drawn
+// again in full.
+func (s *Screen) Advance(dst *image.RGBA, now time.Time) (regions []image.Rectangle, page bool) {
+	if s.animated {
+		return s.stage.Tick(dst, now)
+	}
+	if !s.Waiting() {
+		return nil, false
+	}
+	rested := now.Sub(s.since)
+	if rested < 0 {
+		s.since = now
+	}
+	if rested < theme.GamePaintAfter {
+		return nil, false
+	}
+	if s.stage.Stills.Ready(s.want) == nil {
+		s.stage.Stills.Request(s.want)
+		return nil, false
+	}
+	if rested < theme.GameRest {
+		return nil, false
+	}
+	s.stage.Select(s.want, now, false)
+	s.shown = s.want
+	return nil, true
+}
+
+// DrawChange shows a move of the remote, or new box art for the selected game.
+// Only another row needs the whole page.
+func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectangle {
+	s.damage = s.damage[:0]
+	if before.State != after.State || before.row() != after.row() {
+		return append(s.damage, s.Draw(dst, after))
+	}
+	s.follow(&after)
+	area := heroArea()
+	s.stage.Paint(dst, area)
+	s.drawHero(dst, &after)
+	s.damage = append(s.damage, area)
+	if after.shelf() {
+		if bar := s.bar(&after); !bar.Empty() {
+			s.stage.Paint(dst, bar)
+			s.drawBar(dst, &after)
+			s.damage = append(s.damage, bar)
+		}
+		first, end := after.window()
+		if old, _ := before.window(); old != first {
+			s.stage.Paint(dst, after.strip())
+			for i := first; i < end; i++ {
+				s.drawItem(dst, &after, i)
+			}
+			s.damage = append(s.damage, after.strip())
+		} else {
+			row := after.row()
+			was, is := before.Place.at[row], after.Place.at[row]
+			if was != is {
+				s.damage = append(s.damage, s.renewItem(dst, &after, was))
+			}
+			s.damage = append(s.damage, s.renewItem(dst, &after, is))
+		}
+	}
+	if before.Place.Search != after.Place.Search || before.Header != after.Header {
+		s.damage = append(s.damage, s.drawSearch(dst, &after), hints.DrawOn(dst, s.hero.Regular, theme.EventInk, keys(&after)))
+	}
+	return s.damage
+}
+
+// DrawArt shows box art that has just arrived.
+func (s *Screen) DrawArt(dst *image.RGBA, view View, art string) []image.Rectangle {
+	s.damage = s.damage[:0]
+	row, renewed := view.row(), -1
+	if view.selected().Art == art {
+		s.DrawChange(dst, view, view)
+		renewed = view.Place.at[row]
+	}
+	// The other save of the game shows the same art.
+	first, end := view.window()
+	for i := first; i < end; i++ {
+		if i != renewed && view.Rows[row][i].Art == art {
+			s.damage = append(s.damage, s.renewItem(dst, &view, i))
+		}
+	}
+	return s.damage
+}
+
+// DrawTime replaces the clock.
+func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
+	area := topbar.ClockBounds()
+	s.stage.Paint(dst, area)
+	topbar.WriteClock(dst, s.hero.Regular, now)
+	return area
+}
+
+func (s *Screen) drawSearch(dst *image.RGBA, view *View) image.Rectangle {
+	return headersearch.Draw(dst, view.Place.Search && view.Header == NoButton)
+}
+
+func heroArea() image.Rectangle {
+	// A letter can reach a little to the left of its line.
+	return image.Rect(theme.Left-theme.GameTilePad, theme.HeaderBaseline+theme.HeaderSpacing, theme.Left+theme.EventTextWidth, theme.GameHeroBottom)
+}
+
+func (s *Screen) drawHero(dst *image.RGBA, view *View) {
+	item, accent, row := view.selected(), view.accent(), view.row()
+	meta := "Games"
+	if row != Choices {
+		name := headings[Recent]
+		if row == Consoles {
+			name = "Console"
+		}
+		meta = name
+		if count := len(view.Rows[row]); count > 1 {
+			meta = fmt.Sprintf("%s %d of %d", name, view.Place.at[row]+1, count)
+		}
+	}
+	y := theme.EventMetaY
+	s.hero.Meta(dst, image.Pt(theme.Left, y), accent, meta)
+	title := item.Headline
+	if title == "" {
+		title = item.Title
+	}
+	size, lead, lines := s.hero.Title(title, theme.GameTitleLines)
+	y += theme.EventTitleLead + size
+	for i, line := range lines {
+		s.hero.Bold.Draw(dst, image.Pt(theme.Left, y+i*lead), size, theme.Text, line)
+	}
+	y += (len(lines) - 1) * lead
+	if item.Detail != "" && item.Headline == "" {
+		if y += theme.EventDetailGap; len(lines) > 1 {
+			y += theme.GameDetailTight - theme.EventDetailGap
+		}
+		s.hero.Regular.Draw(dst, image.Pt(theme.Left, y), theme.SummarySize, theme.EventMuted,
+			hero.Fit(s.hero.Regular, theme.SummarySize, theme.EventTextWidth, item.Detail))
+	}
+	note, icon, inset := item.Note, gamescene.ClockIcon, theme.EventNoteInset
+	if row == Recent {
+		icon = gamescene.SaveIcon
+	}
+	if view.Notice != "" {
+		note, inset = view.Notice, 0
+	}
+	if note != "" {
+		y += theme.GameNoteGap
+		if inset > 0 {
+			middle := image.Pt(theme.Left+theme.EventNoteIcon/2, y-theme.MinText/3)
+			s.stencil.Draw(dst, dst.Rect, icon, middle, theme.EventNoteIcon, 0, theme.EventNote, theme.EventNote)
+		}
+		s.hero.Regular.Draw(dst, image.Pt(theme.Left+inset, y), theme.MinText, theme.EventNote,
+			hero.Fit(s.hero.Regular, theme.MinText, theme.EventTextWidth-inset, note))
+	}
+	_, middle, ink := s.hero.Button(dst, image.Pt(theme.Left, y+theme.EventActionGap), accent, view.onRow(), item.Action)
+	s.stencil.Draw(dst, dst.Rect, gamescene.ArrowIcon, middle, theme.EventActionIcon, 0, ink, ink)
+}
+
+func keys(view *View) []hints.Hint {
+	row := view.row()
+	below := headings[row]
+	if row == Choices {
+		below = "Games"
+	}
+	down := hints.Hint{Key: "Down or Back", Action: below}
+	next := "Home"
+	if view.Settings {
+		next = "Settings"
+	}
+	switch {
+	case view.Header == AtSettings:
+		return []hints.Hint{{Key: "OK", Action: "Settings"}, {Key: "Left", Action: "Search"}, {Key: "Right", Action: "Home"}, down}
+	case view.Header == AtHome && view.Settings:
+		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Settings"}, down}
+	case view.Header == AtHome:
+		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Search"}, down}
+	case view.Place.Search:
+		return []hints.Hint{{Key: "OK", Action: "Search"}, {Key: "Right", Action: next}, down}
+	}
+	var all []hints.Hint
+	if len(view.Rows[row]) > 1 {
+		all = append(all, hints.Hint{Key: "Left and Right", Action: "Browse"})
+	}
+	up := hints.Hint{Key: "Up", Action: "Search"}
+	other, lower, ok := view.Other(view.Place)
+	switch {
+	case ok && lower:
+		all = append(all, hints.Hint{Key: "Down", Action: headings[other]})
+	case ok:
+		up.Action = headings[other]
+	}
+	open := "Open"
+	if view.selected().Headline != "" {
+		open = view.selected().Action
+	}
+	return append(all, up, hints.Hint{Key: "OK", Action: open}, hints.Hint{Key: "Back", Action: "Return"})
+}

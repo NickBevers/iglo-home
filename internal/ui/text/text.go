@@ -68,6 +68,13 @@ func (f *Fonts) Width(size int, label string) int {
 	return font.MeasureString(f.face(size), label).Ceil()
 }
 
+// Reach is how far label paints to the right. The last letter can go past the
+// width.
+func (f *Fonts) Reach(size int, label string) int {
+	bounds, advance := font.BoundString(f.face(size), label)
+	return max(advance, bounds.Max.X).Ceil()
+}
+
 // CenteredBaseline places the visible glyph bounds around the given center.
 func (f *Fonts) CenteredBaseline(size, center int, label string) int {
 	bounds, _ := font.BoundString(f.face(size), label)

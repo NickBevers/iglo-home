@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"image"
 	"io"
 	"time"
@@ -22,43 +21,6 @@ type gameLibrary struct {
 	labels map[string]string
 }
 
-func (g gamesScreen) consoles(ctx context.Context) (catalogPage, error) {
-	systems, err := g.catalog.Systems(ctx)
-	library := gameLibrary{g, make(map[string]string)}
-	page := catalogPage{title: "Games", gallery: &filmgallery.Layout{HeaderSearch: true, Cards: filmgallery.Consoles, Active: -1}}
-	if g.client.HasWolfApps() {
-		page.entries = append(page.entries, link("Wolf apps", "", g.root))
-	}
-	page.entries = append(page.entries, library.search(""))
-	page.notice = "Choose a console"
-	page.gallery.Navigation = len(page.entries)
-	page.initialFocus = page.gallery.Navigation
-	if err != nil || len(systems) == 0 {
-		page.notice = "No consoles yet"
-		if err != nil {
-			page.notice = err.Error()
-		}
-		page.entries = append(page.entries, catalogEntry{row: browser.Row{Title: "Refresh"}, reload: true})
-		return page, nil
-	}
-	if history, ok := g.catalog.(games.RecentCatalog); ok {
-		entry := link("Recently played", "", library.recent(history))
-		entry.row.Kind = browser.RecentGames
-		page.entries = append(page.entries, entry)
-	}
-	for _, system := range systems {
-		library.labels[system.ID] = system.Label
-		detail := fmt.Sprintf("%d games", system.Count)
-		if system.Count == 1 {
-			detail = "1 game"
-		}
-		entry := link(system.Label, detail, library.list(system.ID, "", ""))
-		entry.row.ConsoleID = system.ID
-		page.entries = append(page.entries, entry)
-	}
-	return page, nil
-}
-
 func (g gameLibrary) search(system string) catalogEntry {
 	return link("Search", "", func(context.Context) (catalogPage, error) {
 		scope := g.labels[system]
@@ -73,42 +35,6 @@ func (g gameLibrary) grid(title, system string) catalogPage {
 	return catalogPage{
 		title: title, entries: []catalogEntry{g.search(system)}, initialFocus: 1,
 		gallery: &filmgallery.Layout{HeaderSearch: true, Navigation: 1, Active: -1, Cards: filmgallery.Squares},
-	}
-}
-
-func (g gameLibrary) recent(history games.RecentCatalog) catalogLoader {
-	return func(ctx context.Context) (catalogPage, error) {
-		page := g.grid("Recently played", "")
-		// A launch or a gift changes this list, also one made through Search.
-		page.reloadOnReturn = true
-		// A removal or gift can outlive its visit. Its time limit bounds this.
-		if err := settled(ctx); err != nil {
-			return page, err
-		}
-		matches, err := history.Recent(ctx)
-		if err != nil {
-			if errors.Is(err, games.ErrRecentUnavailable) {
-				page.gallery.Empty = &filmempty.State{Heading: page.title, Title: err.Error()}
-				return page, nil
-			}
-			return catalogPage{}, err
-		}
-		// A game can show twice, once for each of its saves.
-		seen := make(map[[2]string]bool)
-		available := make([]games.Game, 0, len(matches))
-		for _, game := range matches {
-			key := [2]string{game.ID, string(game.Save)}
-			if !seen[key] && g.labels[game.SystemID] != "" {
-				available = append(available, game)
-				seen[key] = true
-			}
-		}
-		if len(available) == 0 {
-			page.gallery.Empty = &filmempty.State{Heading: page.title, Title: "No games played yet", Body: "Play a game from the console picker to see it here."}
-		}
-		remover, _ := history.(games.RecentRemover)
-		g.addGames(&page, available, theme.GameCoverSize, remover)
-		return page, nil
 	}
 }
 

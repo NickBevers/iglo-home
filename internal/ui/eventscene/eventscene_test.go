@@ -136,10 +136,28 @@ func TestProgressWaitsForTheServer(t *testing.T) {
 	}
 }
 
+// The lights stay clear of what drawEvent covers, so its text may not leave it.
+func TestEventTextStaysCovered(t *testing.T) {
+	s, _ := testScreen(t)
+	for _, name := range []string{"Super II Shaq", "Ticket for a quiet ferry to the Shaq"} {
+		view := testView(Browse)
+		view.Events = []Event{{Title: name, Detail: strings.Repeat(name+" ", 4)}}
+		frame := image.NewRGBA(image.Rect(0, 0, theme.Width, theme.Height))
+		covered := s.drawEvent(frame, view, view.Events[0])
+		for i := 3; i < len(frame.Pix); i += 4 {
+			at := image.Pt(i%frame.Stride/4, i/frame.Stride)
+			if frame.Pix[i] != 0 && !at.In(covered[0]) && !at.In(covered[1]) {
+				t.Errorf("%q paints at %v, outside %v", name, at, covered[0])
+				break
+			}
+		}
+	}
+}
+
 func TestLongTextsFit(t *testing.T) {
 	s, frame := testScreen(t)
 	for _, name := range []string{"Gift", strings.Repeat("Long name ", 6), strings.Repeat("W", 60), strings.Repeat("WWWW WWWW ", 6)} {
-		size, _, lines := s.title(name)
+		size, _, lines := s.hero.Title(name, 2)
 		if len(lines) > 2 {
 			t.Errorf("%q takes %d lines", name, len(lines))
 		}

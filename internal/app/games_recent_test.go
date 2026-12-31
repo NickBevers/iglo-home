@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -19,7 +20,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
-	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 	"github.com/NickBevers/iglo-home/internal/ui/settings"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
@@ -113,16 +114,18 @@ func TestRecentEventEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := gamesScreen{client: client, catalog: f}
-	library := gameLibrary{g, map[string]string{"gba": "Game Boy Advance"}}
-	list, err := library.recent(f)(t.Context())
-	if err != nil || len(list.entries) != 3 {
+	list, err := g.consoles(t.Context())
+	if err != nil || len(list.gameHome.Rows[gamehome.Recent]) != 2 {
 		t.Fatal(list.entries, err)
+	}
+	if tiles := list.gameHome.Rows[gamehome.Recent]; tiles[0].Save != "Event save" || tiles[1].Save != "Main save" {
+		t.Fatalf("tiles: %+v", tiles)
 	}
 	if list.entries[1].row.Detail != "Event save" || list.entries[1].row.Title != "Emerald" || list.entries[2].row.Detail != "Game Boy Advance" {
 		t.Fatalf("cards: %+v, %+v", list.entries[1].row, list.entries[2].row)
 	}
 	cover := image.NewRGBA(image.Rect(0, 0, 1, 1))
-	for _, entry := range list.entries[1:] {
+	for _, entry := range list.entries[1:3] {
 		page := choicePage(t, entry.play(t.Context(), nil, cover))
 		if last := page.entries[len(page.entries)-1]; last.row.Title != "Remove from Recently played" {
 			t.Fatal("last row", last.row.Title)
@@ -184,7 +187,6 @@ func TestRemoveFromRecentlyPlayed(t *testing.T) {
 			}()
 			press := func(key input.Kind) { r.actions <- input.Action{Kind: key} }
 			screen.waitForPage(t)
-			r.page(input.OK) // Recently played
 			r.expect("recent")
 			r.page(input.OK) // the main entry
 			r.expect("checkpoints")
@@ -209,7 +211,6 @@ func TestRemoveFromRecentlyPlayed(t *testing.T) {
 				r.back(1)
 				r.expect("recent") // the list loads again on return
 				r.frame()
-				r.back(1)
 				r.finish()
 				return
 			}
@@ -223,11 +224,10 @@ func TestRemoveFromRecentlyPlayed(t *testing.T) {
 			confirmable()
 			r.page(input.OK)
 			r.expect("remove g event", "recent")
-			x, y := theme.SectionSearchLeft+1, theme.SectionHeaderCenterY
-			waitFor(t, "search focus on an empty list", func() bool {
-				return screen.Snapshot(image.Rect(x, y, x+1, y+1)).RGBAAt(x, y) == theme.Focus
+			card := image.Rect(theme.Left, theme.EventCardTop, theme.Right, theme.EventCardTop+theme.EventCardHeight)
+			waitFor(t, "the consoles, without a recent game", func() bool {
+				return screen.edge(card) == color.RGBA(theme.GameWaterfall.Inks[theme.GameAccent])
 			})
-			r.back(1)
 			r.finish()
 		})
 	}
@@ -306,47 +306,47 @@ func TestFailedEventCardLaunchStaysOnEventSave(t *testing.T) {
 	}
 }
 
+// namedFixture says of which game and save the checkpoints are asked.
+type namedFixture struct{ historyFixture }
+
+func (f namedFixture) Checkpoints(_ context.Context, id string, save games.Save) ([]games.Checkpoint, error) {
+	f.calls <- fmt.Sprintf("checkpoints %s %q", id, save)
+	return nil, nil
+}
+
 func TestRecentReloadsOnReturn(t *testing.T) {
 	// A launch from Search moves a game to the front, and a gift adds one.
+	const ruby = `checkpoints h ""`
 	f := testHistory(mainEntry, games.Game{ID: "h", SystemID: "gba", Title: "Ruby"})
 	g := testGames(t, f.extrasFixture)
-	g.catalog = f
+	g.catalog = namedFixture{f}
 	var failed atomic.Bool
-	library := gameLibrary{g, map[string]string{"gba": "Game Boy Advance"}}
-	load := library.recent(f)
 	r := startList(t, f.calls, func(ctx context.Context) (catalogPage, error) {
 		if failed.CompareAndSwap(true, false) {
-			return catalogPage{}, games.ErrHostOffline
+			g := g
+			g.catalog = gameFixture{offline: true}
+			return g.consoles(ctx)
 		}
-		page, err := load(ctx)
-		if len(page.entries) > 0 {
-			page.entries[0] = link("Search", "", func(context.Context) (catalogPage, error) {
-				return catalogPage{title: "Other", entries: []catalogEntry{{row: browser.Row{Title: "Row"}}}}, nil
-			})
-		}
-		return page, err
+		return g.consoles(ctx)
 	})
 	r.expect("recent")
 	r.actions <- input.Action{Kind: input.Right} // Ruby
 	r.page(input.OK)
-	r.expect("checkpoints")
+	r.expect(ruby)
 	*f.list = []games.Game{eventEntry, (*f.list)[0], (*f.list)[1]}
 	r.back(1)
 	r.expect("recent")
 	r.frame()
 	r.page(input.OK) // the focus followed Ruby to the third card
-	r.expect("checkpoints")
-	if title := (*f.list)[2].Title; title != "Ruby" {
-		t.Fatal(title)
-	}
-	// A failed reload, then Retry, lands on a card and not on Search.
+	r.expect(ruby)
+	// A failed reload, then Refresh, returns to the same card.
 	failed.Store(true)
 	r.back(1)
 	r.frame()
-	r.page(input.OK) // Retry
+	r.page(input.OK) // Refresh
 	r.expect("recent")
 	r.page(input.OK)
-	r.expect("checkpoints event")
+	r.expect(ruby) // Ruby, and not the event save in front
 }
 
 // startList runs the catalogue on one list.
@@ -380,7 +380,7 @@ func TestHistoryWaitsForARunningChange(t *testing.T) {
 				t.Fatal(err)
 			}
 			f := testHistory(mainEntry)
-			load := gameLibrary{gamesScreen{catalog: f}, nil}.recent(f)
+			load := gamesScreen{catalog: f}.consoles
 			gone, cancel := context.WithCancel(context.Background())
 			cancel()
 			if _, err := load(gone); !errors.Is(err, context.Canceled) {

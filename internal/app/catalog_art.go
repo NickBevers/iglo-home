@@ -48,6 +48,10 @@ func (a *catalogArt) reset() {
 
 func (a *catalogArt) sync(ctx context.Context, route *catalogRoute) {
 	a.poster = nil
+	if route.page.gameHome != nil {
+		a.reset()
+		return
+	}
 	album := route.page.musicAlbumArt
 	var focused catalogEntry
 	if len(route.page.entries) > 0 {

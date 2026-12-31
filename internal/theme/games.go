@@ -7,12 +7,13 @@ import (
 
 // The games pages share the canvas, the veil and the frame time of the events.
 const (
-	GameRest       = 320 * time.Millisecond // a selection rests before its scene follows
-	GamePaintAfter = 160 * time.Millisecond // painting beside the page starts here
-	GameStillAt    = 4 * time.Second        // where the movement stands when animation is off
-	GameStills     = 24                     // 0.4 MB each
-	GameRegions    = 8                      // the web display sends full frames above this
-	GameTickArea   = EventCanvasWidth * EventCanvasHeight / 32
+	GameHistoryWait = time.Second            // the consoles wait this long for the recent games
+	GameRest        = 320 * time.Millisecond // a selection rests before its scene follows
+	GamePaintAfter  = 160 * time.Millisecond // painting beside the page starts here
+	GameStillAt     = 4 * time.Second        // where the movement stands when animation is off
+	GameStills      = 24                     // 0.4 MB each
+	GameRegions     = 8                      // the web display sends full frames above this
+	GameTickArea    = EventCanvasWidth * EventCanvasHeight / 32
 
 	// A change of scene lands in short runs of tiles, right of the text.
 	GameTile       = 8
@@ -35,6 +36,49 @@ const (
 	GameGridDrop  = 26
 	GameGridPeak  = 92
 	GameGridCloud = 64
+)
+
+// The start page of Games. What it shares with the events has their sizes.
+const (
+	GameTileSize      = 216
+	GameTilesShown    = 7
+	GameTilePitch     = (Right - Left - GameTileSize) / (GameTilesShown - 1)
+	GameTileTop       = 716
+	GameTileRadius    = 14
+	GameRing          = 6
+	GameRingRest      = 2 // while the header has the keys
+	GameRingGap       = 4
+	GameRecentShelfY  = 690 // baseline of the heading above the tiles
+	GameTileIcon      = 44
+	GameTilePad       = 20
+	GameTileLine      = 36
+	GameTileNameTop   = 98 // first line of a name under the icon
+	GameTileLongTop   = 62 // and of a name that needs the room of the icon
+	GameTileLines     = 4
+	GameTileLabel     = 50 // height of the strip that names the save
+	GameTileLabelIcon = 28
+	GameTileLabelPad  = 14
+	GameTileLabelLeft = 52
+	GameTiles         = 20  // kept in memory, 0.5 MB each
+	GameTileDim       = 189 // of 256, the light of a tile without the focus
+
+	GameHeroBottom  = 640
+	GameTitleLines  = 3  // of a name that is too long for every size
+	GameDetailTight = 70 // under a title of two lines
+	GameNoteGap     = 66
+	GamePillHeight  = 50
+	GamePillLift    = 36 // from the baseline of the heading to the top
+	GamePillPad     = 22
+	GamePillIcon    = 18
+	GamePillLabel   = 12 // between the arrow and the name
+	GamePillGap     = 16
+	GameArrowsWidth = 84
+	GameArrowsInset = 6
+
+	GameCardTint     = 0.17 // how much accent a focused card takes
+	GameCardRest     = 0.08 // the same while the header has the keys
+	GameTileTint     = 0.1
+	GameTileIconRest = 0.75
 )
 
 const (
@@ -135,5 +179,6 @@ var (
 	GameWhite    = hex(0xffffff)
 	GameLamp     = hex(0xffce7a)
 	GameDoorGlow = hex(0xfff0c8)
+	GameTileBack = color.RGBA(hex(0x0b1428)) // behind box art and the name of a save
 	GameIconMark = color.RGBA(hex(0x142442))
 )
