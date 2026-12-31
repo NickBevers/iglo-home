@@ -141,6 +141,9 @@ func (g gameLibrary) addRecent(page *catalogPage, history games.RecentCatalog, p
 	for i, game := range available {
 		item := &page.gameHome.Rows[gamehome.Recent][i]
 		item.Note, item.Action = "Main save", "Choose where to start"
+		if version := versionLabel(game); version != "" {
+			item.Detail += ", " + version
+		}
 		if game.Save == games.EventSave {
 			item.Note, item.Save, item.EventSave = "Event save. Your main save stays as it is.", "Event save", true
 		} else if seen[[2]string{game.ID, string(games.EventSave)}] {
@@ -296,6 +299,15 @@ func (n *catalogNavigation) moveHome(route *catalogRoute, action input.Action, h
 		return next, headerDirection(action.Kind)
 	}
 	arrow := action.Kind == input.Up || action.Kind == input.Down || action.Kind == input.Left || action.Kind == input.Right
+	if !place.Search && state.Over(*place) {
+		handled = n.moveGroups(route, action)
+		state = route.page.gameHome // it can be another category
+		return header, handled
+	}
+	if len(state.Groups) > 1 && !place.Search && action.Kind == input.Back {
+		place.Level = gamehome.OnGroups
+		return header, true
+	}
 	if place.Search {
 		switch action.Kind {
 		case input.Right:
@@ -311,11 +323,27 @@ func (n *catalogNavigation) moveHome(route *catalogRoute, action input.Action, h
 	}
 	if state.Row(*place) == gamehome.Games {
 		if action.Kind == input.Up && state.FirstLine(*place) {
-			place.Search = !action.Repeat
+			switch {
+			case action.Repeat:
+			case len(state.Groups) > 1:
+				place.Level = gamehome.OnGroups
+			case state.Surprises():
+				place.Level = gamehome.OnSurprise
+			default:
+				place.Search = true
+			}
 			return header, true
 		}
 		first, end := state.Range(*place)
-		n.move(route, n.pace(action), func(focus int) int { return state.Step(focus, action.Kind) }, first, end)
+		action = n.pace(action)
+		if held := n.held - 1 - theme.GameLetterAfter; held > 0 && state.ByLetter() && (action.Kind == input.Up || action.Kind == input.Down) {
+			if held%theme.GameLetterEvery == 1 {
+				*place, route.letter = state.NextLetter(*place, action.Kind == input.Down)
+				route.focus = state.Index(*place)
+			}
+			return header, true
+		}
+		n.move(route, action, func(focus int) int { return state.Step(focus, action.Kind) }, first, end)
 		*place = state.Select(*place, route.focus)
 		return header, true
 	}

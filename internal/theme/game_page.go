@@ -21,6 +21,17 @@ const (
 	GamePageNoticeLine = 40
 	GamePageHeadGap    = 40 // between the name in the header and the date
 
+	GameVersionButton = 40 // from the title to the button with its version
+	GameVersionNote   = 154
+	GameVersionRoom   = 560 // for the name of a version
+
+	GameQuietHeight = 64
+	GameQuietRadius = 18
+	GameQuietIcon   = 34
+	GameQuietPad    = 24
+	GameQuietText   = 72 // from the left edge
+	GameQuietGap    = 26 // before the second text
+
 	GameListTitle       = 96
 	GameListTitleY      = 288
 	GameListLineTop     = 311 // under the longest letter of the title
@@ -42,4 +53,5 @@ const (
 	GameListBelow       = 946
 	GameListArrow       = 9 // half its width
 	GameListCountMargin = 24
+	GameListMark        = 28 // from the right edge of a row
 )

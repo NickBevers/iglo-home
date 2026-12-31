@@ -47,6 +47,7 @@ type System struct {
 type Page struct {
 	Games      []Game `json:"games"`
 	NextCursor string `json:"next_cursor"`
+	Grouped    bool   `json:"grouped"` // each entry is a game with all its files
 }
 
 type Game struct {
@@ -57,6 +58,10 @@ type Game struct {
 	HasCover  bool   `json:"has_cover"`
 	// Save is set on a recent entry for the event save.
 	Save Save `json:"save,omitempty"`
+	// Versions counts the files of a grouped entry, whose ID is the default one.
+	// Version is the label of the file with this ID.
+	Versions int    `json:"versions,omitempty"`
+	Version  string `json:"version,omitempty"`
 }
 
 type Launch struct {

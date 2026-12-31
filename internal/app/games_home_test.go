@@ -569,21 +569,25 @@ func (r eventRun) saysAt(left int, notice string) bool {
 
 // writtenAt looks for a line with its baseline from top to end.
 func (r eventRun) writtenAt(top, end, left int, ink color.RGBA, notice string) bool {
+	return r.writtenIn(theme.MinText, top, end, left, ink, notice)
+}
+
+func (r eventRun) writtenIn(size, top, end, left int, ink color.RGBA, notice string) bool {
 	fonts, err := text.New()
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	return written(fonts, r.screen.Snapshot(display.Bounds()), top, end, left, ink, notice)
+	return written(fonts, size, r.screen.Snapshot(display.Bounds()), top, end, left, ink, notice)
 }
 
-func written(fonts *text.Fonts, screen *image.RGBA, top, end, left int, ink color.RGBA, notice string) bool {
-	shown := screen.SubImage(image.Rect(left, 0, left+fonts.Width(theme.MinText, notice), end)).(*image.RGBA)
+func written(fonts *text.Fonts, size int, screen *image.RGBA, top, end, left int, ink color.RGBA, notice string) bool {
+	shown := screen.SubImage(image.Rect(left, 0, left+fonts.Width(size, notice), end)).(*image.RGBA)
 	for y := top; y < end; y++ {
 		want := image.NewRGBA(shown.Rect)
 		draw.Draw(want, want.Rect, shown, shown.Rect.Min, draw.Src)
-		fonts.Draw(want, image.Pt(left, y), theme.MinText, ink, notice)
+		fonts.Draw(want, image.Pt(left, y), size, ink, notice)
 		// Where the text is already, drawing it again changes only its edges.
-		changed, line := 0, want.SubImage(image.Rect(left, y-theme.MinText, shown.Rect.Max.X, y)).(*image.RGBA)
+		changed, line := 0, want.SubImage(image.Rect(left, y-size, shown.Rect.Max.X, y)).(*image.RGBA)
 		for at := line.Rect.Min; at.Y < line.Rect.Max.Y; at.Y++ {
 			for at.X = line.Rect.Min.X; at.X < line.Rect.Max.X; at.X++ {
 				if line.RGBAAt(at.X, at.Y) == ink && shown.RGBAAt(at.X, at.Y).G < ink.G-32 {

@@ -27,6 +27,13 @@ func (v *View) window() (first, end int) {
 		return 0, 0
 	}
 	shown, count := theme.EventCards, len(v.Rows[row])
+	if v.over() {
+		first = v.Place.at[Games] / theme.GameTilesShown * theme.GameTilesShown
+		if first >= count {
+			first = 0
+		}
+		return first, min(first+theme.GameGridRows*theme.GameTilesShown, count)
+	}
 	if row == Games {
 		first = v.Place.first * theme.GameTilesShown
 		return first, min(first+theme.GameGridRows*theme.GameTilesShown, count)
@@ -41,6 +48,15 @@ func (v *View) window() (first, end int) {
 	}
 	first = viewport.Reveal(first, at, at+1, shown, count)
 	return first, min(first+shown, count)
+}
+
+// Shown gives the row on screen and the part of it that the player can see.
+func (v *View) Shown() (row Row, first, end int) {
+	if row = v.row(); !v.shelf() {
+		return row, 0, len(v.Rows[row])
+	}
+	first, end = v.window()
+	return row, first, end
 }
 
 func (v *View) baseline() int {
@@ -66,7 +82,11 @@ func (v *View) place(position int) image.Rectangle {
 	if v.tiled() {
 		at := image.Pt(theme.Left+position*theme.GameTilePitch, theme.GameTileTop)
 		if v.row() == Games {
-			at = image.Pt(theme.Left+position%theme.GameTilesShown*theme.GameTilePitch, theme.GameGridTop+position/theme.GameTilesShown*theme.GameGridPitch)
+			top := theme.GameGridTop
+			if v.over() {
+				top = v.tilesTop()
+			}
+			at = image.Pt(theme.Left+position%theme.GameTilesShown*theme.GameTilePitch, top+position/theme.GameTilesShown*theme.GameGridPitch)
 		}
 		return image.Rectangle{Min: at, Max: at.Add(image.Pt(theme.GameTileSize, theme.GameTileSize))}
 	}
@@ -111,7 +131,7 @@ func (s *Screen) pills(view *View) (other, arrows image.Rectangle) {
 func (s *Screen) bar(view *View) image.Rectangle {
 	switch view.row() {
 	case Games:
-		if lines(len(view.Rows[Games])) <= theme.GameGridRows {
+		if view.over() || lines(len(view.Rows[Games])) <= theme.GameGridRows {
 			return image.Rectangle{}
 		}
 		return image.Rect(theme.GameScrollLeft, theme.GameGridTop, theme.GameScrollLeft+theme.GameScrollWidth, theme.GameGridBottom)

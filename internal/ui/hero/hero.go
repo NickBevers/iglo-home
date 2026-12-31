@@ -73,6 +73,34 @@ func (t Type) Button(dst *image.RGBA, at image.Point, accent color.RGBA, focused
 	return area, image.Pt(area.Max.X-theme.EventActionPad-theme.EventActionIcon/2, middle), ink
 }
 
+// Quiet is a small button with room for an icon in front. It gives its area, and
+// the middle and the colour for the icon.
+func (t Type) Quiet(dst *image.RGBA, at image.Point, accent color.RGBA, focused bool, label, more string) (area image.Rectangle, icon image.Point, ink color.RGBA) {
+	area = t.QuietArea(at, label, more)
+	first, second := theme.Text, theme.EventMuted
+	if ink = accent; focused {
+		first, second, ink = theme.EventInk, theme.EventInk, theme.EventInk
+		paint.Rounded(dst, area, theme.GameQuietRadius, accent)
+	} else {
+		paint.Outlined(dst, area, theme.GameQuietRadius, 1, theme.EventCardEdge, theme.EventCard)
+	}
+	middle := (area.Min.Y + area.Max.Y) / 2
+	baseline, left := t.Bold.CenteredBaseline(theme.EventLabelSize, middle, "R"), at.X+theme.GameQuietText
+	t.Bold.Draw(dst, image.Pt(left, baseline), theme.EventLabelSize, first, label)
+	if more != "" {
+		t.Regular.Draw(dst, image.Pt(left+t.Bold.Width(theme.EventLabelSize, label)+theme.GameQuietGap, baseline), theme.MinText, second, more)
+	}
+	return area, image.Pt(at.X+theme.GameQuietPad+theme.GameQuietIcon/2, middle), ink
+}
+
+func (t Type) QuietArea(at image.Point, label, more string) image.Rectangle {
+	width := theme.GameQuietText + t.Bold.Width(theme.EventLabelSize, label) + theme.GameQuietText - theme.GameQuietIcon
+	if more != "" {
+		width += theme.GameQuietGap + t.Regular.Width(theme.MinText, more)
+	}
+	return image.Rectangle{Min: at, Max: at.Add(image.Pt(width, theme.GameQuietHeight))}
+}
+
 // CardText writes a name and its detail beside the icon of a card.
 func (t Type) CardText(dst *image.RGBA, card image.Rectangle, name, detail string) {
 	left, width := card.Min.X+theme.EventCardTextLeft, theme.EventCardWidth-theme.EventCardTextLeft-theme.EventCardPad

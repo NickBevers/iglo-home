@@ -270,14 +270,14 @@ func (p okPress) saw(fonts *text.Fonts, launch string) bool {
 			top, says = top+theme.GamePageRow, "From the event save"
 		}
 		return focused(top, theme.EventCardHeight) &&
-			written(fonts, screen, top, top+theme.EventCardHeight, theme.Left+theme.EventCardTextLeft, theme.EventMuted, says)
+			written(fonts, theme.MinText, screen, top, top+theme.EventCardHeight, theme.Left+theme.EventCardTextLeft, theme.EventMuted, says)
 	}
 	var n int
 	fmt.Sscanf(point, "p%d", &n)
 	for row := range theme.GameListRows {
 		top := theme.GameListTop + row*theme.GameListRow
 		y := top + theme.GameListWhen
-		if focused(top, theme.GameListRowHeight) && written(fonts, screen, y, y+1, theme.Left+theme.GameListTextLeft, theme.EventMuted, pointTime(n).Format("Today 15:04")) {
+		if focused(top, theme.GameListRowHeight) && written(fonts, theme.MinText, screen, y, y+1, theme.Left+theme.GameListTextLeft, theme.EventMuted, pointTime(n).Format("Today 15:04")) {
 			return true
 		}
 	}

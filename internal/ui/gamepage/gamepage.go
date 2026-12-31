@@ -120,6 +120,12 @@ func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectang
 }
 
 func (s *Screen) renew(dst *image.RGBA, view *View, index int) image.Rectangle {
+	if index == len(view.Items) {
+		area := s.versionArea(view)
+		s.stage.Paint(dst, area)
+		s.drawVersion(dst, view)
+		return area
+	}
 	area := view.place(index)
 	s.stage.Paint(dst, area)
 	if view.List == "" {
@@ -185,30 +191,85 @@ func (s *Screen) drawGame(dst *image.RGBA, view *View) {
 	if view.EventSave {
 		meta = strings.TrimPrefix(meta+", event save", ", ")
 	}
-	y := theme.EventMetaY
-	s.hero.Meta(dst, image.Pt(theme.Left, y), view.accent(), s.fitMeta(meta))
+	s.hero.Meta(dst, image.Pt(theme.Left, theme.EventMetaY), view.accent(), s.fitMeta(meta))
 	size, lead, lines := s.hero.Title(view.Title, theme.EventTitleSizes, theme.GameTitleLines)
-	y += theme.EventTitleLead + size
+	y := theme.EventMetaY + theme.EventTitleLead + size
 	for i, line := range lines {
 		s.hero.Bold.Draw(dst, image.Pt(theme.Left, y+i*lead), size, theme.Text, line)
 	}
-	y += (len(lines)-1)*lead + theme.GamePageDetailGap
+	y += (len(lines) - 1) * lead
+	if view.HasVersions() {
+		s.drawVersion(dst, view)
+		s.drawVersionNote(dst, view, y+theme.GameVersionNote)
+		s.drawArt(dst, view)
+		return
+	}
+	y += theme.GamePageDetailGap
 	if len(lines) > 1 {
 		y += theme.GamePageDetailPair - theme.GamePageDetailGap
 	}
 	s.hero.Regular.Draw(dst, image.Pt(theme.Left, y), theme.SummarySize, theme.EventMuted,
 		hero.Fit(s.hero.Regular, theme.SummarySize, theme.EventTextWidth, view.Detail))
+	note := view.Note
 	if view.EventSave {
+		note = "Your main save stays as it is."
+	}
+	if note != "" {
 		y += theme.GamePageNoteGap
-		middle := image.Pt(theme.Left+theme.EventNoteIcon/2, y-theme.MinText/3)
-		s.stencil.Draw(dst, dst.Rect, gamescene.SaveIcon, middle, theme.EventNoteIcon, 0, theme.EventNote, theme.EventNote)
-		s.hero.Regular.Draw(dst, image.Pt(theme.Left+theme.EventNoteInset, y), theme.MinText, theme.EventNote, "Your main save stays as it is.")
+		s.drawNote(dst, y, note)
 	}
 	if view.Notice != "" {
 		for i, line := range hero.Wrap(s.hero.Regular, theme.MinText, theme.EventTextWidth, 2, view.Notice) {
 			s.hero.Regular.Draw(dst, image.Pt(theme.Left, y+theme.GamePageNoteGap+i*theme.GamePageNoticeLine), theme.MinText, theme.Pending, line)
 		}
 	}
+	s.drawArt(dst, view)
+}
+
+// drawNote writes one line about saves.
+func (s *Screen) drawNote(dst *image.RGBA, y int, note string) {
+	middle := image.Pt(theme.Left+theme.EventNoteIcon/2, y-theme.MinText/3)
+	s.stencil.Draw(dst, dst.Rect, gamescene.SaveIcon, middle, theme.EventNoteIcon, 0, theme.EventNote, theme.EventNote)
+	s.hero.Regular.Draw(dst, image.Pt(theme.Left+theme.EventNoteInset, y), theme.MinText, theme.EventNote,
+		hero.Fit(s.hero.Regular, theme.MinText, theme.EventTextWidth-theme.EventNoteInset, note))
+}
+
+func (s *Screen) versionLabel(view *View) string {
+	return hero.Fit(s.hero.Bold, theme.EventLabelSize, theme.GameVersionRoom, view.Version)
+}
+
+func (s *Screen) versionAt(view *View) image.Point {
+	size, lead, lines := s.hero.Title(view.Title, theme.EventTitleSizes, theme.GameTitleLines)
+	return image.Pt(theme.Left, theme.EventMetaY+theme.EventTitleLead+size+(len(lines)-1)*lead+theme.GameVersionButton)
+}
+
+func (s *Screen) versionArea(view *View) image.Rectangle {
+	return s.hero.QuietArea(s.versionAt(view), s.versionLabel(view), view.Versions)
+}
+
+// drawVersion draws the button that leads to the versions.
+func (s *Screen) drawVersion(dst *image.RGBA, view *View) {
+	_, middle, ink := s.hero.Quiet(dst, s.versionAt(view), view.accent(), view.onVersions() && view.focused(), s.versionLabel(view), view.Versions)
+	s.stencil.Draw(dst, dst.Rect, gamescene.VersionsIcon, middle, theme.GameQuietIcon, 0, ink, ink)
+}
+
+// drawVersionNote writes an error, or what the player should know of the saves,
+// or else what the page is doing.
+func (s *Screen) drawVersionNote(dst *image.RGBA, view *View, y int) {
+	switch {
+	case view.Notice != "":
+		for i, line := range hero.Wrap(s.hero.Regular, theme.MinText, theme.EventTextWidth, 2, view.Notice) {
+			s.hero.Regular.Draw(dst, image.Pt(theme.Left, y+i*theme.GamePageNoticeLine), theme.MinText, theme.Pending, line)
+		}
+	case view.Note != "":
+		s.drawNote(dst, y, view.Note)
+	default:
+		s.hero.Regular.Draw(dst, image.Pt(theme.Left, y), theme.MinText, theme.EventMuted,
+			hero.Fit(s.hero.Regular, theme.MinText, theme.EventTextWidth, view.Detail))
+	}
+}
+
+func (s *Screen) drawArt(dst *image.RGBA, view *View) {
 	if view.Art != nil {
 		area := view.artArea()
 		paint.Rounded(dst, area, theme.GamePageArtRadius+theme.GamePageArtRing, theme.EventInk)
@@ -329,8 +390,14 @@ func (s *Screen) drawRow(dst *image.RGBA, view *View, index int) {
 	if item.Detail == "" {
 		name = s.hero.Bold.CenteredBaseline(theme.EventLabelSize+2, middle.Y, "R")
 	}
+	when := room
+	if item.Mark != "" {
+		width := s.hero.Bold.Width(theme.MinText, item.Mark)
+		s.hero.Bold.Draw(dst, image.Pt(row.Max.X-theme.GameListMark-width, name), theme.MinText, view.accent(), item.Mark)
+		room = row.Max.X - theme.GameListMark - width - theme.GameListCountMargin - left
+	}
 	s.hero.Bold.Draw(dst, image.Pt(left, name), theme.EventLabelSize+2, theme.Text, hero.Fit(s.hero.Bold, theme.EventLabelSize+2, room, item.Name))
-	s.hero.Regular.Draw(dst, image.Pt(left, row.Min.Y+theme.GameListWhen), theme.MinText, theme.EventMuted, hero.Fit(s.hero.Regular, theme.MinText, room, item.Detail))
+	s.hero.Regular.Draw(dst, image.Pt(left, row.Min.Y+theme.GameListWhen), theme.MinText, theme.EventMuted, hero.Fit(s.hero.Regular, theme.MinText, when, item.Detail))
 }
 
 func (s *Screen) plan(view *View) dialog.Layout {
@@ -377,6 +444,9 @@ func keys(view *View) []hints.Hint {
 	case len(view.Items) == 0 || view.Opening:
 		return []hints.Hint{back}
 	}
+	if view.onVersions() {
+		return []hints.Hint{{Key: "OK", Action: "Choose a version"}, {Key: "Down", Action: view.Items[0].Name}, back}
+	}
 	var all []hints.Hint
 	if len(view.Items) > 1 {
 		move := hints.Hint{Key: "Arrows", Action: "Move"}
@@ -385,7 +455,13 @@ func keys(view *View) []hints.Hint {
 		}
 		all = append(all, move)
 	}
-	return append(all, hints.Hint{Key: "OK", Action: view.Items[view.selected()].Action}, back)
+	if view.HasVersions() && view.selected() < theme.GamePageColumns {
+		all = append(all, hints.Hint{Key: "Up", Action: "Versions"})
+	}
+	if action := view.Items[view.selected()].Action; action != "" {
+		all = append(all, hints.Hint{Key: "OK", Action: action})
+	}
+	return append(all, back)
 }
 
 func blend(a, b color.RGBA, part float64) color.RGBA {

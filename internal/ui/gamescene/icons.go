@@ -31,6 +31,8 @@ const (
 	ClockIcon
 	ArrowIcon
 	RefreshIcon
+	VersionsIcon
+	DiceIcon
 	icons
 )
 
@@ -88,9 +90,11 @@ var shapes = [icons][]shape{
 	SearchIcon: {body(stroke(5, arc(26, 26, 16.5, 0, 2*math.Pi)...), stroke(5, point{39, 39}, point{52, 52}))},
 	SaveIcon: {body(stroke(4.5, point{10, 7.5}, point{40, 7.5}, point{50, 17.5}, point{50, 52.5}, point{10, 52.5}, point{10, 7.5}),
 		stroke(4.5, point{20, 7.5}, point{20, 25}, point{40, 25}, point{40, 7.5}), stroke(4.5, point{20, 52.5}, point{20, 35}, point{40, 35}, point{40, 52.5}))},
-	ClockIcon:   {body(stroke(4.5, arc(30, 30, 22, 0, 2*math.Pi)...), stroke(4.5, point{30, 17}, point{30, 30}, point{40, 35}))},
-	RefreshIcon: {body(stroke(6, arc(31, 31, 21, -2.45, math.Pi+.05)...), [][]point{{{5, 7}, {24, 17}, {9, 25}}})},
-	ArrowIcon:   {body(stroke(6, point{7.5, 30}, point{50, 30}), stroke(6, point{32.5, 12.5}, point{50, 30}, point{32.5, 47.5}))},
+	ClockIcon:    {body(stroke(4.5, arc(30, 30, 22, 0, 2*math.Pi)...), stroke(4.5, point{30, 17}, point{30, 30}, point{40, 35}))},
+	RefreshIcon:  {body(stroke(6, arc(31, 31, 21, -2.45, math.Pi+.05)...), [][]point{{{5, 7}, {24, 17}, {9, 25}}})},
+	VersionsIcon: {body(frame(20, 20, 32.5, 32.5, 4.5), stroke(4.5, point{40, 10}, point{12.5, 10}, point{8.5, 11.5}, point{7.5, 15}, point{7.5, 40}))},
+	DiceIcon:     {body(frame(7.5, 7.5, 45, 45, 4.5), circle(20, 20, 4), circle(40, 20, 4), circle(30, 30, 4), circle(20, 40, 4), circle(40, 40, 4))},
+	ArrowIcon:    {body(stroke(6, point{7.5, 30}, point{50, 30}), stroke(6, point{32.5, 12.5}, point{50, 30}, point{32.5, 47.5}))},
 }
 
 func join(sets ...[][]point) (all [][]point) {
@@ -171,6 +175,13 @@ func stroke(width float64, points ...point) (outlines [][]point) {
 		outlines = append(outlines, []point{{q.x + nx, q.y + ny}, {p.x + nx, p.y + ny}, {p.x - nx, p.y - ny}, {q.x - nx, q.y - ny}})
 	}
 	return outlines
+}
+
+// frame is the outline of a square with small corners.
+func frame(x, y, w, h, width float64) [][]point {
+	const cut = 3
+	return stroke(width, point{x + cut, y}, point{x + w - cut, y}, point{x + w, y + cut}, point{x + w, y + h - cut}, point{x + w - cut, y + h},
+		point{x + cut, y + h}, point{x, y + h - cut}, point{x, y + cut}, point{x + cut, y})
 }
 
 // Stencil draws icons. It reuses its buffers and belongs to one goroutine.

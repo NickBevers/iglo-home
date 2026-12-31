@@ -54,6 +54,13 @@ type State struct {
 	Part  int  // where the part that loaded last begins
 	// Names are those of all consoles, which share one size.
 	Names []string
+	// Groups are the categories of the console, nil for a list without any. The
+	// grid has the games of the one at Group.
+	Groups  []Group
+	Group   int
+	Loading bool           // its games are on their way
+	Failed  bool           // they did not come
+	Look    gamescene.Look // of the console
 }
 
 // NearEnd says that the next part is worth loading. The one that loaded last has
@@ -88,11 +95,20 @@ func (s *State) total(row Row) string {
 	more := tile || s.More
 	switch {
 	case more && s.Total > count:
-		return strconv.Itoa(s.Total)
+		return Number(s.Total)
 	case more:
-		return strconv.Itoa(count) + "+"
+		return Number(count) + "+"
 	}
-	return strconv.Itoa(count)
+	return Number(count)
+}
+
+// Number writes a count with a comma for the thousands.
+func Number(count int) string {
+	digits := strconv.Itoa(count)
+	for at := len(digits) - 3; at > 0; at -= 3 {
+		digits = digits[:at] + "," + digits[at:]
+	}
+	return digits
 }
 
 // Found says how many matches a search has.
@@ -112,6 +128,7 @@ func (s *State) Found() string {
 // The zero value opens on the first recent game.
 type Place struct {
 	Search bool // Search in the header has the keys
+	Level  Level
 	row    Row
 	at     [rows]int
 	keys   [rows]string
@@ -124,6 +141,9 @@ func (p Place) At(row Row) int { return p.at[row] }
 
 // Row is the one on screen. The row that the player left may be empty now.
 func (s *State) Row(p Place) Row {
+	if s.Groups != nil {
+		return Games
+	}
 	for row := Choices; row < rows; row++ {
 		if len(s.Rows[row]) > 0 {
 			return row
@@ -146,7 +166,7 @@ func (s *State) Selected(p Place) *Item {
 // Index is the selection among the entries of the page. Search comes first,
 // then the rows from top to bottom.
 func (s *State) Index(p Place) int {
-	if p.Search {
+	if p.Search || s.Groups != nil && len(s.Rows[Games]) == 0 {
 		return 0
 	}
 	first, _ := s.Range(p)
@@ -178,6 +198,11 @@ func (s *State) Follow(p Place) Place {
 		}
 		p.at[row] = min(p.at[row], len(items)-1)
 		p.keys[row] = items[p.at[row]].Key
+	}
+	if s.Groups != nil && len(s.Rows[Games]) == 0 {
+		p.Level = OnGroups
+	} else if len(s.Groups) == 1 && p.Level == OnGroups {
+		p.Level = InGames // one category needs no names
 	}
 	p = s.reveal(p)
 	if !s.Partial {
