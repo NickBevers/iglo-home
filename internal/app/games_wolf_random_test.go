@@ -20,10 +20,10 @@ import (
 // Two of these at once leave a line that says so.
 const oneAtATime = `cd "$(dirname "$0")"
 trap 'exit 0' TERM
-for other in running.*; do
-	[ -e "$other" ] && kill -0 "${other#running.}" 2>/dev/null && echo "two $*" >> calls
-done
 : > "running.$$"
+for other in running.*; do
+	[ "$other" != "running.$$" ] && [ -e "$other" ] && kill -0 "${other#running.}" 2>/dev/null && echo "two $*" >> calls
+done
 echo "$*" >> calls
 end() { rm -f "running.$$"; exit "$1"; }
 for i in $(cat wait); do sleep .02; done
