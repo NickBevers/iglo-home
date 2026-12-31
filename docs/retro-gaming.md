@@ -2,12 +2,14 @@
 
 ## TV flow
 
-1. Open Games and choose a console in a horizontal carousel with hardware photos and console marks. Use the same header, text scale, focus outline and couch-safe spacing as Films and series. Left and Right scroll the carousel. Up reaches Search and Down restores the selected console.
+1. Open Games on Recently played, with the consoles one press Down. Left and Right browse a row. Up returns to the row above, and from the first row to Search. Both rows keep their place, also after a game. With nothing played yet the page opens on the consoles.
 2. Browse a left-aligned cover grid with a fallback tile for missing art. Search from a console to filter it, or from the picker to search all games. Reuse the TV keyboard and update results as the query changes. Keep focus on the keyboard while the list updates, cancel stale loads and label cross-console results with their console.
 3. Press OK on a game to start it. Preserve its game ID, current focus, search query and scroll. Feed the selected game to the server launcher, then give Moonlight the TV for the stream.
-4. Press Plus and Minus together in RetroArch to quit the whole game and flush normal saves. After the stream ends, restore the selected tile or search result. Back from search returns to its source, Back from a console returns to the picker, and Back from the picker returns to the dashboard. Test the TV remote and the 8BitDo from the couch.
+4. Press Plus and Minus together in RetroArch to quit the whole game and flush normal saves. After the stream ends, restore the selected tile or search result. Back from search returns to its source, Back from a console returns to the start page, and Back from there returns to the dashboard. Test the TV remote and the 8BitDo from the couch.
 
-The first card in the console row opens **Recently played**. Games appear in the order they were last started on this TV. A game shows once for its main save and once for its event save, marked **Event save**. OK opens the choices for that save. The last row, **Remove from Recently played**, asks first and keeps every save and checkpoint. Back returns to the console picker.
+Recently played shows box art in the order in which the games were last started on this TV. A game shows once for its main save and once for its event save. When both are there, each tile names its save. The consoles wait one second for this list. After that they show first, and the games come in above them without moving the focus. OK opens the choices for that save. The last row, **Remove from Recently played**, asks first and keeps every save and checkpoint.
+
+`internal/ui/gamehome` draws the page over a scene from `internal/ui/gamescene`. A console has its own scene and colours. A game uses the scene of its console in the colours of its box art. With Animated background off the scene stands still and follows once the selection rests.
 
 **Game autosave** saves a checkpoint every minute. GameCube has no checkpoints. A game resumed from a checkpoint always keeps saving, also with the setting off.
 

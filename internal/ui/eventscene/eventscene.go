@@ -8,10 +8,10 @@ import (
 	"image"
 	"image/color"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/hero"
 	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
@@ -81,7 +81,8 @@ type View struct {
 }
 
 type Screen struct {
-	fonts, bold *text.Fonts
+	hero        hero.Type
+	fonts, bold *text.Fonts // those of hero
 	stills      [looks]*image.RGBA
 	still       *image.RGBA
 	accent      color.RGBA
@@ -96,15 +97,11 @@ type Screen struct {
 }
 
 func New() (*Screen, error) {
-	fonts, err := text.New()
+	shared, err := hero.New()
 	if err != nil {
 		return nil, err
 	}
-	bold, err := text.NewBold()
-	if err != nil {
-		return nil, err
-	}
-	s := &Screen{fonts: fonts, bold: bold}
+	s := &Screen{hero: shared, fonts: shared.Regular, bold: shared.Bold}
 	s.drawDigits()
 	return s, nil
 }
@@ -212,14 +209,14 @@ func (s *Screen) drawEvent(dst *image.RGBA, view View, event Event) []image.Rect
 	if members := view.members(groupOf(event)); len(members) > 1 {
 		meta = fmt.Sprintf("Event %d of %d", slices.Index(members, view.Selected)+1, len(members))
 	}
-	s.drawMeta(dst, image.Pt(theme.Left, y), meta)
-	size, lead, lines := s.title(event.Title)
+	s.hero.Meta(dst, image.Pt(theme.Left, y), s.accent, meta)
+	size, lead, lines := s.hero.Title(event.Title, 2)
 	y += theme.EventTitleLead + size
 	for i, line := range lines {
 		s.bold.Draw(dst, image.Pt(theme.Left, y+i*lead), size, theme.Text, line)
 	}
 	y += (len(lines)-1)*lead + theme.EventDetailGap
-	for i, line := range wrap(s.fonts, theme.SummarySize, theme.EventTextWidth, 2, event.Detail) {
+	for i, line := range hero.Wrap(s.fonts, theme.SummarySize, theme.EventTextWidth, 2, event.Detail) {
 		if i > 0 {
 			y += theme.EventDetailLine
 		}
@@ -229,40 +226,12 @@ func (s *Screen) drawEvent(dst *image.RGBA, view View, event Event) []image.Rect
 	if view.Step == Browse && view.Notice != "" {
 		s.icon(dst, save, image.Pt(theme.Left+theme.EventNoteIcon/2, y-theme.MinText/3), theme.EventNoteIcon, 0, theme.EventNote)
 		s.fonts.Draw(dst, image.Pt(theme.Left+theme.EventNoteInset, y), theme.MinText, theme.EventNote,
-			s.fonts.Fit(theme.MinText, theme.EventTextWidth-theme.EventNoteInset, view.Notice))
+			hero.Fit(s.fonts, theme.MinText, theme.EventTextWidth-theme.EventNoteInset, view.Notice))
 	}
 	y += theme.EventActionGap
-	const action = "Review event"
-	width := s.bold.Width(theme.EventLabelSize, action)
-	button := image.Rect(theme.Left, y, theme.Left+width+3*theme.EventActionPad+theme.EventActionIcon, y+theme.EventActionHeight)
-	ink := theme.EventInk
-	if view.Remote == OnRow {
-		paint.Rounded(dst, button, theme.EventButtonRadius, s.accent)
-	} else {
-		ink = s.accent
-		paint.Outlined(dst, button, theme.EventButtonRadius, theme.EventCardBorder, theme.EventCardEdge, theme.EventCard)
-	}
-	middle := (button.Min.Y + button.Max.Y) / 2
-	s.bold.Draw(dst, image.Pt(button.Min.X+theme.EventActionPad, s.bold.CenteredBaseline(theme.EventLabelSize, middle, "R")),
-		theme.EventLabelSize, ink, action)
-	s.icon(dst, arrow, image.Pt(button.Max.X-theme.EventActionPad-theme.EventActionIcon/2, middle), theme.EventActionIcon, 0, ink)
+	button, middle, ink := s.hero.Button(dst, image.Pt(theme.Left, y), s.accent, view.Remote == OnRow, "Review event")
+	s.icon(dst, arrow, middle, theme.EventActionIcon, 0, ink)
 	return []image.Rectangle{image.Rect(theme.Left, 0, theme.Left+theme.EventTextWidth, button.Max.Y), image.Rect(0, 0, theme.Width, theme.HeaderBaseline+theme.HeaderSpacing)}
-}
-
-// title picks the largest size that shows the whole name.
-func (s *Screen) title(name string) (size, lead int, lines []string) {
-	for _, option := range theme.EventTitleSizes {
-		size, lead = option.Size, option.Line
-		lines = s.bold.Wrap(size, theme.EventTextWidth, name)
-		fits := len(lines) <= option.Lines
-		for _, line := range lines {
-			fits = fits && s.bold.Width(size, line) <= theme.EventTextWidth
-		}
-		if fits {
-			return size, lead, lines
-		}
-	}
-	return size, lead, wrap(s.bold, size, theme.EventTextWidth, 2, name)
 }
 
 func (s *Screen) drawShelf(dst *image.RGBA, view View) []image.Rectangle {
@@ -282,17 +251,7 @@ func (s *Screen) drawShelf(dst *image.RGBA, view View) []image.Rectangle {
 	if count > theme.EventCards {
 		// The arrows show on which side more events wait.
 		y, side := theme.EventShelfY-theme.EventChevron, theme.EventChevron
-		for _, more := range [...]struct {
-			x, turn int
-			shown   bool
-		}{{theme.Right - 5*side, -side, first > 0}, {theme.Right - side, side, first+theme.EventCards < count}} {
-			ink := theme.EventCardEdge
-			if more.shown {
-				ink = s.accent
-			}
-			paint.Stroke(dst, image.Pt(more.x-more.turn/2, y-side), image.Pt(more.x+more.turn/2, y), theme.EventCardBorder+1, ink)
-			paint.Stroke(dst, image.Pt(more.x+more.turn/2, y), image.Pt(more.x-more.turn/2, y+side), theme.EventCardBorder+1, ink)
-		}
+		hero.Chevrons(dst, theme.Right, theme.EventShelfY, s.accent, first > 0, first+theme.EventCards < count)
 		covered = append(covered, image.Rect(theme.Right-7*side, y-2*side, theme.Right, y+2*side))
 	}
 	for i := first; i < min(first+theme.EventCards, count); i++ {
@@ -317,51 +276,11 @@ func (s *Screen) drawCard(dst *image.RGBA, card image.Rectangle, event Event, ch
 	middle := (card.Min.Y + card.Max.Y) / 2
 	s.stencil.draw(dst, card, iconOf(event), image.Pt(card.Min.X+theme.EventCardPad+theme.EventCardIcon/2, middle),
 		theme.EventCardIcon, tilt, colours.Accent, colours.Mark, 255)
-	left, width := card.Min.X+theme.EventCardTextLeft, theme.EventCardWidth-theme.EventCardTextLeft-theme.EventCardPad
-	titles := wrap(s.bold, theme.EventLabelSize+2, width, 2, event.Title)
-	details := wrap(s.fonts, theme.MinText, width, theme.EventCardLines-len(titles), event.Detail)
-	y := middle - (len(titles)+len(details))*theme.EventCardLine/2 + theme.MinText
-	for _, line := range titles {
-		s.bold.Draw(dst, image.Pt(left, y), theme.EventLabelSize+2, theme.Text, line)
-		y += theme.EventCardLine
-	}
-	for _, line := range details {
-		s.fonts.Draw(dst, image.Pt(left, y), theme.MinText, theme.EventMuted, line)
-		y += theme.EventCardLine
-	}
+	s.hero.CardText(dst, card, event.Title, event.Detail)
 }
 
 func (s *Screen) icon(dst *image.RGBA, shape icon, middle image.Point, size, angle float64, ink color.RGBA) {
 	s.stencil.draw(dst, dst.Bounds(), shape, middle, size, angle, ink, ink, 255)
-}
-
-func (s *Screen) metaWidth(label string) (width int) {
-	for _, r := range label {
-		width += s.bold.Width(theme.MinText, string(r)) + theme.EventMetaTracking
-	}
-	return width
-}
-
-// drawMeta writes small capitals with some air between them.
-func (s *Screen) drawMeta(dst *image.RGBA, at image.Point, label string) {
-	for _, r := range strings.ToUpper(label) {
-		s.bold.Draw(dst, at, theme.MinText, s.accent, string(r))
-		at.X += s.bold.Width(theme.MinText, string(r)) + theme.EventMetaTracking
-	}
-}
-
-// wrap keeps a number of lines and ends the last one with an ellipsis when
-// something is left out.
-func wrap(fonts *text.Fonts, size, width, limit int, label string) []string {
-	lines := fonts.Wrap(size, width, label)
-	if len(lines) > limit {
-		lines[limit-1] = strings.Join(lines[limit-1:], " ")
-		lines = lines[:limit]
-	}
-	for i := range lines {
-		lines[i] = fonts.Fit(size, width, lines[i])
-	}
-	return lines
 }
 
 func overlaps(area image.Rectangle, covered []image.Rectangle) bool {

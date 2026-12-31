@@ -22,6 +22,7 @@ const (
 	SettingsGearGap      = 24
 	SectionHeaderRight   = Right
 	SectionClockSlot     = 108
+	SectionClockReach    = 12 // how far a wide time like 00:00 paints past its slot
 	SectionHomeRight     = SectionHeaderRight - SectionClockSlot - SettingsGearGap
 	SectionHomeLeft      = SectionHomeRight - SettingsGearSize
 	SectionGearRight     = SectionHomeLeft - SettingsGearGap

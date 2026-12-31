@@ -86,9 +86,9 @@ func breakLines(measure func(string) int, width int, label string, tight bool) (
 }
 
 func (s *Screen) blocks(view View, width, size, lineHeight int, tight bool) (blocks []block) {
-	for _, line := range breakLines(s.metaWidth, width, strings.ToUpper(view.Title), tight) {
+	for _, line := range breakLines(s.hero.MetaWidth, width, strings.ToUpper(view.Title), tight) {
 		blocks = append(blocks, block{theme.EventDialogMetaH, func(dst *image.RGBA, area image.Rectangle) {
-			s.drawMeta(dst, image.Pt(area.Min.X, area.Min.Y+theme.MinText), line)
+			s.hero.Meta(dst, image.Pt(area.Min.X, area.Min.Y+theme.MinText), s.accent, line)
 		}})
 	}
 	gap := func(height int) { blocks = append(blocks, block{height: height}) }
