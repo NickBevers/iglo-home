@@ -19,6 +19,32 @@ import (
 type gameMemory struct {
 	mu       sync.Mutex
 	consoles map[string]consoleMemory
+	counts   map[string]int // games, where the service counts files
+}
+
+func (m *gameMemory) count(system string, list []games.Category) {
+	if m == nil || len(list) == 0 {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.counts == nil {
+		m.counts = make(map[string]int)
+	}
+	m.counts[system] = list[0].Count
+}
+
+// games is the count on the card of a console. It is the one inside, once that
+// is known.
+func (m *gameMemory) games(system games.System) int {
+	if m != nil {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if count, ok := m.counts[system.ID]; ok {
+			return count
+		}
+	}
+	return system.Count
 }
 
 type consoleMemory struct {
@@ -86,6 +112,7 @@ func (g gameLibrary) browse(system string) catalogLoader {
 			page.addRefresh(system, err)
 			return page, nil
 		}
+		g.memory.count(system, list)
 		groups := &gameGroups{library: g, system: system, list: list, loaded: map[int]catalogPage{}, places: map[int]gamehome.Place{}}
 		memory := g.memory.recall(system)
 		for i, category := range list {
@@ -128,6 +155,27 @@ func (g *gameGroups) show(page catalogPage, err error) catalogPage {
 	page.groups, page.notice = g, notice
 	g.dress(page.gameHome)
 	return page
+}
+
+// renew forgets what the console had before its games changed. The place stays
+// with the ID of its category. It is false when that category is gone.
+func (g *gameGroups) renew(list []games.Category) (stays bool) {
+	places, at := map[int]gamehome.Place{}, 0
+	for i, category := range list {
+		if old := slices.IndexFunc(g.list, func(c games.Category) bool { return c.ID == category.ID }); old >= 0 {
+			if place, ok := g.places[old]; ok {
+				places[i] = place
+			}
+			if old == g.at {
+				at, stays = i, true
+			}
+		}
+	}
+	for _, page := range g.loaded {
+		page.more.end()
+	}
+	g.list, g.at, g.places, g.loaded = list, at, places, map[int]catalogPage{}
+	return stays
 }
 
 // blank is a category whose games are on their way.
@@ -199,9 +247,17 @@ func (r *catalogRoute) turnGroup(step int) {
 
 func (r *catalogRoute) setGroup(page catalogPage, place gamehome.Place) {
 	r.page = page
-	r.place = page.gameHome.Follow(place)
+	r.place = page.level(page.gameHome.Follow(place))
 	r.focus = page.gameHome.Index(r.place)
 	r.rows = rowsOf(page.entries)
+}
+
+// level keeps the remote off the names when there is only one.
+func (p *catalogPage) level(place gamehome.Place) gamehome.Place {
+	if len(p.groups.list) == 1 && place.Level == gamehome.OnGroups && len(p.gameHome.Rows[gamehome.Games]) > 0 {
+		place.Level = gamehome.InGames
+	}
+	return place
 }
 
 // wantsGroup says that the games of the category still have to be asked for.

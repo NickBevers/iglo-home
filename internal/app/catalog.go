@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/display"
+	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
@@ -59,13 +60,17 @@ type catalogPage struct {
 	// reloadOnReturn loads the page again when a page above it closes.
 	reloadOnReturn bool
 	wait           pageWait
-	more           *gameMore   // the rest of a long list of games
-	groups         *gameGroups // the categories of a console
-	restart        bool        // this part of a list replaces what came before
+	more           *gameMore        // the rest of a long list of games
+	groups         *gameGroups      // the categories of a console
+	restart        bool             // this part of a list replaces what came before
+	categories     []games.Category // and these are the categories now
 	// closes drops this many pages, this one included, and loads the one then
 	// on top again.
 	closes int
 	below  *openPage // takes the place of the one then on top
+	// outdate gives the page of a game without what a game or a change can have
+	// made old. It is false when nothing on it is.
+	outdate func() (catalogPage, bool)
 	// retry marks the page of a failed load. The next one starts afresh.
 	retry bool
 	// confirms marks a page that changes a save. It ignores OK for a moment,
@@ -556,6 +561,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	load := func() {
 		stopSearch()
+		if page := &current().page; page.outdate != nil {
+			if old, ok := page.outdate(); ok {
+				old.notice, old.wait, old.outdate = page.notice, page.wait, page.outdate
+				*page = old
+			}
+		}
 		current().page.more.end()
 		switchingTab = false
 		schedule(0)
@@ -830,7 +841,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			before := gameView()
 			route.addMore(result.page, result.err)
 			tiles.next(tileCtx, route)
-			if err := present(homeScreen.Grow(c.frame, before, gameView())...); err != nil {
+			if result.err == nil && result.page.restart {
+				err = paint() // every tile can stand for another game
+			} else {
+				err = present(homeScreen.Grow(c.frame, before, gameView())...)
+			}
+			if err != nil {
 				return false, err
 			}
 			if sceneAt == nil {

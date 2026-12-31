@@ -50,6 +50,15 @@ func (v *View) window() (first, end int) {
 	return first, min(first+shown, count)
 }
 
+// Shown gives the row on screen and the part of it that the player can see.
+func (v *View) Shown() (row Row, first, end int) {
+	if row = v.row(); !v.shelf() {
+		return row, 0, len(v.Rows[row])
+	}
+	first, end = v.window()
+	return row, first, end
+}
+
 func (v *View) baseline() int {
 	if v.tiled() {
 		return theme.GameRecentShelfY

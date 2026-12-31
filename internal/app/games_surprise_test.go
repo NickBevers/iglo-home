@@ -133,7 +133,7 @@ func TestHeldArrowGoesByLetter(t *testing.T) {
 func TestShortListGoesByRow(t *testing.T) {
 	r := startGroups(t, testGroups(70))
 	r.rest()
-	r.hold(input.Down, 8)
+	r.hold(input.Down, 14) // more than there are rows, so a lost repeat does not matter
 	r.selects("all63")
 	r.finish()
 }

@@ -44,7 +44,17 @@ type gameExtras struct {
 	missed      bool            // an answer failed or came too late
 	versions    *games.Versions // nil without an answer
 	asked       bool            // versions came just now
+	old         bool            // versions came before a game or a change, and the next answer is on its way
 	looking     bool            // the first answer is on its way, so Remove has no place yet
+}
+
+// outdated keeps the names of the versions and nothing about their saves.
+func (e gameExtras) outdated() gameExtras {
+	if e.asked, e.old = false, true; e.versions != nil {
+		list := *e.versions
+		list.Known, e.versions = false, &list
+	}
+	return e
 }
 
 // extras asks for everything at once. A failed or late answer must never stop a
@@ -62,11 +72,11 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 	found.checkpoints, found.missed, found.looking = nil, false, false
 	source, grouped := g.catalog.(games.VersionCatalog)
 	grouped = grouped && save == games.MainSave && !found.asked
-	if found.asked = false; grouped && found.versions != nil {
+	if grouped {
 		// Without a new answer nobody knows what a game has just saved.
-		old := *found.versions
-		old.Known, found.versions = false, &old
+		found = found.outdated()
 	}
+	found.asked, found.old = false, false
 	results := make(chan func(), 4)
 	ask := func(fetch func() func()) { go func() { results <- fetch() }() }
 	// An older service does not have all of them, and that is no failure.
@@ -97,7 +107,7 @@ func (g gamesScreen) extras(ctx context.Context, game games.Game, save games.Sav
 	if grouped {
 		asked++
 		ask(func() func() {
-			list, err := source.Versions(ctx, game.ID)
+			list, err := settledVersions(ctx, source, game.ID)
 			return func() {
 				if !failed(err) {
 					found.versions = &list

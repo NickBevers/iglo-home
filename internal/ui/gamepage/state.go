@@ -4,6 +4,7 @@ package gamepage
 
 import (
 	"image/color"
+	"math"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
@@ -120,6 +121,14 @@ func (v *View) rows() int {
 		return theme.GameListRows - 1
 	}
 	return theme.GameListRows
+}
+
+// Shown is the part of the items on screen. Only a list can have more than fit.
+func (v *View) Shown() (first, end int) {
+	if v.List == "" || v.Dialog != nil {
+		return 0, math.MaxInt
+	}
+	return v.First, v.end()
 }
 
 func (v *View) end() int { return min(v.First+v.rows(), len(v.Items)) }

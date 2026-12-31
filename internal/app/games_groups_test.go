@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 )
 
 // groupFixture is a service that sorts its games by category. The first game of
@@ -35,8 +39,11 @@ type groupState struct {
 	versions   map[string]games.Versions // by the ID of any file
 	holdFile   chan struct{}             // until then Versions gives no answer
 	failFile   error
-	refuse     error    // for a choice
-	random     []string // the games that come next
+	lookups    int               // for the versions of a game
+	refuse     error             // for a choice
+	holdChoice chan struct{}     // until then the service has no choice
+	titles     map[string]string // that changed, by game
+	random     []string          // the games that come next
 	holdRandom chan struct{}
 	files      []string // the IDs that the lookups got
 }
@@ -101,6 +108,9 @@ func (f groupFixture) Grouped(_ context.Context, system, category, query, cursor
 			for i := range known.Count {
 				game := groupGame(system, known, i)
 				game.Versions = max(1, len(f.versions[game.ID].List))
+				if title := f.titles[game.ID]; title != "" {
+					game.Title = title
+				}
 				all = append(all, game)
 			}
 		}
@@ -116,6 +126,7 @@ func (f groupFixture) Grouped(_ context.Context, system, category, query, cursor
 func (f groupFixture) Versions(ctx context.Context, id string) (games.Versions, error) {
 	f.mu.Lock()
 	hold := f.holdFile
+	f.lookups++
 	f.mu.Unlock()
 	if hold != nil {
 		select {
@@ -127,8 +138,8 @@ func (f groupFixture) Versions(ctx context.Context, id string) (games.Versions, 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	list, ok := f.versions[id]
-	if !ok && f.failFile == nil {
-		return list, games.ErrNoRoute
+	if !ok {
+		list = games.Versions{Start: id, Known: true} // the game has one file
 	}
 	list.List = slices.Clone(list.List)
 	return list, f.failFile
@@ -180,6 +191,12 @@ func (f groupFixture) Random(ctx context.Context, system, category string) (game
 // ChooseVersion makes the file the one to start, like the service.
 func (f groupFixture) ChooseVersion(_ context.Context, id string) error {
 	f.calls <- "choose " + id
+	f.mu.Lock()
+	hold := f.holdChoice
+	f.mu.Unlock()
+	if hold != nil {
+		<-hold
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.refuse != nil {
@@ -374,6 +391,106 @@ func TestChangedListStartsAgain(t *testing.T) {
 		t.Errorf("requests: %q", got)
 	}
 	r.finish()
+}
+
+// The tiles in view can stand for other games now.
+func TestChangedListIsDrawnAgain(t *testing.T) {
+	f := testGroups(150)
+	r := startGroups(t, f)
+	r.rest()
+	hold := make(chan struct{})
+	f.change(func(s *groupState) {
+		s.epoch++
+		s.hold["all/1-48"] = hold
+		s.titles = map[string]string{}
+		for i := range 150 {
+			s.titles[fmt.Sprint("all", i)] = fmt.Sprint("Changed ", i)
+		}
+	})
+	r.tap(input.Down, input.Down, input.Down, input.Down, input.Down)
+	f.requested(t, "all/1-48")
+	r.rest()
+	tiles := image.Rect(0, theme.GameGridTop, display.Bounds().Max.X, display.Bounds().Max.Y) // the scene above them can move
+	before := r.screen.Snapshot(tiles)
+	close(hold)
+	waitFor(t, "the new list", func() bool { return !bytes.Equal(before.Pix, r.screen.Snapshot(tiles).Pix) })
+	r.rest()
+	got := r.screen.Snapshot(tiles)
+	r.selects("all35") // its page covers the list, which then draws all of it
+	r.rest()
+	if want := r.screen.Snapshot(tiles); !bytes.Equal(got.Pix, want.Pix) {
+		t.Error("tiles of the old list are still on screen")
+	}
+	r.finish()
+}
+
+// A cursor that fails says that the whole console changed. The place follows
+// the ID of the category and that of the game.
+func TestChangedConsoleForgetsItsCategories(t *testing.T) {
+	f := testGroups(150, 60, 150, 5)
+	r := startGroups(t, f)
+	r.rest()
+	r.tap(input.Right)
+	f.requested(t, "platform/")
+	r.enters("platform0")
+	r.tap(input.Down, input.Right)
+	r.selects("platform1")
+	r.tap(input.Back)
+	r.tap(input.Right)
+	f.requested(t, "puzzle/")
+	r.enters("puzzle0")
+	f.change(func(s *groupState) {
+		s.epoch++
+		s.categories[1].Count = 20
+		s.categories[1], s.categories[3] = s.categories[3], s.categories[1]
+		s.categories[2], s.categories[3] = s.categories[3], s.categories[2]
+	})
+	r.tap(input.Down, input.Down, input.Down, input.Down, input.Down)
+	f.requested(t, "puzzle/1-48")
+	r.rest()
+	r.selects("puzzle28")
+	r.tap(input.Back)
+	r.tap(input.Left)
+	waitFor(t, "the new count", func() bool { return r.tells("20 games") })
+	r.enters("platform1")
+	r.tap(input.Right)
+	r.enters("puzzle28")
+	r.finish()
+}
+
+func TestCategoryThatIsGone(t *testing.T) {
+	f := testGroups(60, 150)
+	r := startGroups(t, f)
+	r.rest()
+	r.tap(input.Right)
+	f.requested(t, "platform/")
+	r.enters("platform0")
+	f.change(func(s *groupState) { s.epoch++; s.categories = s.categories[:1] })
+	r.tap(input.Down, input.Down, input.Down, input.Down, input.Down)
+	waitFor(t, "another category", func() bool {
+		asked := f.requests()
+		return asked[len(asked)-1] == "all/"
+	})
+	r.selects("all0") // the only category has no name to begin on
+	r.finish()
+}
+
+// The card says what the player finds inside, once that is known.
+func TestCountOnTheCardOfAConsole(t *testing.T) {
+	f := testGroups(60, 20)
+	g := testGames(t, f.extrasFixture)
+	g.catalog, g.memory = f, &gameMemory{}
+	library := gameLibrary{gamesScreen: g}
+	system := games.System{ID: "gba", Label: "Game Boy Advance", Count: 900}
+	for _, want := range []string{"900 games", "60 games"} {
+		card := library.console(system)
+		if got := card.opening.gameHome.Rows[gamehome.Choices][0].Detail; got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+		if _, err := library.browse("gba")(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func TestCategoryWithoutAnswer(t *testing.T) {

@@ -38,6 +38,8 @@ type sight struct {
 	layout time.Time           // since when nothing has gone or moved below the header
 	things []thing             // in the order of the entries
 	since  map[thing]time.Time // when it came, or an answer gave it the focus
+	view   inView
+	shown  map[thing]time.Time // when it came into view, for what is there now
 	focus  thing               // what OK acts on when nothing else has the keys
 	typing bool                // the keyboard of the search has them
 	typed  time.Time           // since when, if no key led there
@@ -109,6 +111,7 @@ func (s *sight) see(depth int, r *catalogRoute, at time.Time) {
 		}
 		s.home, s.game, s.things, s.since = home, game, things, since
 	}
+	s.show(r, at)
 	var now thing
 	if r.focus < len(s.things) {
 		now = s.things[r.focus]
@@ -129,6 +132,42 @@ func (s *sight) see(depth int, r *catalogRoute, at time.Time) {
 	s.keyed = false
 }
 
+// inView is the part of a page that is on screen.
+type inView struct {
+	home       *gamehome.State
+	game       *gamePage
+	row        gamehome.Row
+	first, end int
+}
+
+// show takes note of what came into view. A list can have more than fits.
+func (s *sight) show(r *catalogRoute, at time.Time) {
+	now := inView{home: r.page.gameHome, game: r.page.game}
+	if now.home != nil {
+		view := gamehome.View{State: now.home, Place: r.place, Typing: r.typing()}
+		now.row, now.first, now.end = view.Shown()
+	} else if now.game != nil {
+		view := r.gameView()
+		now.first, now.end = view.Shown()
+	}
+	if s.shown != nil && now == s.view {
+		return
+	}
+	shown := make(map[thing]time.Time)
+	for i, one := range s.things {
+		if now.home != nil && one.row == now.row {
+			i = one.at
+		}
+		always := now.home != nil && (one.key == "" || one.key == "category" || one.key == "surprise")
+		if always || now.home == nil && now.game == nil || one.row == now.row && i >= now.first && i < now.end {
+			if shown[one] = at; !s.shown[one].IsZero() {
+				shown[one] = s.shown[one]
+			}
+		}
+	}
+	s.view, s.shown = now, shown
+}
+
 func latest(times ...time.Time) (last time.Time) {
 	for _, one := range times {
 		if one.After(last) {
@@ -138,7 +177,7 @@ func latest(times ...time.Time) (last time.Time) {
 	return last
 }
 
-// ready is since when OK means what has the focus.
+// ready is since when a key means what has the focus.
 func (s *sight) ready() time.Time {
 	if s.typing {
 		return latest(s.page, s.typed)
@@ -203,7 +242,10 @@ func (s *sight) early(r *catalogRoute, action input.Action, pressed time.Time, h
 		return action.Repeat && r.page.game.inDialog()
 	case input.OK:
 		if header == headerNone {
-			ready = s.ready()
+			// An arrow can go to what is out of view, but nobody chooses that.
+			if ready = s.ready(); !s.typing {
+				ready = latest(ready, s.shown[s.focus])
+			}
 		}
 		if r.page.confirms {
 			ready = latest(ready, woken).Add(confirmDelay)

@@ -54,7 +54,7 @@ func (g gameLibrary) find(system, query string) catalogLoader {
 
 // console opens the list of a console, and shows its name and scene meanwhile.
 func (g gameLibrary) console(system games.System) catalogEntry {
-	item := gamehome.Item{Key: system.ID, Title: system.Label, Detail: gameCount(system.Count),
+	item := gamehome.Item{Key: system.ID, Title: system.Label, Detail: gameCount(g.memory.games(system)),
 		System: system.ID, Look: gamescene.LookOf(gamescene.PlaceOf(system.ID), gamescene.Page)}
 	entry := link(system.Label, item.Detail, g.browse(system.ID))
 	entry.opening = &catalogPage{title: system.Label, gameHome: &gamehome.State{Name: system.Label, Names: g.names}}
@@ -160,6 +160,12 @@ func (g gameLibrary) games(l gameList) catalogLoader {
 		}
 		if page.restart = restart; restart {
 			l.have = 0
+			if l.category != "" {
+				if page.categories, err = g.catalog.(games.VersionCatalog).Categories(ctx, l.system); err != nil {
+					return catalogPage{}, err
+				}
+				g.memory.count(l.system, page.categories)
+			}
 		}
 		if next := results.NextCursor; next != "" && next != l.cursor {
 			page.gameHome.More = true
@@ -288,6 +294,14 @@ func (r *catalogRoute) addMore(next catalogPage, err error) {
 	} else {
 		r.page.addMore(next)
 		r.rows = rowsOf(r.page.entries)
+		if groups := r.page.groups; groups != nil && next.restart {
+			if !groups.renew(next.categories) {
+				r.setGroup(groups.blank(), groups.places[groups.at])
+				return
+			}
+			groups.dress(r.page.gameHome)
+			r.place = r.page.level(r.place)
+		}
 	}
 	r.place = r.page.gameHome.Hold(r.page.gameHome.Follow(r.place), before, was)
 	r.focus = r.page.gameHome.Index(r.place)

@@ -23,10 +23,13 @@ import (
 type lateFixture struct {
 	groupFixture
 	gate   *atomic.Pointer[chan struct{}]
+	asking *atomic.Int32     // calls without an answer
 	chosen map[string]string // by the ID of the group
 }
 
 func (f lateFixture) late() {
+	f.asking.Add(1)
+	defer f.asking.Add(-1)
 	if gate := f.gate.Load(); gate != nil {
 		<-*gate
 	}
@@ -42,17 +45,6 @@ func (f lateFixture) files(group string) int {
 func oneFile(id string) bool {
 	last, _ := strconv.Atoi(id[len(id)-1:])
 	return !strings.Contains(id, "_") && last%2 == 1
-}
-
-// titleOf gives the title of a game in the list.
-func titleOf(id string) string {
-	for _, category := range testGroups(1, 1, 1, 1).categories {
-		if at, ok := strings.CutPrefix(id, category.ID); ok {
-			i, _ := strconv.Atoi(at)
-			return groupGame("gba", category, i).Title
-		}
-	}
-	return ""
 }
 
 func (f lateFixture) Grouped(ctx context.Context, system, category, query, cursor string) (games.Page, error) {
@@ -114,21 +106,14 @@ func (f lateFixture) ChooseVersion(_ context.Context, id string) error {
 func (p okPress) sawFile(fonts, bold *text.Fonts, call string) bool {
 	words := strings.Fields(call)
 	called := "Called File " + words[1]
-	if words[0] == "launch" && oneFile(words[1]) {
-		// Start waits for no answer here, so the title has to tell.
-		return (p.moved || focusedAt(p.screen, theme.GamePageCards, theme.EventCardHeight)) &&
-			slices.ContainsFunc(theme.EventTitleSizes, func(fit theme.TitleFit) bool {
-				y := theme.EventMetaY + theme.EventTitleLead + fit.Size
-				return written(bold, fit.Size, p.screen, y, y+1, theme.Left, theme.Text, titleOf(words[1]))
-			})
-	}
 	if words[0] == "launch" {
 		return (p.moved || focusedAt(p.screen, theme.GamePageCards, theme.EventCardHeight)) &&
 			written(fonts, theme.MinText, p.screen, theme.GameGridTop-110, theme.GamePageCards-1, theme.Left+theme.EventNoteInset, theme.EventNote, called)
 	}
 	for row := range theme.GameListRows {
 		top := theme.GameListTop + row*theme.GameListRow
-		for _, detail := range []string{"Save from yesterday 10:00. " + called + ". D", "Save from yesterday 10:01. " + called, "Save from yesterday 10:02. " + called} {
+		for _, detail := range []string{"Save from yesterday 10:00. " + called + ". D", "Save from yesterday 10:01. " + called, "Save from yesterday 10:02. " + called,
+			called, called + ". D"} { // the last two while the saves are not known {
 			if (p.moved || focusedAt(p.screen, top, theme.GameListRowHeight)) &&
 				written(fonts, theme.MinText, p.screen, top+theme.GameListWhen, top+theme.GameListWhen+1, theme.Left+theme.GameListTextLeft, theme.EventMuted, detail) {
 				return true
@@ -152,9 +137,10 @@ func TestAnyOrderOfCategoriesAndVersions(t *testing.T) {
 			})
 		}
 	})
-	if launches.Load() < 3 || choices.Load() < 2 {
+	if launches.Load() < 12 || choices.Load() < 6 {
 		t.Error("only", launches.Load(), "games started and", choices.Load(), "versions chosen")
 	}
+	t.Log(launches.Load(), "games started and", choices.Load(), "versions chosen")
 }
 
 func anyCategory(t *testing.T, seed uint64, steps int) (launches, choices int) {
@@ -167,8 +153,11 @@ func anyCategory(t *testing.T, seed uint64, steps int) (launches, choices int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := lateFixture{testGroups(90, 40, 0, 9), new(atomic.Pointer[chan struct{}]), map[string]string{}}
+	f := lateFixture{testGroups(90, 40, 0, 9), new(atomic.Pointer[chan struct{}]), new(atomic.Int32), map[string]string{}}
 	f.versions, f.random = map[string]games.Versions{}, []string{"all4", "all8", "platform2", "all6"}
+	f.found = func(string) []games.Game {
+		return []games.Game{groupGame("gba", f.categories[0], 2), groupGame("gba", f.categories[1], 5)}
+	}
 	g := testGames(t, f.extrasFixture)
 	g.catalog, g.memory, g.limit = f, &gameMemory{}, 10*time.Second
 	library := gameLibrary{gamesScreen: g, labels: map[string]string{"gba": "Game Boy Advance"}, counts: map[string]int{"gba": 139}, names: []string{"Game Boy Advance"}}
@@ -229,6 +218,26 @@ func anyCategory(t *testing.T, seed uint64, steps int) (launches, choices int) {
 			}
 		}
 	}
+	// taken waits until the loop has drawn the keys before.
+	taken := func() {
+		for range 2 {
+			r.actions <- input.Action{}
+		}
+		for len(r.actions) > 0 && len(r.done) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	// settled waits for the answers too, however slow this computer is. A category
+	// rests for a while before its games are asked for.
+	settled := func() {
+		for still := 0; still < 8 && len(r.done) == 0; still++ {
+			shown := r.screen.Shown()
+			time.Sleep(theme.GameGroupWait / 6)
+			if taken(); r.screen.Shown() != shown || f.gate.Load() == nil && f.asking.Load() > 0 {
+				still = -1
+			}
+		}
+	}
 	arrows := []input.Kind{input.Right, input.Right, input.Down, input.Down, input.Left, input.Up, input.Up}
 	release := func() {
 		if gate := f.gate.Swap(nil); gate != nil {
@@ -261,11 +270,21 @@ func anyCategory(t *testing.T, seed uint64, steps int) (launches, choices int) {
 					s.epoch++
 				}
 			})
-		default:
+		case step < 19:
 			release()
+		default:
+			// The way to another version, which single keys seldom find.
+			release()
+			for _, kind := range []input.Kind{input.Up, input.OK, input.Down, input.OK} {
+				settled()
+				press(kind, false)
+			}
 		}
-		if random.IntN(3) > 0 {
-			time.Sleep(time.Duration(random.IntN(60)) * time.Millisecond)
+		switch random.IntN(3) {
+		case 0:
+			taken()
+		case 1:
+			settled()
 		}
 		check()
 		select {

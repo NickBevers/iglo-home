@@ -35,10 +35,11 @@ type gameVisit struct {
 }
 
 // choose gives the page of a game the name of its console, which only the
-// library knows.
+// library knows. An entry of a grouped list can be old, also one with a single
+// file, so its page first asks which file to start.
 func (g gameLibrary) choose(game games.Game, save games.Save, artwork image.Image, forget forgetGame) error {
 	g.gamesScreen.console = g.labels[game.SystemID]
-	if source, ok := g.catalog.(games.VersionCatalog); ok && game.Versions > 1 {
+	if source, ok := g.catalog.(games.VersionCatalog); ok && game.Versions > 0 {
 		return g.gamesScreen.chooseGroup(source, game, artwork, forget)
 	}
 	return g.gamesScreen.choose(game, save, artwork, forget)
@@ -184,7 +185,20 @@ func (g gamesScreen) lookup(game games.Game, save games.Save, artwork image.Imag
 	g = g.visiting(game, artwork)
 	var shown atomic.Pointer[gameExtras]
 	shown.Store(&known)
-	show := g.startPage(game, save, artwork, known, forget)
+	start := func(found gameExtras) catalogPage {
+		page := g.startPage(game, save, artwork, found, forget)
+		page.outdate = func() (catalogPage, bool) {
+			old := *shown.Load()
+			if old.versions == nil {
+				return catalogPage{}, false
+			}
+			old = old.outdated()
+			shown.Store(&old)
+			return g.startPage(game, save, artwork, old, forget), true
+		}
+		return page
+	}
+	show := start(known)
 	show.game.Detail = "Looking for checkpoints"
 	if save == games.MainSave && game.SystemID != "gc" {
 		show.game.Detail += " and events"
@@ -193,9 +207,8 @@ func (g gamesScreen) lookup(game games.Game, save games.Save, artwork image.Imag
 	}
 	return openPage{title: game.Title, wait: waitBack, show: &show, loader: func(ctx context.Context) (catalogPage, error) {
 		found := g.extras(ctx, game, save, *shown.Load())
-		page := g.startPage(game, save, artwork, found, forget)
 		shown.Store(&found)
-		return page, nil
+		return start(found), nil
 	}}
 }
 

@@ -199,3 +199,18 @@ func BenchmarkCategoryToGames(b *testing.B) {
 	view := groupView(b, 14, 1, 38)
 	benchmarkChange(b, view, view.level(InGames))
 }
+
+// Parts without games can leave a long console with only the tile that loads more.
+func TestNoLettersWithoutGames(t *testing.T) {
+	s := &State{Total: 900, More: true}
+	s.Rows[Games] = []Item{{Key: MoreKey, Title: "More games"}}
+	p := s.Follow(Place{})
+	if s.ByLetter() {
+		t.Error("goes by letter")
+	}
+	for _, down := range []bool{true, false} {
+		if next, letter := s.NextLetter(p, down); next != p || letter != "" {
+			t.Error(next, letter)
+		}
+	}
+}

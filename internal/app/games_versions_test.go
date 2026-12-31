@@ -127,13 +127,143 @@ func TestNoStartWithoutTheVersions(t *testing.T) {
 	r.left(true)
 }
 
-func TestOneVersionStartsAtOnce(t *testing.T) {
-	f := versionsFixture(fileVersions("USA"))
-	hold := make(chan struct{})
-	f.holdFile = hold
+// An older service can also take the route away again.
+func TestNoStartWithoutTheRoute(t *testing.T) {
+	list := fileVersions("USA", "Europe")
+	list.Start, list.List[1].Save = "all0v1", played
+	f := versionsFixture(list)
+	f.failFile = games.ErrNoRoute
 	r := startVersions(t, f)
-	r.starts("all0", hasSave)
+	r.notice("Could not look for your save")
+	f.change(func(s *groupState) { s.failFile = nil })
+	r.ok() // Retry
+	r.quiet()
+	r.starts("all0v1", hasSave)
+	r.actions <- input.Action{Kind: input.Home}
+	r.left(true)
+}
+
+// The list can be from before another file joined the game, and that one can
+// have the save.
+func TestGameThatHadOneVersion(t *testing.T) {
+	f := versionsFixture(fileVersions("USA"))
+	r := startGroups(t, f)
+	r.rest()
+	list, hold := fileVersions("USA", "Europe"), make(chan struct{})
+	list.Start, list.List[1].Save = "all0v1", played
+	f.change(func(s *groupState) { s.versions["all0"], s.versions["all0v1"], s.holdFile = list, list, hold })
+	r.turn(input.OK)
+	r.tap(input.OK)
+	r.quiet()
 	close(hold)
+	r.starts("all0v1", hasSave)
+	r.actions <- input.Action{Kind: input.Home}
+	r.left(true)
+}
+
+// The game may have saved, so what the page knew of saves is worth nothing.
+func TestSavesAfterAGameAreNotKnown(t *testing.T) {
+	f := versionsFixture(fileVersions("USA", "Europe"))
+	r := startVersions(t, f)
+	r.card(noSave)
+	r.rest()
+	hold := make(chan struct{})
+	f.change(func(s *groupState) { s.holdFile = hold })
+	r.ok()
+	r.expect("launch all0 auto ")
+	r.card("Looking for your save")
+	r.tap(input.Up)
+	r.turn(input.OK)
+	r.rest()
+	for row := range 2 {
+		top := theme.GameListTop + row*theme.GameListRow + theme.GameListWhen
+		for _, old := range []string{"No save yet", "Default version. No save yet"} {
+			if r.writtenAt(top, top+1, theme.Left+theme.GameListTextLeft, theme.EventMuted, old) {
+				t.Error("an old answer says", old)
+			}
+		}
+	}
+	r.ok()
+	r.expect("choose all0")
+	r.card("Looking for your save")
+	list := fileVersions("USA", "Europe")
+	list.List[0].Save, list.List[0].Chosen = played, true
+	f.change(func(s *groupState) { s.versions["all0"], s.versions["all0v1"] = list, list })
+	close(hold)
+	r.starts("all0", hasSave)
+	r.actions <- input.Action{Kind: input.Home}
+	r.left(true)
+}
+
+// The row comes on screen with the arrow, so an OK of that moment cannot mean it.
+func TestOKOnAVersionThatWasHidden(t *testing.T) {
+	r := startVersions(t, versionsFixture(fileVersions("A", "B", "C", "D", "E", "F", "G", "H")))
+	r.rest()
+	r.tap(input.Up)
+	r.turn(input.OK)
+	r.tap(input.Down, input.Down, input.Down, input.Down)
+	r.rest()
+	r.sendAt(time.Now(), input.Down, input.OK)
+	r.quiet()
+	r.sendAt(time.Now(), input.Down, input.Down) // arrows go on
+	r.rest()
+	r.ok()
+	r.expect("choose all0v7")
+	r.actions <- input.Action{Kind: input.Home}
+	r.left(true)
+}
+
+func TestOKOnAGameThatWasHidden(t *testing.T) {
+	f := testGroups(60)
+	r := startGroups(t, f)
+	r.rest()
+	r.sendAt(time.Now(), input.Down, input.OK) // the second line was there
+	r.expect("open all7")
+	r.card(hasSave)
+	r.rest()
+	r.turn(input.Back)
+	r.rest()
+	r.sendAt(time.Now(), input.Down, input.OK)
+	r.quiet()
+	r.selects("all14")
+	r.finish()
+}
+
+// A choice goes on after Home. What follows waits for it, so the last one wins.
+func TestChoicesGoInOrder(t *testing.T) {
+	f := versionsFixture(fileVersions("USA", "Europe", "Japan"))
+	hold := make(chan struct{})
+	f.holdChoice = hold
+	r := startVersions(t, f)
+	r.rest()
+	r.tap(input.Up)
+	r.turn(input.OK)
+	r.tap(input.Down)
+	r.ok()
+	r.expect("choose all0v1")
+	r.actions <- input.Action{Kind: input.Home}
+	r.left(true)
+	lookups := func() int { f.mu.Lock(); defer f.mu.Unlock(); return f.lookups }
+	before := lookups()
+	r = startVersions(t, f)
+	r.rest()
+	r.turn(input.Back) // stays free
+	r.rest()
+	r.turn(input.OK)
+	r.quiet()
+	if lookups() != before {
+		t.Error("the versions were read while a choice was on its way")
+	}
+	f.change(func(s *groupState) { s.holdChoice = nil })
+	close(hold)
+	r.card(noSave)
+	r.rest()
+	r.tap(input.Up)
+	r.turn(input.OK)
+	r.tap(input.Down)
+	r.ok()
+	r.expect("choose all0v2")
+	r.starts("all0v2", noSave)
 	r.actions <- input.Action{Kind: input.Home}
 	r.left(true)
 }
@@ -289,6 +419,26 @@ func TestOldSaveTimesAreNotTrusted(t *testing.T) {
 	found := g.extras(t.Context(), games.Game{ID: "all0", SystemID: "gba"}, games.MainSave, gameExtras{versions: &list})
 	if found.versions == nil || found.versions.Known || !found.missed || !list.Known {
 		t.Errorf("%+v", found)
+	}
+}
+
+// A game can start while the first lookup is on its way. The answer from before
+// it then counts no more.
+func TestGameBeforeTheFirstLookup(t *testing.T) {
+	f := versionsFixture(fileVersions("USA", "Europe"))
+	g := testGames(t, f.extrasFixture)
+	g.catalog = f
+	list := f.versions["all0"]
+	page := g.lookup(list.List[0].Game, games.MainSave, nil, gameExtras{looking: true, versions: &list, asked: true}, nil)
+	if page.show.entries[0].row.Detail != noSave {
+		t.Fatal(page.show.entries[0].row.Detail)
+	}
+	old, ok := page.show.outdate()
+	if !ok || old.entries[0].row.Detail != "Looking for your save" {
+		t.Error("the old answer still counts")
+	}
+	if _, err := page.loader(t.Context()); err != nil || f.lookups != 1 {
+		t.Error(f.lookups, "lookups after the game", err)
 	}
 }
 

@@ -13,7 +13,8 @@ import (
 
 // ByLetter says that the list is long enough to go through by letter.
 func (s *State) ByLetter() bool {
-	return max(len(s.Rows[Games]), s.Total) > theme.GameLetterGames
+	count, _ := s.loaded(Games)
+	return count > 0 && max(count, s.Total) > theme.GameLetterGames
 }
 
 // letter is what the list sorts a game under. The service sorts by the whole
@@ -31,7 +32,9 @@ func (s *State) letter(i int) string {
 // loaded it goes to the end, where the list asks for more.
 func (s *State) NextLetter(p Place, down bool) (next Place, letter string) {
 	last, _ := s.loaded(Games)
-	last--
+	if last--; last < 0 {
+		return p, ""
+	}
 	at := min(p.at[Games], last)
 	here := s.letter(at)
 	start := func(at int) int {

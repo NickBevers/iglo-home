@@ -18,6 +18,17 @@ import (
 
 const versionsKey = "versions"
 
+var errVersions = errors.New("Could not look for your save")
+
+// settledVersions waits for a choice, a restore or a gift that is on its way,
+// also from before Home. So choices reach the service one after the other.
+func settledVersions(ctx context.Context, source games.VersionCatalog, id string) (games.Versions, error) {
+	if err := settled(ctx); err != nil {
+		return games.Versions{}, err
+	}
+	return source.Versions(ctx, id)
+}
+
 // chooseGroup opens an entry that stands for several files. Only the service
 // knows which one has the save, so Start waits for that answer. The other
 // lookups follow beside the page.
@@ -27,18 +38,15 @@ func (g gamesScreen) chooseGroup(source games.VersionCatalog, game games.Game, a
 	show.game.Detail = "Looking for your save"
 	show.put("save", gamepage.Item{Icon: gamescene.StartIcon, Name: "Start", Detail: show.game.Detail}, nil)
 	return openPage{title: game.Title, wait: waitBack, show: &show, loader: func(ctx context.Context) (catalogPage, error) {
-		found := gameExtras{looking: true}
-		file := game
-		list, err := source.Versions(ctx, game.ID)
-		switch {
-		case errors.Is(err, games.ErrNoRoute): // the entry has the ID of one file
-		case err != nil:
-			return catalogPage{}, err
-		default:
-			file = fileOf(list, list.Start, game)
-			found.versions, found.asked = &list, true
+		list, err := settledVersions(ctx, source, game.ID)
+		if errors.Is(err, games.ErrNoRoute) {
+			err = errVersions // it was there for the list
 		}
-		next := g.lookup(file, games.MainSave, artwork, found, forget)
+		if err != nil {
+			return catalogPage{}, err
+		}
+		found := gameExtras{looking: true, versions: &list, asked: true}
+		next := g.lookup(fileOf(list, list.Start, game), games.MainSave, artwork, found, forget)
 		page := *next.show
 		page.refreshLoader, page.refresh = next.loader, time.Millisecond
 		return page, nil
@@ -68,7 +76,7 @@ func (g gamesScreen) tellVersions(page *catalogPage, game games.Game, found game
 	at := slices.IndexFunc(list.List, func(v games.Version) bool { return v.ID == game.ID })
 	label := versionLabel(game)
 	switch {
-	case !list.Known:
+	case !list.Known && !found.old:
 		start.Detail = "Your saves could not be read"
 		if state.Note = "Your saves could not be read"; len(list.List) > 1 {
 			state.Note += ". Another version can have one."
@@ -80,6 +88,9 @@ func (g gamesScreen) tellVersions(page *catalogPage, game games.Game, found game
 		if version.Title != g.visit.Title {
 			state.Note = "Called " + version.Title
 		}
+		if found.old {
+			break
+		}
 		if version.Save.IsZero() {
 			start.Detail = "This version has no in-game save yet"
 		}
@@ -89,6 +100,9 @@ func (g gamesScreen) tellVersions(page *catalogPage, game games.Game, found game
 				state.Note = "Your save is in another version: " + other.Version
 			}
 		}
+	}
+	if found.old {
+		start.Detail = "Looking for your save"
 	}
 	page.entries[0].row.Detail = start.Detail
 	if len(list.List) < 2 {
@@ -100,6 +114,9 @@ func (g gamesScreen) tellVersions(page *catalogPage, game games.Game, found game
 	state.Version, state.Versions = label, fmt.Sprintf("%d versions", len(list.List))
 	page.entries = append(page.entries, catalogEntry{key: versionsKey, fresh: true, run: func(context.Context, <-chan input.Action) error {
 		show := g.versionsPage(*list, game, artwork, forget)
+		if found.old {
+			show.game.Detail = keepSaves
+		}
 		return openPage{title: show.title, show: &show, ready: true, loader: func(context.Context) (catalogPage, error) { return show, nil }}
 	}})
 }
@@ -128,10 +145,12 @@ func newest(list []games.Version) (last *games.Version) {
 	return last
 }
 
+const keepSaves = "Each version keeps its own saves"
+
 // versionsPage lists the files of a game. OK chooses one and starts nothing.
 func (g gamesScreen) versionsPage(list games.Versions, game games.Game, artwork image.Image, forget forgetGame) catalogPage {
 	page := catalogPage{title: "Versions", game: g.page(games.MainSave)}
-	page.game.List, page.game.Detail = page.title, "Each version keeps its own saves"
+	page.game.List, page.game.Detail = page.title, keepSaves
 	if !list.Known {
 		page.game.Detail = "Your saves could not be read"
 	}
@@ -181,7 +200,8 @@ func (g gamesScreen) setVersion(ctx context.Context, page catalogPage, at int, l
 		for i := range list.List {
 			list.List[i].Chosen = i == at
 		}
-		below := g.lookup(file, games.MainSave, artwork, gameExtras{looking: true, versions: &list, asked: true}, forget)
+		// The list can be from before a game. The page loads, so it asks again.
+		below := g.lookup(file, games.MainSave, artwork, gameExtras{looking: true, versions: &list}, forget)
 		return catalogPage{closes: 1, below: &below}
 	})}
 }
