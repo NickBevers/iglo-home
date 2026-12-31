@@ -124,6 +124,7 @@ func TestStartTellsThatTheLastGameCloses(t *testing.T) {
 	r.rest()
 	r.ok()
 	r.expect("launch g auto ", "checkpoints") // the game ends at once
+	r.startCard(inGame)                       // OK does nothing before that
 	r.rest()
 	r.ok()
 	r.waitHeaded("Closing the last game first")
