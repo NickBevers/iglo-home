@@ -155,9 +155,9 @@ func (p *catalogPage) put(key string, item gamepage.Item, run catalogAction) {
 }
 
 // putStart is for what plays a game.
-func (p *catalogPage) putStart(key string, item gamepage.Item, run catalogAction) {
-	p.put(key, item, run)
-	p.entries[len(p.entries)-1].starts = true
+func (p *catalogPage) putStart(key string, item gamepage.Item, start *gameStart) {
+	p.put(key, item, nil)
+	p.entries[len(p.entries)-1].start = start
 }
 
 // opening keeps the page on screen while the one behind a card loads.
@@ -213,12 +213,11 @@ func (g gamesScreen) lookup(game games.Game, save games.Save, artwork image.Imag
 
 // start gives the action that plays one save. The save and its checkpoints were
 // fetched together, so they also travel together in every launch.
-func (g gamesScreen) start(game games.Game, save games.Save, checkpoint string) catalogAction {
-	return func(ctx context.Context, actions <-chan input.Action) error {
+func (g gamesScreen) start(game games.Game, save games.Save, checkpoint string) *gameStart {
+	return &gameStart{g: g, game: game, options: func() games.LaunchOptions {
 		// The server resumes a checkpoint only with autosave on.
-		options := games.LaunchOptions{AutoSave: g.autoSave(game) || checkpoint != "", CheckpointID: checkpoint, Save: save}
-		return tell(g.launch(ctx, actions, game, g.visit.cover, options), startProblems, strangeAnswer)
-	}
+		return games.LaunchOptions{AutoSave: g.autoSave(game) || checkpoint != "", CheckpointID: checkpoint, Save: save}
+	}}
 }
 
 // startPage has a card for each thing to do with one save. Events, restores and
@@ -231,7 +230,7 @@ func (g gamesScreen) startPage(game games.Game, save games.Save, artwork image.I
 	page := catalogPage{title: game.Title, reloadOnReturn: true, game: g.page(save)}
 	page.game.Detail = "Choose where to start"
 	if found.missed {
-		page.notice = "Some choices did not load. Press Back and open the game again."
+		page.notice = "Some choices did not load. Open the game again."
 	}
 	from := "From your in-game save"
 	if save == games.EventSave {
@@ -425,6 +424,7 @@ func (r *catalogRoute) gameView() gamepage.View {
 	if r.failed != "" && !r.page.retry {
 		view.Notice = r.failed
 	}
+	view.Said = r.said
 	view.Reveal()
 	r.top = view.First
 	return view

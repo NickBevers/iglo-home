@@ -72,7 +72,9 @@ type View struct {
 	Focus    int  // an item, or a button of the dialog
 	First    int  // the first row of a list on screen
 	Opening  bool // At opens, and only Back works
-	Starting bool // the focused item starts the game, and only Back works
+	Starting Start
+	Step     int    // how far the other items have left, up to theme.GameStartSteps
+	Said     string // what just happened, in place of the detail
 	Section  string
 	Notice   string // an error, which says what to do
 	Header   Header
@@ -90,13 +92,66 @@ func (v *View) selected() int {
 	return v.Focus
 }
 
-// item is what the page shows of one. The one that starts says so.
+// Start is how far the focused item is with its game. That item stays on screen
+// and says so, and the others leave.
+type Start int
+
+const (
+	NotStarting Start = iota
+	Pressed
+	Preparing // it takes a moment
+	Closing   // the game before it still has to go
+	Slow
+	Handover // the last picture before Moonlight has the screen
+	Returned // the first one after it
+)
+
+var startWords = [...]struct{ name, detail string }{
+	Pressed:   {"Starting", ""},
+	Preparing: {"Getting your game ready", ""},
+	Closing:   {"Closing the last game first", "Yours is next"},
+	Slow:      {"This takes longer than usual", "You can wait, or press Back"},
+	Handover:  {"The picture is coming", "Moonlight opens the game"},
+	Returned:  {"Welcome back", "Looking at your saves"},
+}
+
+// item is what the page shows of one. A row keeps its name, which tells the
+// checkpoints apart.
 func (v *View) item(index int) Item {
 	item := v.Items[index]
-	if v.Starting && index == v.selected() {
-		item.Detail = "Starting"
+	if v.Starting == NotStarting || index != v.selected() {
+		return item
+	}
+	words := startWords[v.Starting]
+	if v.List != "" {
+		item.Detail = words.name
+		return item
+	}
+	if item.Name = words.name; words.detail != "" {
+		item.Detail = words.detail
 	}
 	return item
+}
+
+// stays says that an item is still on screen while another one starts.
+func (v *View) stays(index int) bool {
+	if v.Starting == NotStarting || index == v.selected() {
+		return true
+	}
+	if v.List != "" {
+		away := max(index-v.selected(), v.selected()-index)
+		return away <= theme.GameStartSteps-v.Step && v.Step < theme.GameStartSteps
+	}
+	leaves := theme.GamePageColumns - index%theme.GamePageColumns
+	if index >= theme.GamePageColumns {
+		leaves = 1 // the second row goes first
+	}
+	return v.Step < leaves
+}
+
+// alone says that only the item that starts is left.
+func (v *View) alone() bool {
+	return v.Starting != NotStarting && v.Step >= theme.GameStartSteps
 }
 
 // onVersions says that the button with the version has the focus.

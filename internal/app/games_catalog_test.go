@@ -197,7 +197,7 @@ func TestRecentlyPlayed(t *testing.T) {
 	if err != nil || len(choice.entries) != 2 {
 		t.Fatalf("choice page: %+v, %v", choice, err)
 	}
-	if err := choice.entries[0].run(t.Context(), nil); err != nil {
+	if err := playNow(t.Context(), nil, choice.entries[0].start); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"second", "Second", "prepared"} {
@@ -228,7 +228,7 @@ func TestHomeReleasesTheDirectLaunchAfterMoonlightExits(t *testing.T) {
 	actions := make(chan input.Action)
 	done := make(chan error, 1)
 	go func() {
-		done <- (gamesScreen{client: client, catalog: f}).launch(ctx, actions, games.Game{ID: "second"}, nil, games.LaunchOptions{})
+		done <- playNow(ctx, actions, plainStart(gamesScreen{client: client, catalog: f}, "second"))
 	}()
 	assertReceived(t, f.launches, "second")
 	assertReceived(t, f.launches, "starting")

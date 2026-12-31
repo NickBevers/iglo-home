@@ -1,5 +1,14 @@
 package theme
 
+import "time"
+
+// A start changes its words when the service takes longer.
+const (
+	GameStartStep = 60 * time.Millisecond
+	GameStartWait = 1500 * time.Millisecond
+	GameStartSlow = 6 * time.Second
+)
+
 // EventDialogTitleLine is from one line of a long question to the next.
 const EventDialogTitleLine = 66
 
@@ -24,6 +33,9 @@ const (
 	GameVersionButton = 40 // from the title to the button with its version
 	GameVersionNote   = 154
 	GameVersionRoom   = 560 // for the name of a version
+
+	GameStartSteps = 4    // in which the other cards leave the one that starts
+	GameCardHeld   = 0.45 // of the accent, on the edge of a card that needs no key
 
 	GameQuietHeight = 64
 	GameQuietRadius = 18

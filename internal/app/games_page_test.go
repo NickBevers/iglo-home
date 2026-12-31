@@ -72,6 +72,7 @@ type visitOptions struct {
 	cover                   bool
 	settings                func(context.Context) (bool, error)
 	games                   *gamesScreen // used by several runs
+	wrap                    func(*eventDisplay) display.Display
 }
 
 // startVisit runs the catalogue on a list with one game, and opens nothing.
@@ -95,8 +96,12 @@ func startVisit(t *testing.T, catalog games.Catalog, f extrasFixture, options vi
 		return g.choose(games.Game{ID: "g", SystemID: "gba", Title: "Emerald", HasCover: options.cover}, games.MainSave, nil, forget)
 	})
 	entry.keepPage = true
+	var output display.Display = screen
+	if options.wrap != nil {
+		output = options.wrap(screen)
+	}
 	go func() {
-		home, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions, settings: options.settings,
+		home, err := (catalogContext{display: output, frame: image.NewRGBA(display.Bounds()), actions: r.actions, settings: options.settings,
 			musicBackdrop: func() bool { return options.animated }, allowBackdropMotion: func() bool { return !options.still },
 			now: func() time.Time { return testNow.Add(time.Duration(r.clock.Load())) },
 		}).run(ctx, "Games", func(context.Context) (catalogPage, error) {
@@ -535,9 +540,8 @@ func TestStartingShowsAtOnce(t *testing.T) {
 				rest := r.screen.Snapshot(area)
 				r.ok()
 				r.expect(launch)
-				if slices.Equal(r.screen.Snapshot(area).Pix, rest.Pix) {
-					t.Error("nothing says that the game starts")
-				}
+				// The request runs beside the page.
+				waitFor(t, "the word that the game starts", func() bool { return !slices.Equal(r.screen.Snapshot(area).Pix, rest.Pix) })
 				r.ok()
 				r.quiet()
 				if back {

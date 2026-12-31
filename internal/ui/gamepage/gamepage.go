@@ -46,9 +46,7 @@ func (s *Screen) Draw(dst *image.RGBA, stage *gamescene.Stage, view View) image.
 	s.drawHeader(dst, &view)
 	if view.List == "" {
 		s.drawGame(dst, &view)
-		for i := range view.Items {
-			s.drawCard(dst, &view, i)
-		}
+		s.drawCards(dst, &view)
 	} else {
 		s.drawListHead(dst, &view)
 		s.drawRows(dst, &view)
@@ -71,7 +69,7 @@ func (s *Screen) Draw(dst *image.RGBA, stage *gamescene.Stage, view View) image.
 // layout tells the stage where text and cards are.
 func (s *Screen) layout(view *View) {
 	shelf := theme.Height
-	if view.List == "" && len(view.Items) > 0 {
+	if view.List == "" && len(view.Items) > 0 && !view.alone() {
 		shelf = view.place(0).Min.Y
 	}
 	header := topbar.SectionTimeBounds()
@@ -98,7 +96,23 @@ func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectang
 	if after.Dialog != nil {
 		return append(s.damage, s.drawButtons(dst, &after, s.plan(&after).Box))
 	}
-	if before.First != after.First {
+	if after.List == "" && before.Step != after.Step {
+		area := after.cards()
+		if after.alone() {
+			// The scene gets the room of the cards, and all of it is new there.
+			s.layout(&after)
+			area = image.Rect(0, area.Min.Y-theme.EventScale, theme.Width, theme.HintTop)
+			line := s.detailArea(&after)
+			s.stage.Paint(dst, line)
+			if after.HasVersions() {
+				s.drawVersionNote(dst, &after, line.Min.Y+theme.SummarySize)
+			}
+			s.damage = append(s.damage, line)
+		}
+		s.stage.Paint(dst, area)
+		s.drawCards(dst, &after)
+		s.damage = append(s.damage, area)
+	} else if before.First != after.First || before.Step != after.Step {
 		area := after.strip()
 		s.stage.Paint(dst, area)
 		s.drawRows(dst, &after)
@@ -109,7 +123,7 @@ func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectang
 		}
 		s.damage = append(s.damage, s.renew(dst, &after, after.Focus))
 	}
-	if after.List != "" && before.Focus != after.Focus {
+	if after.List != "" && (before.Focus != after.Focus || before.Step != after.Step) {
 		// Text can reach a little to the left of its line.
 		area := image.Rect(theme.Left-theme.GameTilePad, theme.GameListLineTop, theme.Left+theme.EventTextWidth, after.listTop())
 		s.stage.Paint(dst, area)
@@ -172,7 +186,13 @@ func (v *View) place(index int) image.Rectangle {
 		top += theme.GamePageRow
 	}
 	at := image.Pt(theme.Left+index%theme.GamePageColumns*(theme.EventCardWidth+theme.EventCardGap), top)
-	return image.Rectangle{Min: at, Max: at.Add(image.Pt(theme.EventCardWidth, theme.EventCardHeight))}
+	size := image.Pt(theme.EventCardWidth, theme.EventCardHeight)
+	if v.Starting != NotStarting && index == v.selected() && index%theme.GamePageColumns == 0 {
+		// It grows to the width of the title when the card beside it has gone.
+		steps := max(0, v.Step-theme.GamePageColumns+1)
+		size.X += (theme.EventTextWidth - theme.EventCardWidth) * steps / (theme.GameStartSteps - theme.GamePageColumns + 1)
+	}
+	return image.Rectangle{Min: at, Max: at.Add(size)}
 }
 
 func (v *View) listTop() int {
@@ -198,18 +218,14 @@ func (s *Screen) drawGame(dst *image.RGBA, view *View) {
 		s.hero.Bold.Draw(dst, image.Pt(theme.Left, y+i*lead), size, theme.Text, line)
 	}
 	y += (len(lines) - 1) * lead
+	y += detailGap(view, len(lines))
 	if view.HasVersions() {
 		s.drawVersion(dst, view)
-		s.drawVersionNote(dst, view, y+theme.GameVersionNote)
+		s.drawVersionNote(dst, view, y)
 		s.drawArt(dst, view)
 		return
 	}
-	y += theme.GamePageDetailGap
-	if len(lines) > 1 {
-		y += theme.GamePageDetailPair - theme.GamePageDetailGap
-	}
-	s.hero.Regular.Draw(dst, image.Pt(theme.Left, y), theme.SummarySize, theme.EventMuted,
-		hero.Fit(s.hero.Regular, theme.SummarySize, theme.EventTextWidth, view.Detail))
+	s.drawDetail(dst, view, y, theme.SummarySize, theme.EventTextWidth)
 	note := view.Note
 	if view.EventSave {
 		note = "Your main save stays as it is."
@@ -224,6 +240,42 @@ func (s *Screen) drawGame(dst *image.RGBA, view *View) {
 		}
 	}
 	s.drawArt(dst, view)
+}
+
+// detailGap is from the last line of the title to the line under it.
+func detailGap(view *View, lines int) int {
+	switch {
+	case view.HasVersions():
+		return theme.GameVersionNote
+	case lines > 1:
+		return theme.GamePageDetailPair
+	}
+	return theme.GamePageDetailGap
+}
+
+// detailArea is where that line stands.
+func (s *Screen) detailArea(view *View) image.Rectangle {
+	size, lead, lines := s.hero.Title(view.Title, theme.EventTitleSizes, theme.GameTitleLines)
+	y := theme.EventMetaY + theme.EventTitleLead + size + (len(lines)-1)*lead + detailGap(view, len(lines))
+	return image.Rect(theme.Left-theme.GameTilePad, y-theme.SummarySize, theme.Left+theme.EventTextWidth, y+theme.SummarySize/2)
+}
+
+const saveFirst = "Save in the game before you stop."
+
+// drawDetail writes the line under the title. Before a game it gives way to the
+// one thing to know.
+func (s *Screen) drawDetail(dst *image.RGBA, view *View, y, size, room int) {
+	ink, line := theme.EventMuted, view.Detail
+	switch {
+	case view.Starting == Handover:
+		s.drawNote(dst, y, saveFirst)
+		return
+	case view.List == "" && view.alone():
+		return
+	case view.Said != "":
+		ink, line = theme.EventNote, view.Said
+	}
+	s.hero.Regular.Draw(dst, image.Pt(theme.Left, y), size, ink, hero.Fit(s.hero.Regular, size, room, line))
 }
 
 // drawNote writes one line about saves.
@@ -261,11 +313,10 @@ func (s *Screen) drawVersionNote(dst *image.RGBA, view *View, y int) {
 		for i, line := range hero.Wrap(s.hero.Regular, theme.MinText, theme.EventTextWidth, 2, view.Notice) {
 			s.hero.Regular.Draw(dst, image.Pt(theme.Left, y+i*theme.GamePageNoticeLine), theme.MinText, theme.Pending, line)
 		}
-	case view.Note != "":
+	case view.Note != "" && view.Starting != Handover && view.Said == "":
 		s.drawNote(dst, y, view.Note)
 	default:
-		s.hero.Regular.Draw(dst, image.Pt(theme.Left, y), theme.MinText, theme.EventMuted,
-			hero.Fit(s.hero.Regular, theme.MinText, theme.EventTextWidth, view.Detail))
+		s.drawDetail(dst, view, y, theme.MinText, theme.EventTextWidth)
 	}
 }
 
@@ -299,8 +350,26 @@ func (v *View) tone(index int) (border int, edge, fill color.RGBA) {
 		return 1, theme.EventCardEdge, theme.EventCard
 	case !v.focused():
 		return 1, theme.EventMuted, blend(theme.EventCard, v.accent(), theme.GameCardRest)
+	case v.Starting == Handover:
+		return 2, blend(theme.EventCard, v.accent(), theme.GameCardHeld), blend(theme.EventCard, v.accent(), theme.GameCardTint)
 	}
 	return theme.EventCardBorder, v.accent(), blend(theme.EventCard, v.accent(), theme.GameCardTint)
+}
+
+// cards has all cards of the page of a game.
+func (v *View) cards() (area image.Rectangle) {
+	for i := range v.Items {
+		area = area.Union(v.place(i))
+	}
+	return area
+}
+
+func (s *Screen) drawCards(dst *image.RGBA, view *View) {
+	for i := range view.Items {
+		if view.stays(i) {
+			s.drawCard(dst, view, i)
+		}
+	}
 }
 
 func (s *Screen) drawCard(dst *image.RGBA, view *View, index int) {
@@ -338,7 +407,7 @@ func (s *Screen) drawListLine(dst *image.RGBA, view *View) {
 	}
 	y := theme.GameListDetailY
 	if view.Detail != "" {
-		s.hero.Regular.Draw(dst, image.Pt(theme.Left, y), theme.SummarySize, theme.EventMuted, hero.Fit(s.hero.Regular, theme.SummarySize, room, view.Detail))
+		s.drawDetail(dst, view, y, theme.SummarySize, room)
 		y += theme.GameListNoticeGap
 	}
 	if view.Notice != "" {
@@ -346,7 +415,7 @@ func (s *Screen) drawListLine(dst *image.RGBA, view *View) {
 			s.hero.Regular.Draw(dst, image.Pt(theme.Left, y+i*theme.GamePageNoticeLine), theme.MinText, theme.Pending, line)
 		}
 	}
-	s.drawArrow(dst, view, view.listTop()-theme.GameListAbove, view.First > 0)
+	s.drawArrow(dst, view, view.listTop()-theme.GameListAbove, view.First > 0 && !view.alone())
 }
 
 // drawArrow shows that more rows wait above or below.
@@ -366,9 +435,11 @@ func (s *Screen) drawArrow(dst *image.RGBA, view *View, y int, shown bool) {
 
 func (s *Screen) drawRows(dst *image.RGBA, view *View) {
 	for i := view.First; i < view.end(); i++ {
-		s.drawRow(dst, view, i)
+		if view.stays(i) {
+			s.drawRow(dst, view, i)
+		}
 	}
-	s.drawArrow(dst, view, theme.GameListBelow, view.end() < len(view.Items))
+	s.drawArrow(dst, view, theme.GameListBelow, view.end() < len(view.Items) && !view.alone())
 }
 
 func (s *Screen) drawRow(dst *image.RGBA, view *View, index int) {
@@ -439,7 +510,11 @@ func keys(view *View) []hints.Hint {
 		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Settings"}, below, back}
 	case view.Header == AtHome:
 		return []hints.Hint{{Key: "OK", Action: "Home"}, below, back}
-	case view.Starting:
+	case view.Starting == Handover:
+		return []hints.Hint{{Key: "Home on the remote", Action: "Stop the game"}}
+	case view.Starting == Returned:
+		return []hints.Hint{back}
+	case view.Starting != NotStarting:
 		return []hints.Hint{{Key: "Back", Action: "Cancel"}}
 	case len(view.Items) == 0 || view.Opening:
 		return []hints.Hint{back}

@@ -84,15 +84,15 @@ func TestGameAutosaveSetting(t *testing.T) {
 			g := testGames(t, f)
 			g.autosave.enabled = test.on
 			page := lookUp(t, g, games.Game{ID: "g", SystemID: test.system})
-			starts := []catalogAction{page.entries[0].run}
+			starts := []*gameStart{page.entries[0].start}
 			resume := g.visiting(mainEntry, nil).pointsPage(games.Game{ID: "g", SystemID: test.system}, games.MainSave, f.checkpoints)
 			want := test.want
 			if test.system != "gc" {
-				starts = []catalogAction{page.entries[0].run, resume.entries[0].run}
+				starts = []*gameStart{page.entries[0].start, resume.entries[0].start}
 				want = append([]string{"checkpoints"}, want...)
 			}
 			for _, start := range starts {
-				if err := start(t.Context(), nil); err != nil {
+				if err := playNow(t.Context(), nil, start); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -131,7 +131,7 @@ func TestRecentEventEntry(t *testing.T) {
 		if last := page.entries[len(page.entries)-1]; last.row.Title != "Remove" || last.row.Detail != "From Recently played" {
 			t.Fatal("last row", last.row.Title)
 		}
-		if err := page.entries[0].run(t.Context(), nil); err != nil {
+		if err := playNow(t.Context(), nil, page.entries[0].start); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -103,7 +103,7 @@ func (t Type) QuietArea(at image.Point, label, more string) image.Rectangle {
 
 // CardText writes a name and its detail beside the icon of a card.
 func (t Type) CardText(dst *image.RGBA, card image.Rectangle, name, detail string) {
-	left, width := card.Min.X+theme.EventCardTextLeft, theme.EventCardWidth-theme.EventCardTextLeft-theme.EventCardPad
+	left, width := card.Min.X+theme.EventCardTextLeft, card.Dx()-theme.EventCardTextLeft-theme.EventCardPad
 	names := Wrap(t.Bold, theme.EventLabelSize+2, width, 2, name)
 	details := Wrap(t.Regular, theme.MinText, width, theme.EventCardLines-len(names), detail)
 	y := (card.Min.Y+card.Max.Y)/2 - (len(names)+len(details))*theme.EventCardLine/2 + theme.MinText

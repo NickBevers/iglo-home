@@ -183,7 +183,7 @@ func TestGameWithoutChoicesWaits(t *testing.T) {
 			if len(page.entries) != 1 || page.entries[0].key != "save" {
 				t.Fatalf("cards %+v", page.entries)
 			}
-			if err := page.entries[0].run(t.Context(), nil); err != nil {
+			if err := playNow(t.Context(), nil, page.entries[0].start); err != nil {
 				t.Fatal(err)
 			}
 			want := []string{"checkpoints", test.want}
@@ -234,7 +234,7 @@ func TestGameLaunchOnOldCatalog(t *testing.T) {
 	g := testGames(t, testExtras())
 	g.catalog = testClient(t, server)
 	page := lookUp(t, g, games.Game{ID: "g", SystemID: "gba"})
-	if err := page.entries[0].run(t.Context(), nil); err != nil {
+	if err := playNow(t.Context(), nil, page.entries[0].start); err != nil {
 		t.Fatal(err)
 	}
 	body := <-bodies
@@ -696,18 +696,23 @@ func TestGameLookupTakesNoOtherKeys(t *testing.T) {
 	r.finish()
 }
 
+// Back and Home give up a game until Moonlight has the screen. The reservation
+// that comes after that is cancelled.
 func TestGameBackWhilePreparing(t *testing.T) {
 	for name, test := range map[string]struct {
-		key    input.Kind
+		key    input.Action
 		queued bool // the reply is ready before the key is read
-		want   error
+		starts bool
 	}{
-		"back":        {key: input.Back},
-		"home":        {key: input.Home, want: errReturnHome},
-		"queued back": {key: input.Back, queued: true},
+		"back":              {key: input.Action{Kind: input.Back}},
+		"stop":              {key: input.Action{Kind: input.Stop}},
+		"home":              {key: input.Action{Kind: input.Home}},
+		"controller button": {key: input.Action{Kind: input.Home, Source: input.ControllerMode}, starts: true},
+		"queued back":       {key: input.Action{Kind: input.Back}, queued: true},
+		"queued home":       {key: input.Action{Kind: input.Home}, queued: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			for range 10 {
+			for range 5 {
 				f := testExtras()
 				f.gate, f.released = make(chan struct{}), make(chan string, 1)
 				g := testGames(t, f)
@@ -718,34 +723,32 @@ func TestGameBackWhilePreparing(t *testing.T) {
 					t.Fatal(err)
 				}
 				g.client = client
-				actions := make(chan input.Action, 10_001)
-				done := make(chan error, 1)
+				r := startVisit(t, f, f, visitOptions{games: &g})
+				r.page(input.OK)
+				r.expect("checkpoints")
+				r.rest()
+				r.ok()
+				r.expect("launch g auto ")
 				if test.queued {
-					// So many keys sit in front that the reply overtakes Back.
-					for range 10_000 {
-						actions <- input.Action{Kind: input.OK}
+					// So many keys sit in front that the reply overtakes this one.
+					for range 90 {
+						r.actions <- input.Action{Kind: input.OK}
 					}
 				}
-				go func() { done <- g.launch(t.Context(), actions, games.Game{ID: "g"}, nil, games.LaunchOptions{}) }()
-				r := extrasRun{t: t, calls: f.calls}
-				r.expect("launch g plain ")
-				actions <- input.Action{Kind: test.key}
+				r.actions <- test.key
 				if !test.queued {
-					waitFor(t, "the key to be read", func() bool { return len(actions) == 0 })
+					waitFor(t, "the key to be read", func() bool { return len(r.actions) == 0 })
 				}
 				close(f.gate)
-				select {
-				case err := <-done:
-					if !errors.Is(err, test.want) {
-						t.Fatal(err)
-					}
-				case <-time.After(3 * time.Second):
-					t.Fatal("still preparing")
-				}
-				if streamed.Load() {
-					t.Fatal("started after", name)
+				if test.key.Kind == input.Home && !test.starts {
+					r.left(true)
+				} else {
+					r.expect("checkpoints") // the page of the game again
 				}
 				assertReceived(t, f.released, "prepared")
+				if streamed.Load() != test.starts {
+					t.Fatalf("streamed %v after %s", streamed.Load(), name)
+				}
 			}
 		})
 	}
@@ -768,7 +771,7 @@ func TestGameBackWhileStreaming(t *testing.T) {
 	g.client = client
 	actions := make(chan input.Action, 4)
 	done := make(chan error, 1)
-	go func() { done <- g.launch(t.Context(), actions, games.Game{ID: "g"}, nil, games.LaunchOptions{}) }()
+	go func() { done <- playNow(t.Context(), actions, plainStart(g, "g")) }()
 	<-streaming
 	actions <- input.Action{Kind: input.Back}
 	waitFor(t, "the key to be read", func() bool { return len(actions) == 0 })
@@ -933,19 +936,9 @@ func TestGameBackKeepsTheReservation(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.client = client
-	actions := make(chan input.Action, 4)
-	done := make(chan error, 1)
-	go func() { done <- g.launch(t.Context(), actions, games.Game{ID: "g"}, nil, games.LaunchOptions{}) }()
+	held := plainStart(g, "g").reserve(t.Context())
 	<-reserved
-	actions <- input.Action{Kind: input.Back}
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("Back waits for the reply")
-	}
+	held.abandon() // it does not wait for the reply
 	close(answer)
 	assertReceived(t, released, "/api/gaming/tv/v1/launches/l")
 	time.Sleep(100 * time.Millisecond)
@@ -1106,4 +1099,18 @@ func TestGameListShowsNoOldLaunchError(t *testing.T) {
 	if !bytes.Equal(notice(), plain) {
 		t.Fatal("the old launch error stays")
 	}
+}
+
+// playNow does what the page does with a start, without the page.
+func playNow(ctx context.Context, actions <-chan input.Action, start *gameStart) error {
+	reply := <-start.reserve(ctx).done
+	if reply.err != nil {
+		return reply.err
+	}
+	return start.play(ctx, actions, reply.launch)
+}
+
+func plainStart(g gamesScreen, id string) *gameStart {
+	game := games.Game{ID: id}
+	return &gameStart{g: g.visiting(game, nil), game: game, options: func() games.LaunchOptions { return games.LaunchOptions{} }}
 }

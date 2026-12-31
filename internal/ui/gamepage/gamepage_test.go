@@ -106,6 +106,20 @@ func strays(a, b *image.RGBA, regions []image.Rectangle) (count int) {
 	return count
 }
 
+// leaving is a start in all its steps and words.
+func leaving(view View, steps int) (all []View) {
+	still := view
+	still.Starting = NotStarting
+	all = append(all, still, view)
+	for view.Step = range steps + 1 {
+		all = append(all, view)
+	}
+	for _, view.Starting = range []Start{Preparing, Closing, Slow} {
+		all = append(all, view)
+	}
+	return all
+}
+
 // A move must end up the same as a full page and report all that it touched.
 func TestChangesMatchAFullPage(t *testing.T) {
 	header := func(v View, h Header) View { v.Header = h; return v }
@@ -118,14 +132,22 @@ func TestChangesMatchAFullPage(t *testing.T) {
 	event.State = &state
 	none := points(t, 0)
 	starts, resumes := page, list
-	starts.Starting, resumes.Starting = true, true
+	starts.Starting, resumes.Starting = Pressed, Pressed
+	last, atOnce, versions := resumes.on(8), starts, starts
+	atOnce.Step = theme.GameStartSteps
+	two := *page.State
+	two.Version, two.Versions = "Europe", "3 versions"
+	versions.State = &two
 	flows := map[string][]View{
-		"empty":   {none, header(none, AtHome), none},
-		"starts":  {page, starts, page},
-		"resumes": {list, resumes, list},
-		"cards":   {page, page.on(1), page.on(2), page.on(5), page.on(4), page.on(3), page.on(0), header(page, AtSettings), header(page, AtHome), page},
-		"event":   {event, event.on(1), event.on(0)},
-		"dialog":  {question(t).on(0), question(t).on(1), question(t).on(0)},
+		"empty":    {none, header(none, AtHome), none},
+		"starts":   leaving(starts, theme.GameStartSteps),
+		"at once":  {page, atOnce},
+		"versions": leaving(versions, theme.GameStartSteps),
+		"resumes":  leaving(resumes, theme.GameStartSteps),
+		"last":     leaving(last, theme.GameStartSteps),
+		"cards":    {page, page.on(1), page.on(2), page.on(5), page.on(4), page.on(3), page.on(0), header(page, AtSettings), header(page, AtHome), page},
+		"event":    {event, event.on(1), event.on(0)},
+		"dialog":   {question(t).on(0), question(t).on(1), question(t).on(0)},
 	}
 	for name, from := range map[string]View{"list": list, "failed list": failed} {
 		for i := range from.Items {
@@ -401,7 +423,7 @@ func TestHints(t *testing.T) {
 	settings, home := page, list
 	settings.Header, home.Header = AtSettings, AtHome
 	starting := page
-	starting.Starting = true
+	starting.Starting = Pressed
 	one := points(t, 1)
 	for name, test := range map[string]struct {
 		view View
