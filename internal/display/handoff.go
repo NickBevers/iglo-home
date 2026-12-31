@@ -9,6 +9,15 @@ import (
 // ErrRestore means the menu could not take the screen back after playback.
 var ErrRestore = errors.New("could not restore the display")
 
+// Instead gives another error for err, but a lost screen always stays one. No
+// page can follow on that.
+func Instead(err, other error) error {
+	if errors.Is(err, ErrRestore) {
+		return err
+	}
+	return other
+}
+
 // LoadingDisplay can keep a small frame visible after handing off the screen.
 // Updating with nil clears the parked frame before the player restores it.
 type LoadingDisplay interface {
@@ -44,8 +53,12 @@ type ReturnDisplay interface {
 type Picture struct {
 	Frame *image.RGBA
 	// Back turns Frame into the page to come back to, and says what changed. It
-	// runs once the screen is given away, and again at the end for the clock.
+	// runs before the screen is given away, and again at the end for the clock.
+	// It only draws in memory.
 	Back func(again bool) []image.Rectangle
+	// Covered runs once the other program shows its own picture, or when nobody
+	// can tell any more. It may be nil.
+	Covered func()
 }
 
 // WithPicture is WithRelease for a page that stays, without a flash at the end.
@@ -54,9 +67,13 @@ func WithPicture(screen Display, picture Picture, run func() error) error {
 	if !ok || picture.Frame == nil {
 		return WithRelease(screen, run)
 	}
-	return WithLoadingFrame(output, picture.Frame, SDR, func() error {
-		output.PresentHidden(picture.Frame, picture.Back(false)...)
+	last := image.NewRGBA(picture.Frame.Rect)
+	copy(last.Pix, picture.Frame.Pix)
+	changed := picture.Back(false)
+	return WithLoadingFrame(output, last, SDR, func() error {
+		output.PresentHidden(picture.Frame, changed...)
 		err := run()
+		// The hidden buffer takes the time before Acquire shows it.
 		output.PresentHidden(picture.Frame, picture.Back(true)...)
 		return err
 	})

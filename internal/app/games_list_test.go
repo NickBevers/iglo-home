@@ -227,8 +227,8 @@ func TestListLoadsMore(t *testing.T) {
 // A held Down waits on the tile and goes on in the next part.
 func TestHeldDownThroughTheParts(t *testing.T) {
 	f := testList(70, 28)
-	hold := make(chan struct{})
-	f.set(func(s *listState) { s.hold["/28"] = hold })
+	hold, last := make(chan struct{}), make(chan struct{})
+	f.set(func(s *listState) { s.hold["/28"], s.hold["/56"] = hold, last })
 	r := startConsole(t, f, shelfOptions{})
 	f.requested(t, "/28")
 	for range 8 {
@@ -238,6 +238,11 @@ func TestHeldDownThroughTheParts(t *testing.T) {
 	r.quiet()
 	close(hold)
 	f.requested(t, "/56") // the selection is in the new part, which is short
+	r.rest()
+	shown := r.screen.Shown()
+	close(last)
+	waitFor(t, "the last part", func() bool { return r.screen.Shown() != shown })
+	r.rest()
 	for range 8 {
 		r.actions <- input.Action{Kind: input.Down, Repeat: true}
 		time.Sleep(5 * time.Millisecond)

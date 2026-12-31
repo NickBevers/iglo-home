@@ -80,7 +80,19 @@ func (g gamesScreen) appsPage(apps []games.App) catalogPage {
 	page := g.wolfPage(frame)
 	page.game.Apps = true
 	for i, app := range apps {
-		page.putStart(fmt.Sprint("app:", i, " ", app.Name), gamepage.Item{Name: app.Name, Action: "Start"}, &gameStart{g: g, app: &app})
+		page.putStart(fmt.Sprint("app:", i, " ", app.Name), gamepage.Item{Name: shownName(app.Name), Action: "Start"}, &gameStart{g: g, app: &app})
 	}
 	return page
+}
+
+// shownName cuts a name that no title has room for, because measuring takes
+// time. The start keeps the whole name.
+func shownName(name string) string {
+	letters := 0
+	for at := range name {
+		if letters++; letters > theme.GameAppName {
+			return name[:at] + "…"
+		}
+	}
+	return name
 }

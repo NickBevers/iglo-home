@@ -760,30 +760,38 @@ func TestGameBackWhilePreparing(t *testing.T) {
 	}
 }
 
-// Once Moonlight has the screen, Back belongs to the game.
+// Once there is a picture, Back belongs to the game. Before that it ends it.
 func TestGameBackWhileStreaming(t *testing.T) {
-	g := testGames(t, testExtras())
-	streaming, end := make(chan struct{}), make(chan struct{})
-	var stopped error
-	client, err := games.New(games.Options{Host: "wolf", Executable: "true", Handoff: func(run func() error) error {
-		close(streaming)
-		<-end
-		stopped = run()
-		return stopped
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	g.client = client
-	actions := make(chan input.Action, 4)
-	done := make(chan error, 1)
-	go func() { done <- playNow(t.Context(), actions, plainStart(g, "g")) }()
-	<-streaming
-	actions <- input.Action{Kind: input.Back}
-	waitFor(t, "the key to be read", func() bool { return len(actions) == 0 })
-	close(end)
-	if err := <-done; err != nil || stopped != nil {
-		t.Fatal(err, stopped)
+	for name, covered := range map[string]bool{"picture": true, "no picture yet": false} {
+		t.Run(name, func(t *testing.T) {
+			g := testGames(t, testExtras())
+			streaming, end := make(chan struct{}), make(chan struct{})
+			var stopped error
+			client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(picture display.Picture, run func() error) error {
+				if covered {
+					picture.Covered()
+				}
+				close(streaming)
+				<-end
+				stopped = run()
+				return stopped
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			g.client = client
+			actions := make(chan input.Action, 4)
+			done := make(chan error, 1)
+			go func() { done <- playNow(t.Context(), actions, plainStart(g, "g")) }()
+			<-streaming
+			actions <- input.Action{Kind: input.Back}
+			waitFor(t, "the key to be read", func() bool { return len(actions) == 0 })
+			time.Sleep(20 * time.Millisecond)
+			close(end)
+			if err := <-done; err != nil || (stopped == nil) != covered {
+				t.Fatal(err, stopped)
+			}
+		})
 	}
 }
 

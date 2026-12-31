@@ -13,7 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode"
@@ -33,7 +33,10 @@ const (
 	listTimeout = 40 * time.Second
 	pairTimeout = 3 * time.Minute
 	stopTimeout = 5 * time.Second
-	listLimit   = 1 << 20
+	// The first start of an app can take a while. A question of Moonlight, such as
+	// about another app that is open, would wait for ever.
+	startTimeout = 90 * time.Second
+	listLimit    = 1 << 20
 )
 
 // App identifies a title by the name that Moonlight's stream command accepts.
@@ -60,15 +63,45 @@ type Options struct {
 // updates from overlapping.
 type Client struct {
 	options Options
-	busy    sync.Mutex
+	busy    turn
 
-	listLimit, pairLimit time.Duration // tests shorten them
+	listLimit, pairLimit, startLimit time.Duration // tests shorten them
 }
+
+// turn is held by the one Moonlight command that runs.
+type turn chan struct{}
+
+func (t turn) TryLock() bool {
+	select {
+	case t <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (t turn) Unlock() { <-t }
+
+// Settle waits until no Moonlight command runs. A cancelled one still needs a
+// moment to end.
+func (c *Client) Settle(ctx context.Context) {
+	if c == nil {
+		return
+	}
+	select {
+	case c.busy <- struct{}{}:
+		c.busy.Unlock()
+	case <-ctx.Done():
+	}
+}
+
+// maxHost is a DNS name with a port.
+const maxHost = 253 + len(":65535")
 
 func New(options Options) (*Client, error) {
 	options.Host = strings.TrimSpace(options.Host)
 	if options.Host != "" || options.DirectHost == "" {
-		if !validName(options.Host) || strings.Contains(options.Host, "://") {
+		if !validName(options.Host) || len(options.Host) > maxHost || strings.Contains(options.Host, "://") {
 			return nil, errors.New("enter the Wolf address shown in Iglo-OS Gaming")
 		}
 	}
@@ -83,7 +116,7 @@ func New(options Options) (*Client, error) {
 	if options.Executable == "" {
 		options.Executable = "moonlight-qt"
 	}
-	return &Client{options: options, listLimit: listTimeout, pairLimit: pairTimeout}, nil
+	return &Client{options: options, busy: make(turn, 1), listLimit: listTimeout, pairLimit: pairTimeout, startLimit: startTimeout}, nil
 }
 
 // HasWolfApps reports whether the TV has a separate Wolf apps menu.
@@ -209,9 +242,9 @@ func (c *Client) Pair(ctx context.Context, host Host) error {
 
 	pairCtx, cancel := context.WithTimeout(ctx, c.pairLimit)
 	defer cancel()
-	err := c.runGraphical(pairCtx, c.options.Handoff, "pair", "--", c.address(host))
+	err := c.runGraphical(pairCtx, c.options.Handoff, &diagnosis{}, "pair", "--", c.address(host))
 	if err != nil && pairCtx.Err() != nil && ctx.Err() == nil && errors.Is(err, pairCtx.Err()) {
-		return ErrPINExpired
+		return display.Instead(err, ErrPINExpired)
 	}
 	return err
 }
@@ -251,10 +284,27 @@ func (c *Client) stream(ctx context.Context, host string, app App, picture displ
 			return c.options.StreamHandoff(picture, run)
 		}
 	}
-	return c.runGraphical(ctx, handoff, "stream", "--1080", "--fps", "60", "--video-codec", "HEVC", "--", host, app.Name)
+	session, stop := context.WithCancel(ctx)
+	defer stop()
+	log := diagnosis{covered: picture.Covered}
+	var late atomic.Bool
+	limit := time.AfterFunc(c.startLimit, func() {
+		if log.reads.Load() && !log.streams.Load() {
+			late.Store(true)
+			stop()
+		} else if picture.Covered != nil {
+			picture.Covered() // nobody knows how far it is, so it may be on screen
+		}
+	})
+	defer limit.Stop()
+	err := c.runGraphical(session, handoff, &log, "stream", "--1080", "--fps", "60", "--video-codec", "HEVC", "--", host, app.Name)
+	if late.Load() && ctx.Err() == nil {
+		return display.Instead(err, ErrNoPicture)
+	}
+	return err
 }
 
-func (c *Client) runGraphical(ctx context.Context, handoff func(func() error) error, args ...string) error {
+func (c *Client) runGraphical(ctx context.Context, handoff func(func() error) error, log *diagnosis, args ...string) error {
 	platform := ""
 	if c.options.DRM {
 		platform = "eglfs"
@@ -266,8 +316,7 @@ func (c *Client) runGraphical(ctx context.Context, handoff func(func() error) er
 	// The English texts and no others tell how it went. A language chosen in
 	// Moonlight may override this, and then a failure stays silent.
 	cmd.Env = append(cmd.Environ(), "LC_ALL=C.UTF-8")
-	var log diagnosis
-	cmd.Stderr = &log
+	cmd.Stderr = log
 	run := func() error {
 		err := cmd.Run()
 		log.close()

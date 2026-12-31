@@ -45,8 +45,13 @@ func (s *gameStart) reserve(ctx context.Context) *reservation {
 		return r
 	}
 	if s.app != nil {
-		close(r.turned)
-		r.done <- prepared{}
+		go func() {
+			err := s.g.turn.take(waiting)
+			if err == nil {
+				close(r.turned)
+			}
+			r.done <- prepared{err: err}
+		}()
 		return r
 	}
 	options := s.options()
@@ -73,7 +78,11 @@ func (s *gameStart) reserve(ctx context.Context) *reservation {
 func (r *reservation) abandon() {
 	r.stop()
 	go func() {
-		if reply := <-r.done; reply.err == nil && reply.launch.ID != "" {
+		switch reply := <-r.done; {
+		case reply.err != nil:
+		case reply.launch.ID == "": // a Wolf app reserves nothing
+			r.g.turn.leave()
+		default:
 			r.g.release(r.ctx, reply.launch.ID)
 		}
 	}()
@@ -84,12 +93,15 @@ func (r *reservation) abandon() {
 // that. The next start does.
 func (s *gameStart) play(ctx context.Context, actions <-chan input.Action, launch games.Launch, picture display.Picture) error {
 	if s.app != nil {
-		return withMoonlight(ctx, actions, false, func(session context.Context) error {
+		defer s.g.turn.leave()
+		return withMoonlight(ctx, actions, false, func(session context.Context, covered func()) error {
+			picture.Covered = covered
 			return s.g.client.Play(session, *s.app, picture)
 		})
 	}
 	defer func() { go s.g.release(ctx, launch.ID) }()
-	return withMoonlight(ctx, actions, false, func(session context.Context) error {
+	return withMoonlight(ctx, actions, false, func(session context.Context, covered func()) error {
+		picture.Covered = covered
 		return s.g.client.PlayGame(session, games.App{Name: launch.App}, picture)
 	})
 }
@@ -109,6 +121,16 @@ func endsStart(action input.Action) bool {
 		return action.Source != input.ControllerMode
 	}
 	return action.Kind == input.Back || action.Kind == input.Stop
+}
+
+// cancelled takes the keys that wait, and gives the one that ends a start.
+func cancelled(actions <-chan input.Action) (input.Action, bool) {
+	for len(actions) > 0 {
+		if action := <-actions; endsStart(action) {
+			return action, true
+		}
+	}
+	return input.Action{}, false
 }
 
 // starting is the game that the page on screen starts. Nil is none.
@@ -149,7 +171,12 @@ func (s *starting) advance() {
 	if s.step < theme.GameStartSteps {
 		s.step = min(theme.GameStartSteps, max(s.step, int(passed/theme.GameStartStep)))
 	}
-	if passed >= theme.GameStartWait {
+	if s.app != nil {
+		// The page of the apps only changes when there is something to wait for.
+		if s.words = gamepage.Pressed; passed >= theme.GameStartWait && s.turned != nil {
+			s.words = gamepage.Closing
+		}
+	} else if passed >= theme.GameStartWait {
 		switch {
 		case s.turned != nil:
 			s.words = gamepage.Closing

@@ -82,6 +82,9 @@ func (s *Screen) drawAppsHead(dst *image.RGBA, view *View) {
 	head, text, ink := "", "", theme.Text
 	if view.Starting != NotStarting {
 		head, text = startWords[Handover].name, "Moonlight opens the app."
+		if view.Starting == Closing {
+			head, text = startWords[Closing].name, startWords[Closing].detail+"."
+		}
 	} else if view.Problem != nil {
 		head, text, ink = view.Problem.Headline, view.Problem.Text, theme.Pending
 	}

@@ -6,8 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -186,5 +189,81 @@ func TestLateServiceHasAName(t *testing.T) {
 	cancel()
 	if _, err := catalog.Systems(ctx); err != context.Canceled {
 		t.Fatalf("Systems for a page that is gone = %v", err)
+	}
+}
+
+// A question of Moonlight that nobody can see must not hold the screen. The
+// limit only counts when the log says that there is no stream.
+func TestStreamThatNeverComes(t *testing.T) {
+	const begins, input, video = "00:00:00 - SDL Info (0): Compiled with SDL 2.32.4", "00:00:02 - SDL Info (0): Starting input stream...", "00:00:03 - SDL Info (0): Received first video packet after 100 ms"
+	for name, tc := range map[string]struct {
+		lines   []string
+		want    error
+		covered bool
+	}{
+		"a question":     {[]string{begins}, ErrNoPicture, false},
+		"about to send":  {[]string{begins, input}, nil, true},
+		"on screen":      {[]string{begins, input, video}, nil, true},
+		"another log":    {[]string{"00:00:00 - SDL Info (0): Gebouwd met SDL"}, nil, true},
+		"no log at all":  {nil, nil, true},
+		"video, no rest": {[]string{video}, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			client := fakeClient(t, logged(tc.lines...)+"exec sleep 2\n", nilHandoff)
+			client.startLimit = time.Second
+			var covered atomic.Bool
+			err := client.Play(t.Context(), App{Name: "Garden"}, display.Picture{Covered: func() { covered.Store(true) }})
+			if err != tc.want || covered.Load() != tc.covered {
+				t.Errorf("Play = %v, covered %v", err, covered.Load())
+			}
+		})
+	}
+}
+
+// No time limit may hide that the screen did not come back.
+func TestLimitsKeepALostScreen(t *testing.T) {
+	client := fakeClient(t, logged("00:00:00 - SDL Info (0): Compiled with SDL 2.32.4")+"exec sleep 30\n", func(run func() error) error {
+		return errors.Join(run(), display.ErrRestore)
+	})
+	client.startLimit, client.pairLimit = 300*time.Millisecond, 300*time.Millisecond
+	if err := client.Pair(t.Context(), WolfHost); !errors.Is(err, display.ErrRestore) {
+		t.Error("pair:", err)
+	}
+	if err := client.Play(t.Context(), App{Name: "Garden"}, display.Picture{}); !errors.Is(err, display.ErrRestore) {
+		t.Error("stream:", err)
+	}
+}
+
+// A list that is cancelled needs a moment to end. The app waits for that.
+func TestSettleWaitsForTheList(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "began")
+	gone := marker + "-gone"
+	client := fakeClient(t, "trap 'sleep .5; echo > "+gone+"; exit' TERM\necho > "+marker+"\nwhile :; do sleep .05; done\n", nilHandoff)
+	ctx, cancel := context.WithCancel(t.Context())
+	go client.Apps(ctx)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		} else if time.Now().After(deadline) {
+			t.Fatal("no list")
+		}
+	}
+	cancel()
+	client.Settle(t.Context())
+	if _, err := os.Stat(gone); err != nil {
+		t.Error("the list still runs")
+	}
+	(*Client)(nil).Settle(t.Context())
+}
+
+func TestHostHasALimit(t *testing.T) {
+	for _, tc := range []struct {
+		host string
+		ok   bool
+	}{{"wolf.example", true}, {"[fe80::1%eth0]:47989", true}, {strings.Repeat("a", 253) + ":65535", true}, {strings.Repeat("a", 260), false}} {
+		if _, err := New(Options{Host: tc.host}); (err == nil) != tc.ok {
+			t.Errorf("%d letters: %v", len(tc.host), err)
+		}
 	}
 }

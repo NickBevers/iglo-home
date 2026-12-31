@@ -555,7 +555,7 @@ func keys(view *View) []hints.Hint {
 		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Settings"}, below, back}
 	case view.Header == AtHome:
 		return []hints.Hint{{Key: "OK", Action: "Home"}, below, back}
-	case view.Starting != NotStarting && view.Apps:
+	case view.Starting == Handover && view.Apps:
 		return []hints.Hint{{Key: "Home on the remote", Action: "Stop the app"}}
 	case view.Starting == Handover:
 		return []hints.Hint{{Key: "Home on the remote", Action: "Stop the game"}}

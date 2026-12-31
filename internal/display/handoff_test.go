@@ -25,17 +25,17 @@ func (s *steps) ReleaseWithFrame(*image.RGBA) error {
 func (s *steps) UpdateReleasedFrame(*image.RGBA)               {}
 func (s *steps) PresentHidden(*image.RGBA, ...image.Rectangle) { s.add("hidden") }
 
-// The page to come back to is drawn only while it is off the screen, and once
-// more at the end.
+// The page to come back to is drawn before the screen is given away, goes only
+// to the hidden buffer, and gets the time at the end.
 func TestPictureIsReadyBeforeTheScreenReturns(t *testing.T) {
 	failed := errors.New("failed")
 	for name, tc := range map[string]struct {
 		refuse, run error
 		want        []string
 	}{
-		"played":  {want: []string{"give away", "back", "hidden", "run", "back again", "hidden", "acquire"}},
-		"failed":  {run: failed, want: []string{"give away", "back", "hidden", "run", "back again", "hidden", "acquire"}},
-		"refused": {refuse: failed, want: []string{"give away"}},
+		"played":  {want: []string{"back", "give away", "hidden", "run", "back again", "hidden", "acquire"}},
+		"failed":  {run: failed, want: []string{"back", "give away", "hidden", "run", "back again", "hidden", "acquire"}},
+		"refused": {refuse: failed, want: []string{"back", "give away"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &steps{refuse: tc.refuse}

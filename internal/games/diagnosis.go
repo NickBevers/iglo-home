@@ -3,6 +3,7 @@ package games
 import (
 	"bytes"
 	"errors"
+	"sync/atomic"
 )
 
 // Reasons why Moonlight gave no picture, app list or pairing.
@@ -29,10 +30,17 @@ type diagnosis struct {
 	video bool  // a picture came
 	ended bool  // by the player or by the host
 	cause error // the first failure before that
+
+	// These two are read while Moonlight runs.
+	reads   atomic.Bool // the log comes in, in English
+	streams atomic.Bool // the host sends, or is about to
+	covered func()      // runs at the first picture, may be nil
 }
 
 var (
 	lineEnd      = []byte("\n")
+	begins       = []byte("Compiled with SDL ")       // app/main.cpp, before any command
+	inputStarts  = []byte("Starting input stream...") // Connection.c, the last step before the host sends
 	firstVideo   = []byte("Received first video packet")
 	terminated   = []byte("Connection terminated: ")
 	normalEnd    = []byte("Connection terminated: 0")
@@ -75,8 +83,17 @@ func (d *diagnosis) close() {
 }
 
 func (d *diagnosis) read(line []byte) {
+	if bytes.Contains(line, begins) {
+		d.reads.Store(true)
+	}
+	if bytes.Contains(line, inputStarts) {
+		d.streams.Store(true)
+	}
 	if bytes.Contains(line, firstVideo) {
-		d.video, d.cause = true, nil
+		d.streams.Store(true)
+		if d.video, d.cause = true, nil; d.covered != nil {
+			d.covered()
+		}
 	}
 	if d.cause != nil {
 		return // the first reason counts, what follows comes from it

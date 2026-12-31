@@ -77,7 +77,6 @@ var strangeList = problem{headline: "This TV cannot read the list", text: "Refre
 var pairProblems = []knownProblem{
 	{games.ErrPINExpired, problem{headline: "This PIN has expired", text: "A PIN works for 3 minutes. Take a new one and type it in Iglo-OS."}},
 	{games.ErrHostOffline, problem{headline: "Wolf does not answer", text: "Start gaming in Iglo-OS. Then try again."}},
-	{games.ErrListLate, problem{headline: "Wolf does not answer", text: "Start gaming in Iglo-OS. Then try again."}},
 	{games.ErrBusy, problem{headline: "Moonlight is still busy", text: "Wait a few seconds and try again."}},
 	{games.ErrUnavailable, problem{headline: "Moonlight is missing on this TV", text: "It shows the PIN. Install Moonlight Qt, then try again."}},
 }

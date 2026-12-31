@@ -303,6 +303,9 @@ const (
 	// prepareLimit is the catalog client's own request timeout.
 	prepareLimit = 15 * time.Second
 	releaseLimit = 3 * time.Second
+	// quitLimit is for a reservation still on its way and the cancel after it. It
+	// stays far below the 90 seconds that systemd waits by default.
+	quitLimit = prepareLimit + releaseLimit
 )
 
 // gameTurn lets one game follow another. A start holds it from before its
@@ -330,11 +333,4 @@ func (t gameTurn) leave() {
 	if t != nil {
 		<-t
 	}
-}
-
-// settle waits for a cancel that still runs when the app ends.
-func (t gameTurn) settle() {
-	ctx, stop := context.WithTimeout(context.Background(), releaseLimit)
-	defer stop()
-	_ = t.take(ctx)
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +32,7 @@ echo "$*" >> calls
 case "$1" in
 list) [ -f slow ] && sleep 30; cat apps; [ -f fails ] && cat fails >&2; exit $(cat code) ;;
 pair) [ -f slow ] && exec sleep 30; [ -f pairs ] && { rm fails; echo 0 > code; }; cat pairfails >&2; exit $(cat paircode) ;;
-stream) [ -f stays ] && exec sleep 30; cat streamfails >&2; exit $(cat streamcode) ;;
+stream) [ -f streamlog ] && cat streamlog >&2; [ -f stays ] && exec sleep 30; cat streamfails >&2; exit $(cat streamcode) ;;
 esac
 `
 
@@ -124,13 +125,17 @@ func (r wolfRun) says(line string) bool {
 	return r.writtenIn(theme.GameWordsSize, theme.EventMetaY, theme.GameTileTop, theme.Left, theme.EventMuted, line)
 }
 
-// said looks for the line under the name of an app.
-func (r wolfRun) stopped() bool {
+// stopped looks for the line under the name of an app.
+func (r wolfRun) stopped() bool { return r.under(theme.Pending, "The app stopped by itself") }
+
+func (r wolfRun) headline(line string) bool { return r.under(theme.Text, line) }
+
+func (r wolfRun) under(ink color.RGBA, line string) bool {
 	bold, err := text.NewBold()
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	return written(bold, theme.GameProblemSize, r.screen.Snapshot(display.Bounds()), theme.EventMetaY, theme.GameTileTop, theme.Left, theme.Pending, "The app stopped by itself")
+	return written(bold, theme.GameProblemSize, r.screen.Snapshot(display.Bounds()), theme.EventMetaY, theme.GameTileTop, theme.Left, ink, line)
 }
 
 // An app returns to its place. Nothing asks Wolf for the list again.

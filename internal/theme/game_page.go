@@ -90,6 +90,7 @@ const (
 	GameAppIconSmall = 72 // beside a name of three lines
 	GameAppLetter    = 8  // so much larger is the letter of an app without an icon
 	GameAppLines     = 3
+	GameAppName      = 120 // letters, more than any title shows
 	GameAppLine      = 33
 	GameAppPad       = 18
 	GameAppFoot      = 20  // under the last line of the name

@@ -75,7 +75,7 @@ func (p pairing) short() string {
 
 func (p pairing) run(ctx context.Context, actions <-chan input.Action) error {
 	stopped := false
-	err := withMoonlight(ctx, actions, true, func(session context.Context) error {
+	err := withMoonlight(ctx, actions, true, func(session context.Context, _ func()) error {
 		err := p.g.client.Pair(session, p.host)
 		stopped = session.Err() != nil
 		return err
@@ -90,7 +90,12 @@ func (p pairing) run(ctx context.Context, actions <-chan input.Action) error {
 		}
 		return openPage{replace: true, ready: true, show: &page, loader: func(context.Context) (catalogPage, error) { return page, nil }}
 	}
-	// The player may have stopped Moonlight after it was done.
+	return p.check(stopped)
+}
+
+// check asks the host if it knows this TV. The player may have stopped
+// Moonlight after it was done, so only the host can say.
+func (p pairing) check(stopped bool) error {
 	checking := p.page(gamepage.Words{Heading: "Checking with " + p.name(), Text: "This can take up to 40 seconds.", Back: "Cancel"})
 	return openPage{replace: true, wait: waitBack, show: &checking, loader: func(ctx context.Context) (catalogPage, error) {
 		apps, err := p.g.client.Paired(ctx, p.host)
@@ -99,11 +104,21 @@ func (p pairing) run(ctx context.Context, actions <-chan input.Action) error {
 			return catalogPage{}, ctx.Err()
 		case err == nil:
 			return p.done(apps), nil
+		case !errors.Is(err, games.ErrNotPaired):
+			return p.unsure(stopped), nil
 		case stopped:
 			return p.steps("You stopped the pairing. This TV is not paired yet."), nil
 		}
 		return p.failed(err)
 	}}
+}
+
+func (p pairing) unsure(stopped bool) catalogPage {
+	page := p.page(gamepage.Words{Heading: "This TV could not check the pairing", Text: "It may have worked. Check again in a moment."})
+	page.put("check", gamepage.Item{Icon: gamescene.RefreshIcon, Name: "Check again", Action: "Check again"}, func(context.Context, <-chan input.Action) error {
+		return p.check(stopped)
+	})
+	return page
 }
 
 // failed says why there is no pairing. An error that is none of the games
@@ -121,7 +136,7 @@ func (p pairing) failed(err error) (catalogPage, error) {
 		if name = "Show a new PIN"; own {
 			words.Text = "A PIN works for 3 minutes. Take a new one."
 		}
-	case errors.Is(err, games.ErrHostOffline), errors.Is(err, games.ErrListLate):
+	case errors.Is(err, games.ErrHostOffline):
 		if own {
 			words.Heading, words.Text = "The streaming host does not answer", "Check that it is on. Then try again."
 		}
