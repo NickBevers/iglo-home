@@ -295,7 +295,7 @@ func (r *catalogRoute) addMore(next catalogPage, err error) {
 
 func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, game games.Game, artwork image.Image, options games.LaunchOptions) error {
 	if g.client == nil {
-		return errors.New("Set up Moonlight and a Wolf host to play games.")
+		return errNoStreamHost
 	}
 	launch, ready, err := g.prepare(ctx, actions, game.ID, options)
 	if !ready {

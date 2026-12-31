@@ -214,7 +214,7 @@ func (g gamesScreen) start(game games.Game, save games.Save, checkpoint string) 
 	return func(ctx context.Context, actions <-chan input.Action) error {
 		// The server resumes a checkpoint only with autosave on.
 		options := games.LaunchOptions{AutoSave: g.autoSave(game) || checkpoint != "", CheckpointID: checkpoint, Save: save}
-		return g.launch(ctx, actions, game, g.visit.cover, options)
+		return tell(g.launch(ctx, actions, game, g.visit.cover, options), startProblems, strangeAnswer)
 	}
 }
 

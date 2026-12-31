@@ -60,6 +60,8 @@ type Options struct {
 type Client struct {
 	options Options
 	busy    sync.Mutex
+
+	listLimit, pairLimit time.Duration // tests shorten them
 }
 
 func New(options Options) (*Client, error) {
@@ -80,7 +82,7 @@ func New(options Options) (*Client, error) {
 	if options.Executable == "" {
 		options.Executable = "moonlight-qt"
 	}
-	return &Client{options: options}, nil
+	return &Client{options: options, listLimit: listTimeout, pairLimit: pairTimeout}, nil
 }
 
 // HasWolfApps reports whether the TV has a separate Wolf apps menu.
@@ -130,8 +132,8 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 	return c.list(ctx)
 }
 
-func (c *Client) list(ctx context.Context) ([]App, error) {
-	ctx, cancel := context.WithTimeout(ctx, listTimeout)
+func (c *Client) list(parent context.Context) ([]App, error) {
+	ctx, cancel := context.WithTimeout(parent, c.listLimit)
 	defer cancel()
 
 	platform := ""
@@ -149,8 +151,11 @@ func (c *Client) list(ctx context.Context) ([]App, error) {
 	stderr := limitedOutput{limit: 16 << 10}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
+		if parent.Err() != nil {
+			return nil, parent.Err()
+		}
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return nil, ErrListLate
 		}
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, ErrUnavailable
@@ -162,10 +167,10 @@ func (c *Client) list(ctx context.Context) ([]App, error) {
 		if strings.Contains(output, "Failed to connect to "+c.options.Host) {
 			return nil, ErrHostOffline
 		}
-		return nil, fmt.Errorf("Moonlight could not list games: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrListUnread, err)
 	}
 	if stdout.truncated {
-		return nil, errors.New("Moonlight returned a game list that is too large")
+		return nil, ErrListUnread
 	}
 	return parseApps(&stdout.buffer)
 }
@@ -179,9 +184,12 @@ func (c *Client) Pair(ctx context.Context) error {
 	}
 	defer c.busy.Unlock()
 
-	pairCtx, cancel := context.WithTimeout(ctx, pairTimeout)
+	pairCtx, cancel := context.WithTimeout(ctx, c.pairLimit)
 	defer cancel()
 	if err := c.runGraphical(pairCtx, c.options.Handoff, "pair", "--", c.options.Host); err != nil {
+		if pairCtx.Err() != nil && ctx.Err() == nil && errors.Is(err, pairCtx.Err()) {
+			return ErrPINExpired
+		}
 		return err
 	}
 	// The pairing window can quit with status zero on success or cancel.
@@ -228,18 +236,25 @@ func (c *Client) runGraphical(ctx context.Context, handoff func(func() error) er
 	if err != nil {
 		return err
 	}
+	// The English texts and no others tell how it went. A language chosen in
+	// Moonlight may override this, and then a failure stays silent.
+	cmd.Env = append(cmd.Environ(), "LC_ALL=C.UTF-8")
+	var log diagnosis
+	cmd.Stderr = &log
 	run := func() error {
 		err := cmd.Run()
-		if ctx.Err() != nil {
+		log.close()
+		switch {
+		case ctx.Err() != nil:
 			return ctx.Err()
-		}
-		if errors.Is(err, os.ErrNotExist) {
+		case errors.Is(err, os.ErrNotExist):
 			return ErrUnavailable
+		case log.cause != nil:
+			return log.cause
+		case err == nil || log.ended || errors.Is(err, exec.ErrWaitDelay):
+			return nil
 		}
-		if err != nil {
-			return fmt.Errorf("Moonlight could not complete %s: %w", args[0], err)
-		}
-		return nil
+		return fmt.Errorf("%w: %w", ErrStreamStopped, err)
 	}
 	if handoff != nil {
 		return handoff(run)

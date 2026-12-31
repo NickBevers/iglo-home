@@ -32,12 +32,12 @@ func (g gamesScreen) root(ctx context.Context) (catalogPage, error) {
 	if errors.Is(err, games.ErrNotPaired) {
 		page.notice = "Start pairing here, then enter the PIN in Iglo-OS Gaming."
 		page.entries = []catalogEntry{command("Pair Moonlight", func(ctx context.Context, actions <-chan input.Action) error {
-			return withMoonlight(ctx, actions, true, g.client.Pair)
+			return tell(withMoonlight(ctx, actions, true, g.client.Pair), pairProblems, pairRefused)
 		})}
 		return page, nil
 	}
 	if err != nil {
-		return page, err
+		return page, tell(err, appProblems, strangeList)
 	}
 	if len(apps) == 0 {
 		page.notice = "Wolf has no apps to stream."
@@ -48,9 +48,9 @@ func (g gamesScreen) root(ctx context.Context) (catalogPage, error) {
 	page.notice = "Choose an app to stream from Wolf."
 	for _, remote := range apps {
 		page.entries = append(page.entries, command(remote.Name, func(ctx context.Context, actions <-chan input.Action) error {
-			return withMoonlight(ctx, actions, false, func(ctx context.Context) error {
+			return tell(withMoonlight(ctx, actions, false, func(ctx context.Context) error {
 				return g.client.Play(ctx, remote)
-			})
+			}), appProblems, appProblem(games.ErrStreamStopped))
 		}))
 	}
 	return page, nil
