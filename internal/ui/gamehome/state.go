@@ -201,6 +201,8 @@ func (s *State) Follow(p Place) Place {
 	}
 	if s.Groups != nil && len(s.Rows[Games]) == 0 {
 		p.Level = OnGroups
+	} else if len(s.Groups) == 1 && p.Level == OnGroups {
+		p.Level = InGames // one category needs no names
 	}
 	p = s.reveal(p)
 	if !s.Partial {

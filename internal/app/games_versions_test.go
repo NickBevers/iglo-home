@@ -195,6 +195,35 @@ func TestSavesAfterAGameAreNotKnown(t *testing.T) {
 	r.left(true)
 }
 
+// The lookup after a game ends early, and must take no cards from the page.
+func TestBackFromVersionsAfterAGame(t *testing.T) {
+	f := versionsFixture(fileVersions("USA", "Europe"))
+	f.checkpoints = fullExtras().checkpoints
+	r := startVersions(t, f)
+	r.card(noSave)
+	r.rest()
+	hold := make(chan struct{})
+	f.change(func(s *groupState) { s.holdPoints = hold })
+	r.ok()
+	r.expect("launch all0 auto ")
+	r.rest()
+	r.tap(input.Up)
+	for range 2 {
+		r.turn(input.OK)
+		r.rest()
+		r.turn(input.Back)
+		r.rest()
+	}
+	r.turn(input.OK) // the button still has the focus
+	r.tap(input.Down)
+	r.ok()
+	r.expect("choose all0v1")
+	close(hold)
+	r.rest()
+	r.actions <- input.Action{Kind: input.Home}
+	r.left(true)
+}
+
 // The row comes on screen with the arrow, so an OK of that moment cannot mean it.
 func TestOKOnAVersionThatWasHidden(t *testing.T) {
 	r := startVersions(t, versionsFixture(fileVersions("A", "B", "C", "D", "E", "F", "G", "H")))
@@ -433,8 +462,7 @@ func TestGameBeforeTheFirstLookup(t *testing.T) {
 	if page.show.entries[0].row.Detail != noSave {
 		t.Fatal(page.show.entries[0].row.Detail)
 	}
-	old, ok := page.show.outdate()
-	if !ok || old.entries[0].row.Detail != "Looking for your save" {
+	if old := page.show.outdate(); old.entries[0].row.Detail != "Looking for your save" {
 		t.Error("the old answer still counts")
 	}
 	if _, err := page.loader(t.Context()); err != nil || f.lookups != 1 {

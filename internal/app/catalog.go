@@ -60,17 +60,15 @@ type catalogPage struct {
 	// reloadOnReturn loads the page again when a page above it closes.
 	reloadOnReturn bool
 	wait           pageWait
-	more           *gameMore        // the rest of a long list of games
-	groups         *gameGroups      // the categories of a console
-	restart        bool             // this part of a list replaces what came before
-	categories     []games.Category // and these are the categories now
+	more           *gameMore   // the rest of a long list of games
+	groups         *gameGroups // the categories of a console
 	// closes drops this many pages, this one included, and loads the one then
 	// on top again.
 	closes int
 	below  *openPage // takes the place of the one then on top
-	// outdate gives the page of a game without what a game or a change can have
-	// made old. It is false when nothing on it is.
-	outdate func() (catalogPage, bool)
+	// outdate gives the page of a game with the same entries, but without what a
+	// game or a change can have made old.
+	outdate func() catalogPage
 	// retry marks the page of a failed load. The next one starts afresh.
 	retry bool
 	// confirms marks a page that changes a save. It ignores OK for a moment,
@@ -561,11 +559,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	load := func() {
 		stopSearch()
-		if page := &current().page; page.outdate != nil {
-			if old, ok := page.outdate(); ok {
-				old.notice, old.wait, old.outdate = page.notice, page.wait, page.outdate
-				*page = old
-			}
+		if route := current(); route.page.outdate != nil {
+			before := route.page
+			route.page = before.outdate()
+			route.page.notice, route.page.wait = before.notice, before.wait
+			route.refocus(before.entries)
 		}
 		current().page.more.end()
 		switchingTab = false
@@ -611,7 +609,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	pop := func() error {
 		stopSearch()
 		current().page.more.end()
-		current().page.groups.drop()
+		current().page.groups.end()
 		switchingTab = false
 		cancelLoad()
 		pending = nil
@@ -627,6 +625,23 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		}
 		art.sync(ctx, current())
 		return uncover()
+	}
+
+	// reopen starts again after the library has changed on the service. Nothing of
+	// before stays, and page is what a console shows until it has loaded.
+	reopen := func(page catalogPage) error {
+		route := current()
+		if route.search != nil {
+			inResults := route.search.inResults
+			route.clearGames()
+			route.search.jump = inResults
+			requestSearch(route.page.search(strings.TrimSpace(route.query)), 0)
+			return paint()
+		}
+		route.page.groups.end()
+		*route, header = catalogRoute{loader: route.loader, page: page}, headerNone
+		load()
+		return paint()
 	}
 
 	// back returns true when no page is left.
@@ -838,15 +853,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		case result := <-current().page.more.answer():
 			route := current()
 			route.page.more.end()
+			if errors.Is(result.err, games.ErrCursor) {
+				if err := reopen(result.page); err != nil {
+					return false, err
+				}
+				continue
+			}
 			before := gameView()
 			route.addMore(result.page, result.err)
 			tiles.next(tileCtx, route)
-			if result.err == nil && result.page.restart {
-				err = paint() // every tile can stand for another game
-			} else {
-				err = present(homeScreen.Grow(c.frame, before, gameView())...)
-			}
-			if err != nil {
+			if err := present(homeScreen.Grow(c.frame, before, gameView())...); err != nil {
 				return false, err
 			}
 			if sceneAt == nil {
@@ -880,6 +896,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if errors.Is(result.err, video.ErrSignedOut) {
 				signedOut()
 				if err := paint(); err != nil {
+					return false, err
+				}
+				continue
+			}
+			if route.page.groups != nil && errors.Is(result.err, games.ErrCursor) {
+				if err := reopen(result.page); err != nil {
 					return false, err
 				}
 				continue
@@ -999,26 +1021,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if fresh || (wasPlayer && beforePlayer.Title == "" && result.page.player != nil && result.page.player.Title != "" && beforeFocus == musicplayer.Queue) {
 					route.focus = result.page.initialFocus
 				}
-				var key string
-				if route.focus < len(route.page.entries) {
-					key = route.page.entries[route.focus].key
-				}
-				oldScene, from := route.page.scene, route.focus
+				entries, oldScene, from := route.page.entries, route.page.scene, route.focus
 				if route.lost != nil {
 					oldScene, from, route.lost = route.lost, route.lostFrom, nil
 					fresh = false
 				}
 				route.page = result.page
-				// Rows move between loads. Follow the entry. When it is gone, a
-				// list takes the first row and a grid keeps the position.
 				if scene := route.page.scene; scene != nil && oldScene != nil && !route.inDialog() && !fresh {
 					route.focus = scene.Follow(*oldScene, from, route.places)
 				} else if route.page.reloadOnReturn && !fresh {
-					if i := slices.IndexFunc(route.page.entries, func(e catalogEntry) bool { return e.key == key }); i >= 0 {
-						route.focus = i
-					} else if route.page.gallery == nil {
-						route.focus = 0
-					}
+					route.refocus(entries)
 				}
 				if header != headerNone && route.page.scene != nil {
 					route.onTabs = true // the way down from the header
@@ -1927,6 +1939,23 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 		}
 	}
+}
+
+// refocus follows the entry that had the focus, because rows move between
+// loads. When it is gone, a list takes the first row and a grid keeps the
+// position.
+func (r *catalogRoute) refocus(before []catalogEntry) {
+	var key string
+	if r.focus < len(before) {
+		key = before[r.focus].key
+	}
+	r.rows = rowsOf(r.page.entries)
+	if i := slices.IndexFunc(r.page.entries, func(e catalogEntry) bool { return e.key == key }); i >= 0 {
+		r.focus = i
+	} else if r.page.gallery == nil {
+		r.focus = 0
+	}
+	r.focus = clamp(r.focus, len(r.page.entries))
 }
 
 func rowsOf(entries []catalogEntry) []browser.Row {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
@@ -38,6 +39,36 @@ func TestSearchFindsGroups(t *testing.T) {
 	if got := f.requests(); !slices.Equal(got, []string{"?hoshi/"}) {
 		t.Errorf("requests: %q", got)
 	}
+}
+
+// The matches of an old library go, and the query is asked again.
+func TestSearchInAChangedLibrary(t *testing.T) {
+	f := testGroups(60)
+	f.size = 10
+	name := "old"
+	f.found = func(string) (list []games.Game) {
+		for i := range 30 {
+			list = append(list, games.Game{ID: fmt.Sprint(name, i), SystemID: "gba", Title: fmt.Sprint(name, i), Versions: 1, Version: "USA"})
+		}
+		return list
+	}
+	r := startGroups(t, f)
+	r.rest()
+	r.tap(input.Up, input.Up)
+	r.turn(input.OK)
+	r.actions <- input.Action{Kind: input.Text, Text: "x"}
+	f.requested(t, "?x/")
+	r.rest()
+	f.change(func(s *groupState) { s.epoch++; name = "new" })
+	r.tap(input.Down, input.Down, input.Down, input.Down, input.Down)
+	f.requested(t, "?x/1-10")
+	r.rest()
+	r.selects("new0")
+	if got := f.requests(); !slices.Contains(got, "?x/0-10") {
+		t.Errorf("requests: %q", got)
+	}
+	r.actions <- input.Action{Kind: input.Home}
+	r.left(true)
 }
 
 func TestSearchOfAnOldService(t *testing.T) {

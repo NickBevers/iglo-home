@@ -134,8 +134,11 @@ func (g gameLibrary) games(l gameList) catalogLoader {
 			row, frame = gamehome.Matches, gamescene.Page
 			page.gameHome = &gamehome.State{}
 		}
-		results, restart, err := g.collect(ctx, l)
+		results, err := g.collect(ctx, l)
 		switch {
+		case errors.Is(err, games.ErrCursor) && l.query == "":
+			g.memory.count(l.system, nil)
+			return *g.console(games.System{ID: l.system, Label: g.labels[l.system], Count: g.counts[l.system]}).opening, err
 		case err != nil && (!l.flat || l.query != "" || l.cursor != ""):
 			return catalogPage{}, err
 		case err != nil:
@@ -158,19 +161,10 @@ func (g gameLibrary) games(l gameList) catalogLoader {
 				page.gameHome.Rows[row][i].Note = note
 			}
 		}
-		if page.restart = restart; restart {
-			l.have = 0
-			if l.category != "" {
-				if page.categories, err = g.catalog.(games.VersionCatalog).Categories(ctx, l.system); err != nil {
-					return catalogPage{}, err
-				}
-				g.memory.count(l.system, page.categories)
-			}
-		}
 		if next := results.NextCursor; next != "" && next != l.cursor {
 			page.gameHome.More = true
 			rest := l
-			rest.cursor, rest.have, rest.until = next, l.have+len(results.Games), 0
+			rest.cursor, rest.until = next, 0
 			page.more = &gameMore{load: g.games(rest), row: row, title: "More games", waits: len(results.Games) == 0,
 				item: gamehome.Item{Key: gamehome.MoreKey, System: l.system, Look: gamescene.LookOf(gamescene.PlaceOf(l.system), frame)}}
 			if l.query != "" {
@@ -251,9 +245,6 @@ func (p *catalogPage) withoutMore() ([]catalogEntry, []gamehome.Item) {
 func (p *catalogPage) addMore(next catalogPage) {
 	entries, items := p.withoutMore()
 	home := *p.gameHome
-	if next.restart {
-		entries, items = entries[:1], nil
-	}
 	home.More, home.Part = next.gameHome.More, len(items)
 	home.Rows[p.more.row] = append(slices.Clip(items), next.gameHome.Rows[p.more.row]...)
 	system, empty := p.more.item.System, p.more.row == gamehome.Games && len(home.Rows[p.more.row]) == 0
@@ -294,14 +285,6 @@ func (r *catalogRoute) addMore(next catalogPage, err error) {
 	} else {
 		r.page.addMore(next)
 		r.rows = rowsOf(r.page.entries)
-		if groups := r.page.groups; groups != nil && next.restart {
-			if !groups.renew(next.categories) {
-				r.setGroup(groups.blank(), groups.places[groups.at])
-				return
-			}
-			groups.dress(r.page.gameHome)
-			r.place = r.page.level(r.place)
-		}
 	}
 	r.place = r.page.gameHome.Hold(r.page.gameHome.Follow(r.place), before, was)
 	r.focus = r.page.gameHome.Index(r.place)

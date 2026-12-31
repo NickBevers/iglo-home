@@ -38,6 +38,7 @@ type groupState struct {
 	found      func(query string) []games.Game
 	versions   map[string]games.Versions // by the ID of any file
 	holdFile   chan struct{}             // until then Versions gives no answer
+	holdPoints chan struct{}             // the same for Checkpoints
 	failFile   error
 	lookups    int               // for the versions of a game
 	refuse     error             // for a choice
@@ -89,15 +90,15 @@ func (f groupFixture) Grouped(_ context.Context, system, category, query, cursor
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if err := f.fails[category]; err != nil {
-		return games.Page{}, err
-	}
 	first := 0
 	if epoch, at, ok := strings.Cut(cursor, "-"); ok {
 		if epoch != strconv.Itoa(f.epoch) {
 			return games.Page{}, games.ErrCursor
 		}
 		first, _ = strconv.Atoi(at)
+	}
+	if err := f.fails[category]; err != nil {
+		return games.Page{}, err
 	}
 	var all []games.Game
 	if query != "" {
@@ -156,6 +157,16 @@ func (f groupFixture) Checkpoints(ctx context.Context, id string, save games.Sav
 		return f.shelfFixture.Checkpoints(ctx, id, save)
 	}
 	f.file("checkpoints", id)
+	f.mu.Lock()
+	hold := f.holdPoints
+	f.mu.Unlock()
+	if hold != nil {
+		select {
+		case <-hold:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	return f.checkpoints, f.wait(ctx)
 }
 func (f groupFixture) Events(ctx context.Context, id string) (games.EventList, error) {
@@ -375,10 +386,12 @@ func TestChangedListStartsAgain(t *testing.T) {
 	f := testGroups(150)
 	r := startGroups(t, f)
 	r.rest()
-	f.change(func(s *groupState) { s.epoch++ })
+	hold := make(chan struct{})
+	f.change(func(s *groupState) { s.epoch++; s.hold["all/0-48"] = hold })
 	for range 5 {
 		r.tap(input.Down)
 	}
+	close(hold) // a key while the console loads would do nothing
 	f.requested(t, "all/1-48")
 	r.rest()
 	r.selects("all35")
@@ -398,16 +411,17 @@ func TestChangedListIsDrawnAgain(t *testing.T) {
 	f := testGroups(150)
 	r := startGroups(t, f)
 	r.rest()
-	hold := make(chan struct{})
+	first, hold := make(chan struct{}), make(chan struct{})
 	f.change(func(s *groupState) {
 		s.epoch++
-		s.hold["all/1-48"] = hold
+		s.hold["all/0-48"], s.hold["all/1-48"] = first, hold
 		s.titles = map[string]string{}
 		for i := range 150 {
 			s.titles[fmt.Sprint("all", i)] = fmt.Sprint("Changed ", i)
 		}
 	})
 	r.tap(input.Down, input.Down, input.Down, input.Down, input.Down)
+	close(first)
 	f.requested(t, "all/1-48")
 	r.rest()
 	tiles := image.Rect(0, theme.GameGridTop, display.Bounds().Max.X, display.Bounds().Max.Y) // the scene above them can move
@@ -447,14 +461,99 @@ func TestChangedConsoleForgetsItsCategories(t *testing.T) {
 	})
 	r.tap(input.Down, input.Down, input.Down, input.Down, input.Down)
 	f.requested(t, "puzzle/1-48")
-	r.rest()
-	r.selects("puzzle28")
-	r.tap(input.Back)
+	r.enters("puzzle28")
 	r.tap(input.Left)
 	waitFor(t, "the new count", func() bool { return r.tells("20 games") })
 	r.enters("platform1")
 	r.tap(input.Right)
 	r.enters("puzzle28")
+	r.finish()
+}
+
+// Without an answer the old games are gone too.
+func TestChangedConsoleWithoutAnswer(t *testing.T) {
+	for _, fails := range []string{"", "puzzle"} {
+		t.Run("fails "+fails, func(t *testing.T) {
+			f := testGroups(150, 60, 150)
+			r := startGroups(t, f)
+			r.rest()
+			r.tap(input.Right)
+			f.requested(t, "platform/")
+			r.enters("platform0")
+			r.tap(input.Right)
+			f.requested(t, "puzzle/")
+			r.enters("puzzle0")
+			hold := make(chan struct{})
+			f.change(func(s *groupState) { s.epoch++; s.hold["puzzle/0-48"] = hold })
+			r.tap(input.Down, input.Down, input.Down, input.Down, input.Down)
+			f.requested(t, "puzzle/0-48")
+			f.change(func(s *groupState) {
+				s.categories[1].Count = 20
+				s.fails[fails] = errOffline
+			})
+			before := r.screen.Shown()
+			close(hold)
+			waitFor(t, "the end of the list", func() bool { return r.screen.Shown() != before })
+			r.rest()
+			r.tap(input.Down)
+			r.quiet()
+			f.change(func(s *groupState) { delete(s.fails, fails) })
+			r.tap(input.OK) // Refresh, or the name of the category
+			waitFor(t, "the games", func() bool { return r.tells("150 games") })
+			r.rest()
+			r.enters("puzzle28")
+			r.tap(input.Left)
+			waitFor(t, "the new count", func() bool { return r.tells("20 games") })
+			r.enters("platform0")
+			r.finish()
+		})
+	}
+}
+
+// surprised goes from the games to Surprise me while the next part is on its way.
+func surprised(t *testing.T, f groupFixture) (r eventRun, answer func()) {
+	t.Helper()
+	hold := make(chan struct{})
+	f.hold["all/0-48"] = hold
+	r = startGroups(t, f)
+	r.rest()
+	r.tap(input.Down, input.Down, input.Down, input.Down, input.Down)
+	f.requested(t, "all/0-48")
+	r.tap(input.Back)
+	r.tap(input.Up)
+	return r, func() {
+		asked := len(f.requests())
+		f.change(func(s *groupState) { s.epoch++ })
+		close(hold)
+		waitFor(t, "the console again", func() bool { return len(f.requests()) > asked })
+		r.rest()
+	}
+}
+
+// The random game can have left the category.
+func TestSurpriseOfAChangedConsole(t *testing.T) {
+	f := testGroups(60, 20)
+	f.random = []string{"one"}
+	hold := make(chan struct{})
+	f.holdRandom = hold
+	r, answer := surprised(t, f)
+	r.tap(input.OK)
+	f.requested(t, "random gba all")
+	answer()
+	close(hold)
+	r.quiet()
+	if r.tells("Looking for a game") {
+		t.Error("still looks for a game")
+	}
+	r.finish()
+}
+
+func TestSurpriseThatIsGone(t *testing.T) {
+	f := testGroups(60, 20)
+	r, answer := surprised(t, f)
+	f.change(func(s *groupState) { s.categories = []games.Category{{ID: "all", Label: "All games", Count: 1}} })
+	answer()
+	r.selects("all0")
 	r.finish()
 }
 
@@ -465,12 +564,15 @@ func TestCategoryThatIsGone(t *testing.T) {
 	r.tap(input.Right)
 	f.requested(t, "platform/")
 	r.enters("platform0")
-	f.change(func(s *groupState) { s.epoch++; s.categories = s.categories[:1] })
+	hold := make(chan struct{})
+	f.change(func(s *groupState) { s.epoch++; s.categories = s.categories[:1]; s.hold["platform/0-48"] = hold })
 	r.tap(input.Down, input.Down, input.Down, input.Down, input.Down)
+	close(hold)
 	waitFor(t, "another category", func() bool {
 		asked := f.requests()
 		return asked[len(asked)-1] == "all/"
 	})
+	r.rest()
 	r.selects("all0") // the only category has no name to begin on
 	r.finish()
 }

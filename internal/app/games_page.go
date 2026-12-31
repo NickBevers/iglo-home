@@ -185,16 +185,14 @@ func (g gamesScreen) lookup(game games.Game, save games.Save, artwork image.Imag
 	g = g.visiting(game, artwork)
 	var shown atomic.Pointer[gameExtras]
 	shown.Store(&known)
-	start := func(found gameExtras) catalogPage {
+	var start func(gameExtras) catalogPage
+	start = func(found gameExtras) catalogPage {
 		page := g.startPage(game, save, artwork, found, forget)
-		page.outdate = func() (catalogPage, bool) {
-			old := *shown.Load()
-			if old.versions == nil {
-				return catalogPage{}, false
-			}
-			old = old.outdated()
+		// Only the page on screen counts. Another answer can have come too late.
+		page.outdate = func() catalogPage {
+			old := found.outdated()
 			shown.Store(&old)
-			return g.startPage(game, save, artwork, old, forget), true
+			return start(old)
 		}
 		return page
 	}
@@ -206,9 +204,7 @@ func (g gamesScreen) lookup(game games.Game, save games.Save, artwork image.Imag
 		show.game.Detail = "Looking for events"
 	}
 	return openPage{title: game.Title, wait: waitBack, show: &show, loader: func(ctx context.Context) (catalogPage, error) {
-		found := g.extras(ctx, game, save, *shown.Load())
-		shown.Store(&found)
-		return start(found), nil
+		return start(g.extras(ctx, game, save, *shown.Load())), nil
 	}}
 }
 

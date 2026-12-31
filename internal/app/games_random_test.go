@@ -81,6 +81,11 @@ func (f lateFixture) Versions(_ context.Context, id string) (games.Versions, err
 	return list, nil
 }
 
+func (f lateFixture) Checkpoints(context.Context, string, games.Save) ([]games.Checkpoint, error) {
+	f.late()
+	return []games.Checkpoint{autoPoint(1), manualPoint(2)}, nil
+}
+
 func (f lateFixture) Random(ctx context.Context, system, category string) (games.Game, error) {
 	f.late()
 	game, err := f.groupFixture.Random(ctx, system, category)
@@ -105,6 +110,9 @@ func (f lateFixture) ChooseVersion(_ context.Context, id string) error {
 // the page of that file, or its row among the versions.
 func (p okPress) sawFile(fonts, bold *text.Fonts, call string) bool {
 	words := strings.Fields(call)
+	if len(words) > 3 { // from a checkpoint, and those are the same for each file
+		return p.saw(fonts, strings.Replace(call, words[1], "g", 1))
+	}
 	called := "Called File " + words[1]
 	if words[0] == "launch" {
 		return (p.moved || focusedAt(p.screen, theme.GamePageCards, theme.EventCardHeight)) &&
@@ -238,6 +246,13 @@ func anyCategory(t *testing.T, seed uint64, steps int) (launches, choices int) {
 			}
 		}
 	}
+	// hold keeps back the answers from now on.
+	hold := func() {
+		if f.gate.Load() == nil {
+			gate := make(chan struct{})
+			f.gate.Store(&gate)
+		}
+	}
 	arrows := []input.Kind{input.Right, input.Right, input.Down, input.Down, input.Left, input.Up, input.Up}
 	release := func() {
 		if gate := f.gate.Swap(nil); gate != nil {
@@ -256,10 +271,7 @@ func anyCategory(t *testing.T, seed uint64, steps int) (launches, choices int) {
 		case step < 15:
 			press(input.Back, false)
 		case step < 16:
-			if f.gate.Load() == nil {
-				gate := make(chan struct{})
-				f.gate.Store(&gate)
-			}
+			hold()
 		case step < 17:
 			refuse := random.IntN(3) == 0
 			f.change(func(s *groupState) {
@@ -270,12 +282,23 @@ func anyCategory(t *testing.T, seed uint64, steps int) (launches, choices int) {
 					s.epoch++
 				}
 			})
+		case step < 18:
+			release()
 		case step < 19:
+			// Start, and then to the versions and back before the answers come.
 			release()
+			settled()
+			press(input.OK, false)
+			taken()
+			hold()
+			for _, kind := range []input.Kind{input.Up, input.OK, input.Back, input.OK, input.Back} {
+				press(kind, false)
+				taken()
+			}
 		default:
-			// The way to another version, which single keys seldom find.
+			// The way from a list to another version, which single keys seldom find.
 			release()
-			for _, kind := range []input.Kind{input.Up, input.OK, input.Down, input.OK} {
+			for _, kind := range []input.Kind{input.OK, input.OK, input.Up, input.OK, input.Down, input.OK} {
 				settled()
 				press(kind, false)
 			}
