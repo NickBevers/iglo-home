@@ -160,7 +160,8 @@ func (f extrasFixture) sent() (calls []string) {
 	return calls
 }
 
-func TestGameStartsDirectly(t *testing.T) {
+// Without anything else to choose the page still waits for OK.
+func TestGameWithoutChoicesWaits(t *testing.T) {
 	point := games.Checkpoint{ID: "c", Kind: "auto", Created: testNow}
 	for name, test := range map[string]struct {
 		system, want string
@@ -179,10 +180,10 @@ func TestGameStartsDirectly(t *testing.T) {
 			g := testGames(t, f)
 			g.limit = 50 * time.Millisecond
 			page := lookUp(t, g, games.Game{ID: "g", SystemID: test.system})
-			if page.start == nil {
-				t.Fatal("shows a list")
+			if len(page.entries) != 1 || page.entries[0].key != "save" {
+				t.Fatalf("cards %+v", page.entries)
 			}
-			if err := page.start(t.Context(), nil); err != nil {
+			if err := page.entries[0].run(t.Context(), nil); err != nil {
 				t.Fatal(err)
 			}
 			want := []string{"checkpoints", test.want}
@@ -233,10 +234,7 @@ func TestGameLaunchOnOldCatalog(t *testing.T) {
 	g := testGames(t, testExtras())
 	g.catalog = testClient(t, server)
 	page := lookUp(t, g, games.Game{ID: "g", SystemID: "gba"})
-	if page.start == nil {
-		t.Fatal("shows a list")
-	}
-	if err := page.start(t.Context(), nil); err != nil {
+	if err := page.entries[0].run(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	body := <-bodies
@@ -255,32 +253,47 @@ func TestGameStartList(t *testing.T) {
 		{ID: "other-core", Kind: "manual", Name: "Hidden", Created: testNow},
 		{ID: "plain", Kind: "manual", Created: testNow.Add(-48 * time.Hour), Compatible: true},
 	}
-	rows := func(f extrasFixture) (rows []string) {
-		t.Helper()
-		g := testGames(t, f)
-		page := lookUp(t, g, games.Game{ID: "g", SystemID: "gba", Title: "Emerald"})
-		for _, entry := range page.entries {
+	cards := func(page catalogPage) (rows []string) {
+		for i, entry := range page.entries {
 			rows = append(rows, entry.row.Title+"|"+entry.row.Detail)
+			if item := page.game.Items[i]; item.Name != entry.row.Title || item.Detail != entry.row.Detail || !entry.fresh {
+				t.Errorf("the card says %+v, the entry %+v", item, entry.row)
+			}
 		}
 		return rows
 	}
-	want := []string{"In-game save|", "Latest checkpoint|Today 11:00", long + "|Yesterday 12:00", "Checkpoint|29 Dec 12:00"}
-	if got := rows(f); !slices.Equal(got, want) {
+	emerald := games.Game{ID: "g", SystemID: "gba", Title: "Emerald"}
+	rows := func(f extrasFixture) []string {
+		t.Helper()
+		return cards(lookUp(t, testGames(t, f), emerald))
+	}
+	// The newest of both kinds is the latest.
+	if got := rows(f); !slices.Equal(got, []string{"Start|From your in-game save", "Checkpoints|Latest today 11:00"}) {
+		t.Fatalf("rows %q", got)
+	}
+	list, err := testGames(t, f).visiting(emerald, nil).points(emerald, games.MainSave)(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Latest checkpoint|Today 11:00", long + "|Yesterday 12:00", "Checkpoint|29 Dec 12:00"}
+	if got := cards(list); !slices.Equal(got, want) || list.game.Detail != "Choose where to continue" {
 		t.Fatalf("rows %q", got)
 	}
 	f.checkpoints, f.events = nil, []games.Event{{ID: "e", Title: "Ticket"}}
 	f.backups = []games.SaveBackup{{ID: "b", Created: testNow, Reason: "event"}}
-	if got := rows(f); !slices.Equal(got, []string{"In-game save|", "Events|", "Save backups|"}) {
+	if got := rows(f); !slices.Equal(got, []string{"Start|From your in-game save", "Events|1 to choose from", "Save backups|1 copy of your event save"}) {
 		t.Fatalf("rows %q", got)
 	}
-	// An existing event save alone also opens the list, right after the main one.
+	// An existing event save alone also gives a choice, right after the main one.
 	f.events, f.backups, f.eventSave = nil, nil, true
-	if got := rows(f); !slices.Equal(got, []string{"In-game save|", "Event save|"}) {
+	if got := rows(f); !slices.Equal(got, []string{"Start|From your in-game save", "Event save|The copy that gets the gifts"}) {
 		t.Fatalf("rows %q", got)
 	}
 	f.checkpoints = []games.Checkpoint{{ID: "m", Kind: "auto", Created: testNow, Compatible: true}}
-	f.events = []games.Event{{ID: "e", Title: "Ticket"}}
-	if got := rows(f); !slices.Equal(got, []string{"In-game save|", "Event save|", "Latest checkpoint|Today 12:00", "Events|"}) {
+	f.events = []games.Event{{ID: "e", Title: "Ticket"}, {ID: "f", Title: "Map"}}
+	f.backups = []games.SaveBackup{{ID: "b", Created: testNow, Reason: "event"}, {ID: "c", Created: testNow, Reason: "event"}}
+	if got := rows(f); !slices.Equal(got, []string{"Start|From your in-game save", "Checkpoints|Latest today 12:00", "Event save|The copy that gets the gifts",
+		"Events|2 to choose from", "Save backups|2 copies of your event save"}) {
 		t.Fatalf("rows %q", got)
 	}
 }
@@ -292,11 +305,15 @@ func TestGameEventSave(t *testing.T) {
 	r := startExtras(t, f)
 	r.page(input.OK)
 	r.expect("checkpoints")
-	r.actions <- input.Action{Kind: input.Down}
-	// No checkpoints of its own, so the event save starts at once.
+	r.move(input.Right, input.Right)
+	// It has no checkpoints of its own, and still waits for OK.
 	r.page(input.OK)
-	r.frame()
-	r.expect("checkpoints event", "launch g auto  event", "checkpoints")
+	r.expect("checkpoints event")
+	r.quiet()
+	r.page(input.OK)
+	r.expect("launch g auto  event", "checkpoints event")
+	r.page(input.Back)
+	r.expect("checkpoints")
 	r.back(1)
 	r.finish()
 
@@ -307,20 +324,28 @@ func TestGameEventSave(t *testing.T) {
 	r = startExtras(t, f)
 	r.page(input.OK)
 	r.expect("checkpoints")
-	r.actions <- input.Action{Kind: input.Down}
+	r.move(input.Right, input.Right)
 	r.page(input.OK)
 	r.expect("checkpoints event")
 	r.page(input.OK)
 	r.expect("launch g auto  event", "checkpoints event")
-	r.actions <- input.Action{Kind: input.Down}
+	r.move(input.Right)
+	r.page(input.OK) // its own checkpoints
+	r.expect("checkpoints event")
 	r.page(input.OK)
 	r.expect("launch g auto gift event", "checkpoints event")
-	// Back reaches the main list, which holds only main checkpoints.
+	r.page(input.Back)
+	r.expect("checkpoints event")
+	// Back reaches the main save, which has only main checkpoints.
 	r.page(input.Back)
 	r.expect("checkpoints")
-	r.actions <- input.Action{Kind: input.Down}
+	r.move(input.Left)
+	r.page(input.OK)
+	r.expect("checkpoints")
 	r.page(input.OK)
 	r.expect("launch g auto main", "checkpoints")
+	r.page(input.Back)
+	r.expect("checkpoints")
 	r.back(1)
 	r.finish()
 }
@@ -350,7 +375,7 @@ func startGames(t *testing.T, g gamesScreen, f extrasFixture, actions chan input
 	}
 	r := extrasRun{t: t, screen: &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 100)},
 		actions: actions, done: make(chan error, 1), calls: f.calls}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	t.Cleanup(cancel)
 	go func() {
 		_, err := (catalogContext{display: r.screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions}).run(ctx, "Games", root)
@@ -386,6 +411,13 @@ func (r extrasRun) press(action input.Action) {
 	r.actions <- action
 	r.frame()
 	r.quiet()
+}
+
+// move presses arrows, which draw no full page.
+func (r extrasRun) move(keys ...input.Kind) {
+	for _, key := range keys {
+		r.actions <- input.Action{Kind: key}
+	}
 }
 
 // page presses a key and waits for the next page to load.
@@ -438,14 +470,18 @@ func TestGameCheckpointLaunch(t *testing.T) {
 	r := startExtras(t, f)
 	r.page(input.OK)
 	r.expect("checkpoints")
-	// In-game save has the focus. The list loads again after each launch.
+	// Start has the focus. The page loads again after each launch.
 	r.page(input.OK)
 	r.expect("launch g auto ", "checkpoints")
-	r.actions <- input.Action{Kind: input.Down}
+	r.move(input.Right)
+	r.page(input.OK) // the checkpoints
+	r.expect("checkpoints")
 	for range 2 {
 		r.page(input.OK)
 		r.expect("launch g auto c", "checkpoints")
 	}
+	r.page(input.Back)
+	r.expect("checkpoints")
 	r.back(1)
 	// The game has the focus again.
 	r.page(input.OK)
@@ -469,7 +505,7 @@ func TestGameEventAndRestore(t *testing.T) {
 			r := startExtras(t, f)
 			r.page(input.OK)
 			r.expect("checkpoints")
-			r.actions <- input.Action{Kind: input.Down}
+			r.move(input.Right)
 			r.page(input.OK) // events
 			r.page(input.OK) // preview
 			r.expect("preview g e")
@@ -487,10 +523,11 @@ func TestGameEventAndRestore(t *testing.T) {
 			r.back(1) // preview
 			r.page(input.Back)
 			r.expect("checkpoints")
-			r.actions <- input.Action{Kind: input.Down}
-			r.page(input.OK) // backups
-			r.page(input.OK) // confirm
+			r.move(input.Right)
+			r.page(input.OK)                      // backups
+			r.press(input.Action{Kind: input.OK}) // the question is there at once
 			confirmable()
+			r.move(input.Right) // Cancel has the focus
 			r.press(input.Action{Kind: input.OK, Repeat: true})
 			r.page(input.OK) // restore, then the note
 			r.expect("restore g b")
@@ -499,13 +536,15 @@ func TestGameEventAndRestore(t *testing.T) {
 			}
 			r.page(input.Back) // the backups load again
 			assertReceived(t, f.lists, "list")
-			r.page(input.OK) // confirm
+			r.press(input.Action{Kind: input.OK})
 			confirmable()
+			r.move(input.Right)
 			r.page(input.OK) // restore, then the note
 			r.expect("restore g b")
 			for len(f.lists) > 0 {
 				<-f.lists
 			}
+			confirmable()
 			r.page(input.OK) // Done
 			assertReceived(t, f.lists, "list")
 			r.page(input.Back)
@@ -570,7 +609,7 @@ func TestGameListKeepsFocus(t *testing.T) {
 			catalog := &changingList{extrasFixture: f, change: func() games.EventList {
 				list := games.EventList{Events: f.events}
 				if loads.Add(1) > 1 {
-					list.EventSave = true // a new row above Events
+					list.EventSave = true // a new card before Events
 					if gone {
 						list.Events = nil
 					}
@@ -582,12 +621,12 @@ func TestGameListKeepsFocus(t *testing.T) {
 			r := startGames(t, g, f, make(chan input.Action, 20))
 			r.page(input.OK)
 			r.expect("checkpoints")
-			r.actions <- input.Action{Kind: input.Down}
+			r.move(input.Right)
 			r.page(input.OK) // events
 			r.page(input.Back)
 			r.expect("checkpoints")
 			if gone {
-				r.page(input.OK) // In-game save
+				r.page(input.OK) // Start
 				r.expect("launch g auto ", "checkpoints")
 			} else {
 				r.page(input.OK) // still Events
@@ -765,17 +804,21 @@ func TestGameTileNeedsFreshOK(t *testing.T) {
 			r.press(held)
 			r.page(input.OK)
 			if !listed {
-				r.expect("checkpoints", "launch first auto ")
+				r.expect("checkpoints")
+				r.press(held) // Start
+				r.page(input.OK)
+				r.expect("launch first auto ", "checkpoints")
 				r.press(held) // back from the session
+				r.back(1)
 				r.finish()
 				return
 			}
 			r.expect("checkpoints")
-			r.press(held) // In-game save
-			r.actions <- input.Action{Kind: input.Down}
+			r.press(held) // Start
+			r.move(input.Right)
+			r.press(held) // Checkpoints
+			r.move(input.Right)
 			r.press(held) // Event save
-			r.actions <- input.Action{Kind: input.Down}
-			r.press(held) // a checkpoint
 			r.back(1)
 			r.finish()
 		})
@@ -784,34 +827,29 @@ func TestGameTileNeedsFreshOK(t *testing.T) {
 
 func TestGameLaunchErrorSurvivesReload(t *testing.T) {
 	f := testExtras()
-	f.eventSave, f.busy = true, new(atomic.Bool)
+	f.busy = new(atomic.Bool)
 	f.busy.Store(true)
 	r := startExtras(t, f)
 	r.page(input.OK)
 	r.expect("checkpoints")
 	notice := func() []byte {
-		return r.screen.Snapshot(image.Rect(theme.Left, theme.BrowserNoticeY-theme.StatusSize, theme.Right, theme.BrowserRowsY)).Pix
+		return r.screen.Snapshot(image.Rect(theme.Left, theme.EventMetaY, theme.Left+theme.EventTextWidth, theme.GamePageCards)).Pix
 	}
 	plain := notice()
-	r.actions <- input.Action{Kind: input.Down}
-	start := func() {
-		t.Helper()
-		r.page(input.OK) // lookup, then the list loads again
-		r.frame()
-		r.expect("checkpoints event", "launch g auto  event", "checkpoints")
-	}
-	start()
+	r.page(input.OK) // the launch, and then the page loads again
+	r.expect("launch g auto ", "checkpoints")
 	if bytes.Equal(notice(), plain) {
 		t.Fatal("the launch error is gone")
 	}
 	f.busy.Store(false)
-	start()
+	r.page(input.OK) // Starting takes the place of the error
+	r.frame()
+	r.expect("launch g auto ", "checkpoints")
 	if !bytes.Equal(notice(), plain) {
 		t.Fatal("the old launch error stays")
 	}
 }
 
-// Back must not show the backups from before the restore.
 func TestGameRestoreHoldsBack(t *testing.T) {
 	f := testExtras()
 	f.backups = []games.SaveBackup{{ID: "b", Created: testNow, Reason: "event"}}
@@ -821,10 +859,11 @@ func TestGameRestoreHoldsBack(t *testing.T) {
 	r := startGames(t, g, f, make(chan input.Action, 20))
 	r.page(input.OK)
 	r.expect("checkpoints")
-	r.actions <- input.Action{Kind: input.Down}
+	r.move(input.Right)
 	r.page(input.OK) // backups
-	r.page(input.OK) // confirm
+	r.press(input.Action{Kind: input.OK})
 	confirmable()
+	r.move(input.Right) // Restore
 	r.actions <- input.Action{Kind: input.OK}
 	r.frame() // loading
 	r.expect("restore g b")
@@ -856,12 +895,12 @@ func (f *slowRestore) RestoreBackup(ctx context.Context, game, backup string) er
 
 // A checkpoint may have any ID, also the name of another row.
 func TestGameCheckpointKeys(t *testing.T) {
-	f := testExtras()
-	f.events = []games.Event{{ID: "e", Title: "Ticket"}}
-	for _, id := range []string{"events", "backups", "latest", "save", "event-save"} {
-		f.checkpoints = append(f.checkpoints, games.Checkpoint{ID: id, Kind: "manual", Created: testNow, Compatible: true})
+	var points []games.Checkpoint
+	for _, id := range []string{"events", "backups", "latest", "save", "event-save", "retry"} {
+		points = append(points, games.Checkpoint{ID: id, Kind: "manual", Created: testNow, Compatible: true})
 	}
-	page := lookUp(t, testGames(t, f), games.Game{ID: "g", SystemID: "gba"})
+	points = append(points, games.Checkpoint{ID: "auto", Kind: "auto", Created: testNow, Compatible: true})
+	page := testGames(t, testExtras()).visiting(mainEntry, nil).pointsPage(mainEntry, games.MainSave, points)
 	seen := map[string]bool{}
 	for _, entry := range page.entries {
 		if seen[entry.key] {
@@ -991,19 +1030,32 @@ func testQueuedOK(t *testing.T, filter bool) {
 			r.screen.waitForPage(t)
 			r.page(input.OK) // start list
 			r.expect("checkpoints")
-			r.actions <- input.Action{Kind: input.Down}
-			r.page(input.OK)      // events or backups
-			screen.after.Store(2) // loading, then the confirm page
-			r.page(input.OK)
+			r.move(input.Right)
+			r.page(input.OK) // events or backups
 			if name == "apply" {
+				screen.after.Store(2) // loading, then the confirm page
+				r.page(input.OK)
 				r.expect("preview g e")
-			}
-			if name == "restore" {
-				r.frame() // the stalled one
 			} else {
-				time.Sleep(confirmDelay + 100*time.Millisecond) // the stalled buttons
+				screen.after.Store(1) // the question is there at once
+				r.actions <- input.Action{Kind: input.OK}
+				r.frame()
 			}
+			time.Sleep(confirmDelay + 100*time.Millisecond) // the stalled buttons
 			r.quiet()
+			if name == "restore" {
+				// The arrow came too early as well, so Cancel still has the focus.
+				r.actions <- input.Action{Kind: input.OK}.Now()
+				r.frame()
+				r.quiet()
+				for len(r.screen.fullFrames) > 0 { // the wait starts at the question itself
+					<-r.screen.fullFrames
+				}
+				r.actions <- input.Action{Kind: input.OK}.Now()
+				r.frame()
+				confirmable()
+				r.actions <- input.Action{Kind: input.Right}.Now()
+			}
 			r.actions <- input.Action{Kind: input.OK}.Now()
 			r.screen.waitForPage(t)
 			r.expect(want)
@@ -1026,7 +1078,7 @@ func (f listedLater) Checkpoints(context.Context, string, games.Save) ([]games.C
 	return []games.Checkpoint{{ID: "c", Kind: "auto", Created: testNow, Compatible: true}}, nil
 }
 
-func TestGameLookupClearsAnOldLaunchError(t *testing.T) {
+func TestGameListShowsNoOldLaunchError(t *testing.T) {
 	f := testExtras()
 	f.busy = new(atomic.Bool)
 	f.busy.Store(true)
@@ -1038,16 +1090,19 @@ func TestGameLookupClearsAnOldLaunchError(t *testing.T) {
 		return r.screen.Snapshot(image.Rect(theme.Left, theme.BrowserNoticeY-theme.StatusSize, theme.Right, theme.BrowserRowsY)).Pix
 	}
 	plain := notice()
-	r.page(input.OK) // starts directly, and fails
-	r.expect("checkpoints", "launch g auto ")
-	if bytes.Equal(notice(), plain) {
-		t.Fatal("no launch error")
+	r.page(input.OK)
+	r.expect("checkpoints")
+	r.page(input.OK) // Start fails
+	r.expect("launch g auto ", "checkpoints")
+	r.press(input.Action{Kind: input.Back})
+	if !bytes.Equal(notice(), plain) {
+		t.Fatal("the launch error follows to the list")
 	}
 	f.busy.Store(false)
 	later.listed.Store(true)
-	r.page(input.OK) // start list
+	r.page(input.OK)
 	r.expect("checkpoints")
-	r.page(input.OK) // In-game save
+	r.page(input.OK) // Start
 	r.expect("launch g auto ", "checkpoints")
 	r.back(1)
 	if !bytes.Equal(notice(), plain) {

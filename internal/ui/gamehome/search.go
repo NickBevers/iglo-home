@@ -131,6 +131,8 @@ func searchHints(view *View) []hints.Hint {
 		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Settings"}, down}
 	case view.Header == AtHome:
 		return []hints.Hint{{Key: "OK", Action: "Home"}, down}
+	case view.Typing == nil && view.selected().Action == "":
+		return []hints.Hint{{Key: "Left and Right", Action: "Browse"}, {Key: "Up", Action: "Keyboard"}, back}
 	case view.Typing == nil:
 		return []hints.Hint{{Key: "Left and Right", Action: "Browse"}, {Key: "Up", Action: "Keyboard"}, {Key: "OK", Action: view.open()}, back}
 	case len(view.Rows[Matches]) > 0:

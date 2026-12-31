@@ -37,6 +37,14 @@ func WriteLocation(dst *image.RGBA, fonts *text.Fonts, pages ...string) {
 	fonts.Draw(dst, at, theme.HeaderSize, theme.Text, label)
 }
 
+// LocationWidth is the room that WriteLocation takes before its last page.
+func LocationWidth(fonts *text.Fonts, pages ...string) (width int) {
+	for _, page := range append([]string{root}, pages...) {
+		width += fonts.Width(theme.HeaderSize, page) + fonts.Width(theme.HeaderSize, theme.Separator)
+	}
+	return width
+}
+
 // DrawTime draws the date and the time against the right edge.
 func DrawTime(dst *image.RGBA, fonts *text.Fonts, now time.Time) image.Rectangle {
 	return drawTime(dst, fonts, fonts, theme.ClockSize, now, theme.Right, false)

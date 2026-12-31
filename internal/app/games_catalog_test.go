@@ -194,7 +194,7 @@ func TestRecentlyPlayed(t *testing.T) {
 		t.Fatal("no choice", err)
 	}
 	choice, err := next.loader(t.Context())
-	if err != nil || choice.start != nil || len(choice.entries) != 2 {
+	if err != nil || len(choice.entries) != 2 {
 		t.Fatalf("choice page: %+v, %v", choice, err)
 	}
 	if err := choice.entries[0].run(t.Context(), nil); err != nil {
@@ -282,11 +282,16 @@ func TestGamesReturnToTileAndSearch(t *testing.T) {
 		t.Helper()
 		for range 2 {
 			press(input.OK)
+			frame() // the page of the game
+			frame() // with all that it found
+			press(input.OK)
 			assertReceived(t, f.launches, "second")
 			assertReceived(t, f.launches, "Second")
 			assertReceived(t, f.launches, "prepared")
-			frame() // looking up
-			frame() // back on the page
+			frame() // back on the page of the game
+			frame() // which loads again
+			press(input.Back)
+			frame()
 		}
 	}
 	screen.waitForPage(t)
@@ -302,10 +307,12 @@ func TestGamesReturnToTileAndSearch(t *testing.T) {
 	press(input.OK)
 	screen.waitForPage(t)
 	assertReceived(t, f.queries, "gba//")
+	assertReceived(t, f.queries, "gba//next") // the list is short
+	time.Sleep(100 * time.Millisecond)
+	for len(screen.fullFrames) > 0 {
+		<-screen.fullFrames
+	}
 	press(input.Right)
-	press(input.OK)
-	screen.waitForPage(t)
-	assertReceived(t, f.queries, "gba//next")
 	playTwice()
 	press(input.Up)
 	waitFor(t, "grid search", searchFocused)
@@ -314,7 +321,7 @@ func TestGamesReturnToTileAndSearch(t *testing.T) {
 	press(input.Left)
 	waitFor(t, "return to search", searchFocused)
 	press(input.OK)
-	screen.waitForPage(t)
+	frame() // the search needs no load
 	actions <- input.Action{Kind: input.Text, Text: "game"}
 	assertReceived(t, f.queries, "gba/game/")
 	press(input.Right)

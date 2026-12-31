@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -26,27 +25,23 @@ func (r *catalogRoute) typing() *gamehome.Typing {
 // clearGames drops the matches, so that no key can open one of an older query.
 func (r *catalogRoute) clearGames() {
 	r.clearSearch()
-	r.place, r.page.gameHome = gamehome.Place{}, &gamehome.State{}
+	r.place, r.page.gameHome, r.page.more = gamehome.Place{}, &gamehome.State{}, nil
+	r.search.notice = r.scopeNote()
+}
+
+func (r *catalogRoute) scopeNote() string {
 	scope := r.page.gameScope
 	if scope == allConsoles {
 		scope = "all consoles"
 	}
-	r.search.notice = "Titles from " + scope + "."
+	return "Titles from " + scope + "."
 }
 
-// foundGames shows the answer to the query, or adds the games that More asked for.
+// foundGames shows the answer to the query.
 func (r *catalogRoute) foundGames(page catalogPage, err error) {
 	state := r.search
-	more := state.more
-	state.more, r.page.notice = false, ""
-	switch {
-	case err != nil && more:
-		state.notice = "Could not load more matches. Choose More to retry."
-		if errors.Is(err, games.ErrTVToken) {
-			state.notice = err.Error()
-		}
-		return
-	case err != nil:
+	r.page.notice = ""
+	if err != nil {
 		state.count = -1 // Search asks again
 		state.jump = false
 		state.status, state.notice = "Could not load results", "Check the connection, then choose Search to retry."
@@ -54,27 +49,23 @@ func (r *catalogRoute) foundGames(page catalogPage, err error) {
 			state.notice = err.Error()
 		}
 		return
-	case more:
-		page = addGamePage(r.page, page, gamehome.Matches)
 	}
-	r.page.gameHome, r.page.entries, r.rows = page.gameHome, page.entries, rowsOf(page.entries)
+	r.page.gameHome, r.page.entries, r.page.more, r.rows = page.gameHome, page.entries, page.more, rowsOf(page.entries)
 	r.place = r.page.gameHome.Follow(r.place)
 	r.focus = r.page.gameHome.Index(r.place)
-	state.count = len(page.gameHome.Rows[gamehome.Matches])
 	state.status, state.notice = "", ""
-	if state.count == 0 {
-		state.status, state.notice = "No games match “"+strings.TrimSpace(r.query)+"”", "Try fewer letters."
-	}
+	r.countMatches()
 	state.inResults = (state.inResults || state.jump) && state.count > 0
 	state.jump = false
 }
 
-// addGamePage puts the next games in the place of the item that loaded them.
-func addGamePage(page, next catalogPage, row gamehome.Row) catalogPage {
-	next.entries = append(slices.Clip(page.entries[:len(page.entries)-1]), next.entries[1:]...)
-	items := page.gameHome.Rows[row]
-	next.gameHome.Rows[row] = append(slices.Clip(items[:len(items)-1]), next.gameHome.Rows[row]...)
-	return next
+func (r *catalogRoute) countMatches() {
+	state := r.search
+	state.count = len(r.page.gameHome.Rows[gamehome.Matches])
+	if state.count == 0 {
+		state.status, state.notice = "No games match “"+strings.TrimSpace(r.query)+"”", "Try fewer letters."
+		state.inResults = false
+	}
 }
 
 // gameSearchStep is what a key asks of the loop, which owns the requests.
@@ -89,6 +80,7 @@ type gameSearchStep struct {
 func (n *catalogNavigation) moveSearch(route *catalogRoute, action input.Action, header headerControl, hasSettings, waiting bool) (headerControl, gameSearchStep) {
 	state, done := route.search, gameSearchStep{handled: true}
 	if header != headerNone {
+		state.jump = false
 		if headerDirection(action.Kind) {
 			return header.move(action, hasSettings, false), done
 		}
@@ -108,15 +100,7 @@ func (n *catalogNavigation) moveSearch(route *catalogRoute, action input.Action,
 		case input.Down:
 			return header, done
 		case input.OK:
-			entry := route.page.entries[route.focus]
-			if !entry.searchMore {
-				return header, gameSearchStep{}
-			}
-			if !state.more && !action.Repeat {
-				state.more, state.notice = true, "Loading more matches"
-				done.load = entry.open
-			}
-			return header, done
+			return header, gameSearchStep{}
 		case input.Text:
 			state.inResults = false
 		default:
@@ -127,6 +111,7 @@ func (n *catalogNavigation) moveSearch(route *catalogRoute, action input.Action,
 		return header, gameSearchStep{}
 	}
 	if action.Kind == input.Up && route.atHeader() {
+		state.jump = false
 		return header.move(action, hasSettings, true), done
 	}
 	query, key, submit, handled := searchKey(route.query, state.key, action)
@@ -135,6 +120,9 @@ func (n *catalogNavigation) moveSearch(route *catalogRoute, action input.Action,
 	}
 	edge := key == state.key && (action.Kind == input.Right || action.Kind == input.Down)
 	changed := query != route.query
+	if key != state.key {
+		state.jump = false // the player went on typing
+	}
 	route.query, state.key = query, key
 	term := strings.TrimSpace(query)
 	switch {
@@ -151,7 +139,7 @@ func (n *catalogNavigation) moveSearch(route *catalogRoute, action input.Action,
 	case term != "" && (waiting || submit && state.count < 0):
 		state.jump = true
 		if submit {
-			state.status = "Searching"
+			state.status, state.notice = "Searching", route.scopeNote()
 			done.load = route.page.search(term)
 		}
 	}

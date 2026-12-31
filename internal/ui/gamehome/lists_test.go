@@ -355,3 +355,49 @@ func BenchmarkSearchKey(b *testing.B) {
 	view := listView(b, Matches, 60, true)
 	benchmarkChange(b, view.typing("har", 3, "", ""), view.typing("har", 4, "", ""))
 }
+
+// A part that arrives, or its tile, must end up the same as a full page.
+func TestGrowingListMatchesAFullPage(t *testing.T) {
+	grown := func(view View, count int, tile, more bool) View {
+		next := listView(t, view.row(), count, tile)
+		next.State.Total, next.State.More, next.Tiles = view.Total, more, view.Tiles
+		next.Place = next.Follow(view.Place)
+		return next
+	}
+	for _, row := range []Row{Games, Matches} {
+		for _, at := range []int{0, 9, 17, 24} {
+			for _, size := range []int{14, 25, 28} {
+				if at >= size {
+					continue
+				}
+				steps := []View{listView(t, row, size, false).on(at)}
+				steps[0].State.More = true
+				steps = append(steps, grown(steps[0], size, true, true))
+				steps = append(steps, grown(steps[1], size+12, false, false))
+				s, dst := newScreen(t)
+				s.Draw(dst, steps[0])
+				for i, after := range steps[1:] {
+					old := image.NewRGBA(dst.Rect)
+					copy(old.Pix, dst.Pix)
+					regions := s.Grow(dst, steps[i], after)
+					if len(regions) > theme.GameRegions && regions[0] != dst.Rect {
+						t.Logf("row %d, %d of %d: %d regions", row, at, size, len(regions))
+					}
+					full := image.NewRGBA(dst.Rect)
+					s.Draw(full, after)
+					for y := range theme.Height {
+						for x := range theme.Width {
+							inside := false
+							for _, r := range regions {
+								inside = inside || image.Pt(x, y).In(r)
+							}
+							if dst.RGBAAt(x, y) != full.RGBAAt(x, y) || !inside && dst.RGBAAt(x, y) != old.RGBAAt(x, y) {
+								t.Fatalf("row %d, %d of %d, step %d: differs at %d,%d", row, at, size, i, x, y)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}

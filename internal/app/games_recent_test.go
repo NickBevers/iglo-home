@@ -84,10 +84,11 @@ func TestGameAutosaveSetting(t *testing.T) {
 			g := testGames(t, f)
 			g.autosave.enabled = test.on
 			page := lookUp(t, g, games.Game{ID: "g", SystemID: test.system})
-			starts := []catalogAction{page.start}
+			starts := []catalogAction{page.entries[0].run}
+			resume := g.visiting(mainEntry, nil).pointsPage(games.Game{ID: "g", SystemID: test.system}, games.MainSave, f.checkpoints)
 			want := test.want
 			if test.system != "gc" {
-				starts = []catalogAction{page.entries[0].run, page.entries[1].run}
+				starts = []catalogAction{page.entries[0].run, resume.entries[0].run}
 				want = append([]string{"checkpoints"}, want...)
 			}
 			for _, start := range starts {
@@ -127,7 +128,7 @@ func TestRecentEventEntry(t *testing.T) {
 	cover := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	for _, entry := range list.entries[1:3] {
 		page := choicePage(t, entry.play(t.Context(), nil, cover))
-		if last := page.entries[len(page.entries)-1]; last.row.Title != "Remove from Recently played" {
+		if last := page.entries[len(page.entries)-1]; last.row.Title != "Remove" || last.row.Detail != "From Recently played" {
 			t.Fatal("last row", last.row.Title)
 		}
 		if err := page.entries[0].run(t.Context(), nil); err != nil {
@@ -145,7 +146,7 @@ func TestRecentEventEntry(t *testing.T) {
 	f.eventSave = true
 	for _, entry := range lookUp(t, testGames(t, f.extrasFixture), mainEntry).entries {
 		if entry.key == "remove" {
-			t.Error("remove row outside Recently played")
+			t.Error("remove card outside Recently played")
 		}
 	}
 }
@@ -153,18 +154,19 @@ func TestRecentEventEntry(t *testing.T) {
 func TestRemovePage(t *testing.T) {
 	failure := games.ErrRemoveUnsupported
 	for save, body := range map[games.Save]string{
-		games.MainSave:  "Remove from Recently played? Your saves and checkpoints stay.",
-		games.EventSave: "Remove from Recently played? Your event save and checkpoints stay.",
+		games.MainSave:  "Your saves and checkpoints stay.",
+		games.EventSave: "Your event save and checkpoints stay.",
 	} {
 		g := testGames(t, testExtras())
 		choice := g.startPage(mainEntry, save, nil, gameExtras{}, func(context.Context) error { return failure })
 		confirm := choicePage(t, choice.entries[len(choice.entries)-1].run(t.Context(), nil))
-		if confirm.title != "Emerald" || confirm.notice != body || !confirm.confirms || confirm.initialFocus != 0 ||
-			confirm.entries[0].row.Title != "Cancel" || !confirm.entries[0].fresh || !confirm.entries[1].fresh {
+		ask := confirm.game.Dialog
+		if ask.Meta != "Emerald" || ask.Heading != "Remove from Recently played?" || ask.Text != body || ask.Error != "" || !confirm.confirms || confirm.initialFocus != 0 ||
+			confirm.entries[0].row.Title != "Cancel" || !confirm.entries[0].fresh || !confirm.entries[1].fresh || !slices.Equal(ask.Buttons, []string{"Cancel", "Remove"}) {
 			t.Fatalf("confirmation: %+v", confirm)
 		}
 		failed := choicePage(t, confirm.entries[1].run(t.Context(), nil))
-		if failed.closes != 0 || failed.notice != failure.Error() || failed.entries[0].row.Title != "Cancel" {
+		if failed.closes != 0 || failed.game.Dialog.Error != failure.Error() || failed.game.Dialog.Text != body || failed.entries[0].row.Title != "Cancel" {
 			t.Fatalf("failure: %+v", failed)
 		}
 	}
@@ -190,15 +192,17 @@ func TestRemoveFromRecentlyPlayed(t *testing.T) {
 			r.expect("recent")
 			r.page(input.OK) // the main entry
 			r.expect("checkpoints")
-			press(input.Down)
-			r.page(input.OK) // confirmation
-			press(input.OK)  // too early, or Cancel would load the choices
+			press(input.Right)
+			press(input.OK) // the question is there at once
+			r.frame()
+			press(input.OK) // too early, or Cancel would load the choices
 			r.quiet()
 			confirmable()
 			r.page(input.OK) // Cancel
 			r.expect("checkpoints")
-			r.page(input.OK) // the remove row kept the focus
-			press(input.Down)
+			press(input.OK) // the card kept the focus
+			r.frame()
+			press(input.Right)
 			press(input.OK) // too early, or Remove would be sent
 			r.quiet()
 			confirmable()
@@ -218,9 +222,10 @@ func TestRemoveFromRecentlyPlayed(t *testing.T) {
 			r.frame()        // the new list, after the removal page and the old list
 			r.page(input.OK) // the next entry took its place
 			r.expect("checkpoints event")
-			press(input.Down)
-			r.page(input.OK)
-			press(input.Down)
+			press(input.Right)
+			press(input.OK)
+			r.frame()
+			press(input.Right)
 			confirmable()
 			r.page(input.OK)
 			r.expect("remove g event", "recent")
@@ -262,13 +267,22 @@ func TestFailedEventLaunchNeverStartsMainSave(t *testing.T) {
 			r := startGames(t, g, f, make(chan input.Action, 20))
 			r.page(input.OK)
 			r.expect("checkpoints")
-			r.actions <- input.Action{Kind: input.Down} // Event save
+			r.actions <- input.Action{Kind: input.Right} // Event save
 			down.Store(true)
+			r.page(input.OK) // the page of the event save
+			r.expect("checkpoints event")
 			for range 2 {
-				r.page(input.OK) // looks up, fails to start, loads the list again
-				r.expect("checkpoints event", "launch g auto  event", "checkpoints")
-				r.frame()
+				r.page(input.OK) // fails, and the page loads again
+				r.expect("launch g auto  event", "checkpoints event")
 			}
+			r.page(input.Back)
+			r.expect("checkpoints")
+			r.page(input.OK) // Event save kept the focus
+			r.expect("checkpoints event")
+			r.page(input.OK)
+			r.expect("launch g auto  event", "checkpoints event")
+			r.page(input.Back)
+			r.expect("checkpoints")
 			r.back(1)
 			r.finish()
 		})
@@ -296,14 +310,20 @@ func TestFailedEventCardLaunchStaysOnEventSave(t *testing.T) {
 	})
 	r.page(input.OK)
 	r.expect("checkpoints event")
-	r.actions <- input.Action{Kind: input.Down} // Latest checkpoint
+	r.move(input.Right)
+	r.page(input.OK) // the checkpoints
+	r.expect("checkpoints event")
 	down.Store(true)
-	// The old checkpoint may no longer be the latest, so it goes. The event
-	// save stays the one that starts.
-	for _, launch := range []string{"launch g auto c event", "launch g auto  event"} {
-		r.page(input.OK) // the list loads again after the game
-		r.expect(launch, "checkpoints event")
-	}
+	r.page(input.OK) // the list loads again after the game
+	r.expect("launch g auto c event", "checkpoints event")
+	// The old checkpoint may no longer be the latest, so it goes.
+	r.page(input.OK) // only Retry
+	r.expect("checkpoints event")
+	r.page(input.Back)
+	r.expect("checkpoints event")
+	// The event save stays the one that starts.
+	r.page(input.OK)
+	r.expect("launch g auto  event", "checkpoints event")
 }
 
 // namedFixture says of which game and save the checkpoints are asked.
@@ -367,10 +387,12 @@ func startList(t *testing.T, calls chan string, root catalogLoader) extrasRun {
 func TestHistoryWaitsForARunningChange(t *testing.T) {
 	for name, start := range map[string]func(func()) error{
 		"removal": func(wait func()) error {
-			return removePage("Emerald", "", func(context.Context) error { wait(); return nil }).entries[1].run(t.Context(), nil)
+			page := gamesScreen{}.visiting(mainEntry, nil).page(games.MainSave)
+			return page.removal(0, "", func(context.Context) error { wait(); return nil }).entries[1].run(t.Context(), nil)
 		},
 		"gift": func(wait func()) error {
-			return confirmPage("Emerald", "", "", "", func(context.Context) (string, string, error) { wait(); return "", "", nil }).entries[0].run(t.Context(), nil)
+			page := gamesScreen{}.visiting(mainEntry, nil).page(games.MainSave)
+			return page.restore(0, "", "", func(context.Context) error { wait(); return nil }).entries[1].run(t.Context(), nil)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -445,6 +467,8 @@ func TestCardCoverReachesTheStream(t *testing.T) {
 		return false
 	})
 	r.actions <- input.Action{Kind: input.OK}
+	r.frame()
+	r.actions <- input.Action{Kind: input.OK} // Start
 	select {
 	case cover := <-covers:
 		if cover == nil {
@@ -480,7 +504,7 @@ func TestAutosaveTextFitsItsRow(t *testing.T) {
 	}
 }
 
-// newerPoints lists a newer checkpoint from the second answer on.
+// newerPoints lists a newer checkpoint from the third answer on.
 type newerPoints struct {
 	extrasFixture
 	asked *atomic.Int32
@@ -488,7 +512,7 @@ type newerPoints struct {
 
 func (f newerPoints) Checkpoints(ctx context.Context, id string, save games.Save) ([]games.Checkpoint, error) {
 	point := games.Checkpoint{ID: "old", Kind: "auto", Created: testNow, Compatible: true}
-	if f.asked.Add(1) > 1 {
+	if f.asked.Add(1) > 2 {
 		point.ID = "new"
 	}
 	_, err := f.extrasFixture.Checkpoints(ctx, id, save)
@@ -504,12 +528,11 @@ func TestFailedGameLoadsTheLatestCheckpoint(t *testing.T) {
 	r := startGames(t, g, f, make(chan input.Action, 20))
 	r.page(input.OK)
 	r.expect("checkpoints")
-	r.actions <- input.Action{Kind: input.Down} // Latest checkpoint
-	r.actions <- input.Action{Kind: input.OK}
+	r.move(input.Right)
+	r.page(input.OK) // the checkpoints
+	r.expect("checkpoints")
+	r.page(input.OK) // Latest checkpoint
 	r.expect("launch g auto old", "checkpoints")
-	r.frame()
-	r.frame()
-	r.actions <- input.Action{Kind: input.Down}
 	r.actions <- input.Action{Kind: input.OK}
 	r.expect("launch g auto new", "checkpoints")
 }

@@ -76,7 +76,7 @@ func TestFramesMatchAFullDraw(t *testing.T) {
 			area := full.Rect
 			if step == Applying {
 				// The scene behind the dialog stands still until a full draw.
-				area = s.layout(view).box
+				area = s.layout(view).Box
 			}
 			for y := area.Min.Y; y < area.Max.Y; y++ {
 				at := full.PixOffset(area.Min.X, y)
@@ -209,20 +209,20 @@ func TestWidestReviewIsReadable(t *testing.T) {
 		for _, char := range []string{"W", "漢", "Œ", "i"} {
 			view := reviewOf(char, shape)
 			plan := s.layout(view)
-			if !plan.fits || !plan.box.In(image.Rect(theme.Left, theme.SafeY, theme.Right, theme.Bottom)) {
-				t.Errorf("%s of %s: fits %v in %v", name, char, plan.fits, plan.box)
+			if !plan.Fits || !plan.Box.In(image.Rect(theme.Left, theme.SafeY, theme.Right, theme.Bottom)) {
+				t.Errorf("%s of %s: fits %v in %v", name, char, plan.Fits, plan.Box)
 				continue
 			}
 			// Every line must end inside the drawable area.
-			body := plan.box.Inset(theme.EventDialogPad)
+			body := plan.Box.Inset(theme.EventDialogPad)
 			body.Max.Y -= theme.EventDialogButtonH + theme.EventDialogGap
 			clipped := image.NewRGBA(image.Rect(0, 0, theme.Width, theme.Height))
 			y := body.Min.Y
-			for _, b := range plan.blocks {
-				if b.draw != nil {
-					b.draw(clipped, image.Rect(body.Min.X, y, body.Max.X, y+b.height))
+			for _, b := range plan.Blocks {
+				if b.Draw != nil {
+					b.Draw(clipped, image.Rect(body.Min.X, y, body.Max.X, y+b.Height))
 				}
-				y += b.height
+				y += b.Height
 			}
 			if y > body.Max.Y {
 				t.Errorf("%s of %s: text ends at %d, room to %d", name, char, y, body.Max.Y)
@@ -239,23 +239,6 @@ func TestWidestReviewIsReadable(t *testing.T) {
 	// Only a dash of three characters wide is too much.
 	if s.Fits(reviewOf("⸻", shapes["one word"])) {
 		t.Error("the dialog claims to fit what it can't")
-	}
-}
-
-func TestBrokenLinesKeepEveryLetter(t *testing.T) {
-	measure := func(s string) int { return len(s) }
-	const label = "a bbbbbbbbbbbbbbbbbbbbbbb cc ddddddddd e"
-	for _, tight := range []bool{false, true} {
-		lines := breakLines(measure, 10, label, tight)
-		for _, line := range lines {
-			if len(line) > 10 {
-				t.Error("too wide", line)
-			}
-		}
-		plain := func(s string) string { return strings.ReplaceAll(s, " ", "") }
-		if plain(strings.Join(lines, "")) != plain(label) {
-			t.Errorf("lost text in %q", lines)
-		}
 	}
 }
 

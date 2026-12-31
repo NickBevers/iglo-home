@@ -261,7 +261,7 @@ func TestStartPageHeader(t *testing.T) {
 	r.tap(input.Right)
 	r.opened("open r1")
 	r.tap(input.Up)
-	r.page(input.OK) // the search
+	r.turn(input.OK) // the search, which needs no load
 	r.back(1)
 	r.frame()
 	waitFor(t, "Search after a search", onSearch)
@@ -515,9 +515,10 @@ func (r eventRun) remove(calls ...string) {
 	r.t.Helper()
 	r.page(input.OK)
 	r.expect(calls[0])
-	r.actions <- input.Action{Kind: input.Down}
-	r.page(input.OK)
-	r.actions <- input.Action{Kind: input.Down}
+	r.actions <- input.Action{Kind: input.Right}
+	r.actions <- input.Action{Kind: input.OK}
+	r.frame()
+	r.actions <- input.Action{Kind: input.Right}
 	confirmable()
 	r.actions <- input.Action{Kind: input.OK}
 	r.expect(calls[1])

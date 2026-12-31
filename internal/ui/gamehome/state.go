@@ -49,9 +49,28 @@ type State struct {
 	Partial bool
 	// Name is the console of a list, and of a page that takes its place.
 	Name  string
-	Total int // of games or matches, as far as known
+	Total int  // of games or matches, as far as known
+	More  bool // the service has more than these
+	Part  int  // where the part that loaded last begins
 	// Names are those of all consoles, which share one size.
 	Names []string
+}
+
+// NearEnd says that the next part is worth loading. The one that loaded last has
+// to be in use first, so at most one waits ahead.
+func (s *State) NearEnd(p Place) bool {
+	row := s.Row(p)
+	at, count := p.at[row], 0
+	if count, _ = s.loaded(row); at < s.Part {
+		return false
+	}
+	switch row {
+	case Games:
+		return lines(count)-1-at/theme.GameTilesShown <= theme.GameMoreRows
+	case Matches:
+		return count-1-at <= theme.GameMoreRows*theme.GameTilesShown
+	}
+	return false
 }
 
 // loaded counts the games or matches without the item that loads more.
@@ -64,7 +83,8 @@ func (s *State) loaded(row Row) (count int, more bool) {
 }
 
 func (s *State) total(row Row) string {
-	count, more := s.loaded(row)
+	count, tile := s.loaded(row)
+	more := tile || s.More
 	switch {
 	case more && s.Total > count:
 		return strconv.Itoa(s.Total)
@@ -76,12 +96,12 @@ func (s *State) total(row Row) string {
 
 // Found says how many matches a search has.
 func (s *State) Found() string {
-	count, more := s.loaded(Matches)
+	count, tile := s.loaded(Matches)
 	label := strconv.Itoa(count) + " matches"
 	if count == 1 {
 		label = "1 match"
 	}
-	if more {
+	if tile || s.More {
 		return "More than " + label
 	}
 	return label

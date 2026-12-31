@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/dialog"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
 	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
@@ -146,7 +147,7 @@ func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
 		if view.Chrome != nil {
 			view.Chrome()
 		}
-		dim(dst)
+		dialog.Dim(dst)
 		s.drawDialog(dst, view)
 	}
 	return dst.Bounds()
@@ -290,18 +291,4 @@ func overlaps(area image.Rectangle, covered []image.Rectangle) bool {
 		}
 	}
 	return false
-}
-
-func dim(dst *image.RGBA) {
-	var dark [3][256]uint8
-	shade := theme.EventBackdrop
-	for value := range 256 {
-		pixel := [4]uint8{uint8(value), uint8(value), uint8(value)}
-		mix(pixel[:], color.RGBA{R: shade.R, G: shade.G, B: shade.B}, int(shade.A))
-		dark[0][value], dark[1][value], dark[2][value] = pixel[0], pixel[1], pixel[2]
-	}
-	for i := 0; i+3 < len(dst.Pix); i += 4 {
-		pixel := dst.Pix[i : i+3 : i+3]
-		pixel[0], pixel[1], pixel[2] = dark[0][pixel[0]], dark[1][pixel[1]], dark[2][pixel[2]]
-	}
 }

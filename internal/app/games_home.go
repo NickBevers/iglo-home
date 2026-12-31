@@ -159,6 +159,29 @@ type gameTiles struct {
 	art    string             // what it gets
 	jobs   int                // begun so far
 	stop   context.CancelFunc // ends the running job
+	left   context.CancelFunc // ends the art for the page of a game
+	brush  chan struct{}      // held by the one that decodes
+}
+
+// alone runs the work on one image at a time, and not when nobody waits for it
+// any more. A large one takes too much memory to have several.
+func (t *gameTiles) alone(ctx context.Context, work func()) {
+	select {
+	case t.brush <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
+	defer func() { <-t.brush }()
+	if ctx.Err() == nil {
+		work()
+	}
+}
+
+// visit ends the art of the game that was open before.
+func (t *gameTiles) visit(ctx context.Context) context.Context {
+	t.left()
+	ctx, t.left = context.WithCancel(ctx)
+	return ctx
 }
 
 type tileResult struct {
@@ -168,7 +191,7 @@ type tileResult struct {
 }
 
 func newGameTiles() *gameTiles {
-	return &gameTiles{shown: map[string]*gamehome.Tile{}, failed: map[string]bool{}, ready: make(chan tileResult, 1), stop: func() {}}
+	return &gameTiles{shown: map[string]*gamehome.Tile{}, failed: map[string]bool{}, ready: make(chan tileResult, 1), stop: func() {}, left: func() {}, brush: make(chan struct{}, 1)}
 }
 
 // renew begins a page that has just loaded. What was asked for the page before
@@ -211,9 +234,15 @@ func (t *gameTiles) next(ctx context.Context, route *catalogRoute) {
 		ctx, t.stop = context.WithCancel(ctx)
 		number, job, system := t.job, *entry, item.System
 		go func() {
-			tile, err := gamehome.NewTile(system, bytes.NewReader(readArt(ctx, job)))
-			if err != nil {
-				tile = nil
+			data := readArt(ctx, job)
+			var tile *gamehome.Tile
+			t.alone(ctx, func() {
+				if made, err := gamehome.NewTile(system, bytes.NewReader(data)); err == nil {
+					tile = made
+				}
+			})
+			if ctx.Err() != nil {
+				return
 			}
 			select {
 			case t.ready <- tileResult{number, job.artID, tile}:

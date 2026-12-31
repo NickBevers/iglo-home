@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image/color"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
+	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 )
 
 // listFixture serves many games in pages. A search finds the games whose name
@@ -29,6 +31,7 @@ type listState struct {
 	mu     sync.Mutex
 	names  []string
 	size   int // of a page
+	empty  int // pages without games come first
 	err    error
 	hold   map[string]chan struct{} // by query, answers in spite of a cancel
 	asked  []string                 // "query/cursor", in order
@@ -49,7 +52,7 @@ func testList(count, size int) listFixture {
 func (f listFixture) Games(ctx context.Context, system, query, cursor string) (games.Page, error) {
 	f.mu.Lock()
 	f.asked = append(f.asked, query+"/"+cursor)
-	hold, err := f.hold[query+"/"+cursor], f.err
+	hold := f.hold[query+"/"+cursor]
 	f.mu.Unlock()
 	if hold != nil {
 		<-hold
@@ -59,8 +62,14 @@ func (f listFixture) Games(ctx context.Context, system, query, cursor string) (g
 	if ctx.Err() != nil {
 		f.ended++
 	}
-	if err != nil {
-		return games.Page{}, err
+	if f.err != nil {
+		return games.Page{}, f.err
+	}
+	if n, _ := strconv.Atoi(strings.TrimPrefix(cursor, "empty")); f.empty > 0 && (cursor == "" || strings.HasPrefix(cursor, "empty")) {
+		if n+1 < f.empty {
+			return games.Page{NextCursor: "empty" + strconv.Itoa(n+1)}, nil
+		}
+		return games.Page{NextCursor: "0"}, nil
 	}
 	var all []games.Game
 	for i, name := range f.names {
@@ -167,47 +176,125 @@ func TestListReturnsToItsGame(t *testing.T) {
 	r.finish()
 }
 
+func (f listFixture) set(change func(*listState)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f.listState)
+}
+
+// The list loads its next part by itself, one at a time, and only when the
+// selection is close to the end.
 func TestListLoadsMore(t *testing.T) {
-	f := testList(25, 10)
-	r := startConsole(t, f, shelfOptions{})
-	r.tap(input.Down, input.Right, input.Right, input.Right)
+	f := testList(150, 42) // six lines
 	hold := make(chan struct{})
-	f.mu.Lock()
-	f.hold["/10"] = hold
-	f.mu.Unlock()
-	r.actions <- input.Action{Kind: input.OK}
-	f.requested(t, "/10")
-	waitFor(t, "the notice", func() bool { return r.says("Loading") })
-	r.tap(input.OK) // nothing opens meanwhile
+	f.set(func(s *listState) { s.hold["/42"] = hold })
+	r := startConsole(t, f, shelfOptions{})
+	r.tap(input.Right, input.Down)
+	r.quiet()
+	if got := f.requests(); len(got) != 1 {
+		t.Fatal("too early:", got)
+	}
+	r.tap(input.Down) // three lines are left
+	f.requested(t, "/42")
+	r.tap(input.Down)
+	r.selects("g22") // OK works meanwhile
+	waitFor(t, "a new request after the visit", func() bool { return len(f.requests()) == 3 })
 	close(hold)
-	waitFor(t, "the games", func() bool { return !r.says("Loading") })
-	r.selects("g10")
-	// A failure keeps the games, and the next OK tries again.
-	r.tap(input.Down, input.Right, input.Right, input.Right)
-	f.mu.Lock()
-	f.err = errors.New("The games service is busy.")
-	f.mu.Unlock()
-	r.actions <- input.Action{Kind: input.OK}
-	waitFor(t, "the error", func() bool { return r.says("The games service is busy.") })
-	f.mu.Lock()
-	f.err = nil
-	f.mu.Unlock()
-	// The player walks on while the rest loads, and stays there.
-	hold = make(chan struct{})
-	f.mu.Lock()
-	f.hold["/20"] = hold
-	f.mu.Unlock()
-	r.tap()
-	r.actions <- input.Action{Kind: input.OK}
-	waitFor(t, "the request", func() bool { return len(f.requests()) == 4 })
-	r.tap(input.Left, input.Up)
+	r.quiet()        // it arrives
+	r.selects("g22") // the focus stayed
+	// Until the selection enters the new part, nothing else is asked for.
+	r.tap(input.Down, input.Down)
+	r.quiet()
+	if got := strings.Join(f.requests(), " "); got != "/ /42 /42" {
+		t.Error("requests:", got)
+	}
+	r.selects("g36")
+	r.finish()
+}
+
+// A held Down waits on the tile and goes on in the next part.
+func TestHeldDownThroughTheParts(t *testing.T) {
+	f := testList(70, 28)
+	hold := make(chan struct{})
+	f.set(func(s *listState) { s.hold["/28"] = hold })
+	r := startConsole(t, f, shelfOptions{})
+	f.requested(t, "/28")
+	for range 8 {
+		r.actions <- input.Action{Kind: input.Down, Repeat: true}
+	}
+	r.tap(input.OK) // the tile only says that it loads
+	r.quiet()
 	close(hold)
-	r.frame()
-	r.selects("g12")
-	if got := strings.Join(f.requests(), " "); got != "/ /10 /20 /20" {
+	f.requested(t, "/56") // the selection is in the new part, which is short
+	for range 8 {
+		r.actions <- input.Action{Kind: input.Down, Repeat: true}
+		time.Sleep(5 * time.Millisecond)
+	}
+	r.selects("g63")
+	if got := strings.Join(f.requests(), " "); got != "/ /28 /56" {
 		t.Error("requests:", got)
 	}
 	r.finish()
+}
+
+func TestListRetriesAfterAnError(t *testing.T) {
+	f := testList(25, 10)
+	hold := make(chan struct{})
+	f.set(func(s *listState) { s.hold["/10"] = hold })
+	r := startConsole(t, f, shelfOptions{})
+	f.requested(t, "/10")
+	f.set(func(s *listState) { s.err = errors.New("The games service is busy.") })
+	close(hold)
+	waitFor(t, "the error", func() bool { return r.says("The games service is busy.") })
+	r.selects("g0") // the games stay
+	r.quiet()       // and nothing asks again by itself
+	f.set(func(s *listState) { s.err = nil })
+	r.tap(input.Down, input.Right, input.Right, input.Right)
+	r.actions <- input.Action{Kind: input.OK, Repeat: true}
+	r.quiet()
+	if n := len(f.requests()); n != 2 {
+		t.Fatal(n, "requests")
+	}
+	r.tap(input.OK)
+	waitFor(t, "the next part", func() bool { return len(f.requests()) == 4 }) // its first game has the focus
+	r.selects("g10")
+	r.finish()
+}
+
+// Parts can be empty although others follow.
+func TestEmptyPartsEndSomewhere(t *testing.T) {
+	for name, test := range map[string]struct {
+		empty int
+		games int
+		want  int // requests
+	}{"then games": {3, 1, 4}, "then nothing": {3, 0, 4}, "no end": {1000, 0, 1 + theme.GameEmptyPages}} {
+		t.Run(name, func(t *testing.T) {
+			f := testList(test.games, 10)
+			f.set(func(s *listState) { s.empty = test.empty })
+			r := startConsole(t, f, shelfOptions{})
+			if n := len(f.requests()); n != test.want {
+				t.Error(n, "requests")
+			}
+			r.tap(input.Down, input.Right, input.Left)
+			r.quiet()
+			if n := len(f.requests()); n != test.want {
+				t.Error("goes on asking:", n)
+			}
+			switch {
+			case test.games > 0:
+				r.selects("g0")
+			case test.empty == 1000:
+				r.tap(input.OK) // asks for the next ones, once
+				waitFor(t, "the next requests", func() bool { return len(f.requests()) == 2*test.want })
+				f.set(func(s *listState) { s.empty = 0 })
+				r.quiet()
+				r.tap(input.OK) // and now the rest is empty
+				waitFor(t, "the last request", func() bool { return len(f.requests()) == 2*test.want+1 })
+				r.tap(input.OK, input.Down, input.Left)
+			}
+			r.finish()
+		})
+	}
 }
 
 func TestListWithoutGames(t *testing.T) {
@@ -393,43 +480,48 @@ func TestSearchFailureAndRetry(t *testing.T) {
 }
 
 // A game opens while More is loading, and More works again after it.
-func TestGameDuringMoreKeepsMoreWorking(t *testing.T) {
+func TestGameDuringMoreAsksAgain(t *testing.T) {
 	f := testList(3, 2)
+	hold := make(chan struct{})
+	defer close(hold)
+	f.set(func(s *listState) { s.hold["harbor/2"] = hold })
 	r := startSearch(t, f)
 	r.write("harbor")
 	f.requested(t, "harbor/")
 	r.tap()
 	r.actions <- input.Action{Kind: input.Right}
 	r.frame()
-	hold := make(chan struct{})
-	defer close(hold)
-	f.mu.Lock()
-	f.hold["harbor/2"] = hold
-	f.mu.Unlock()
-	r.tap(input.Right, input.Right, input.OK)
 	f.requested(t, "harbor/2")
-	r.tap(input.OK, input.Left)
+	r.tap(input.Right)
 	r.selects("g1")
-	r.tap(input.Right, input.OK)
 	waitFor(t, "More again", func() bool { return len(f.requests()) == 3 })
 	r.turn(input.Back)
 	r.finish()
 }
 
 func TestSearchLoadsMore(t *testing.T) {
-	f := testList(5, 2)
+	f := testList(100, 40)
 	r := startSearch(t, f)
 	r.write("harbor")
 	f.requested(t, "harbor/")
 	r.tap()
 	r.actions <- input.Action{Kind: input.Right}
 	r.frame()
-	r.tap(input.Right, input.Right)
-	r.turn(input.OK)
-	r.selects("g2")
+	r.tap(slices.Repeat([]input.Kind{input.Right}, 17)...)
+	r.quiet()
+	if got := f.requests(); len(got) != 1 {
+		t.Fatal("too early:", got)
+	}
+	r.tap(input.Right)
+	f.requested(t, "harbor/40")
+	r.tap(slices.Repeat([]input.Kind{input.Right}, 4)...)
+	r.selects("g22")
 	r.turn(input.Up)
 	r.turn(input.Down) // from Search on the last line of keys
-	r.selects("g2")
+	r.selects("g22")
+	if got := f.requests(); len(got) != 2 {
+		t.Error("requests:", got)
+	}
 	r.turn(input.Back)
 	r.finish()
 }
@@ -442,8 +534,143 @@ func TestGamePagesAreAdded(t *testing.T) {
 		t.Fatal(err)
 	}
 	next, _ := g.list("gba", "", "2")(t.Context())
-	all := addGamePage(first, next, gamehome.Games)
-	if len(all.entries) != 5 || len(all.gameHome.Rows[gamehome.Games]) != 4 || all.entries[3].row.Title != "Harbor 2" || len(first.entries) != 4 || first.entries[3].row.Title != "More" {
-		t.Error("wrong entries", len(all.entries), len(first.entries))
+	all := first
+	all.showMore(false)
+	loading := all
+	all.addMore(next)
+	if len(all.entries) != 5 || len(all.gameHome.Rows[gamehome.Games]) != 4 || all.entries[3].row.Title != "Harbor 2" ||
+		len(loading.entries) != 4 || loading.entries[3].row.Title != "Loading more games" || len(first.entries) != 3 {
+		t.Error("wrong entries", len(all.entries), len(loading.entries), len(first.entries))
 	}
+}
+
+// Down and OK were pressed while the tile that loads stood in this place.
+func TestOldOKOpensNoNewMatch(t *testing.T) {
+	f := testList(4, 2)
+	hold := make(chan struct{})
+	f.set(func(s *listState) { s.hold["harbor/2"] = hold })
+	r := startSearch(t, f)
+	r.write("harbor")
+	f.requested(t, "harbor/")
+	r.tap()
+	r.actions <- input.Action{Kind: input.Right}
+	r.frame()
+	f.requested(t, "harbor/2")
+	r.tap(input.Right, input.Right) // the tile
+	r.turn(input.Up)
+	pressed := time.Now()
+	close(hold)
+	r.frame()
+	r.sendAt(pressed, input.Down, input.OK)
+	r.quiet()
+	r.selects("g2")
+	r.turn(input.Back)
+	r.finish()
+}
+
+// A letter that the player goes on to choose keeps the keys.
+func TestTypingOnCancelsTheJump(t *testing.T) {
+	f := testList(4, 10)
+	hold := make(chan struct{})
+	f.set(func(s *listState) { s.hold["harbor/"] = hold })
+	r := startSearch(t, f)
+	r.write("harbor")
+	f.requested(t, "harbor/")
+	r.tap(input.Down, input.Left) // wait for the matches, and then rather go to Delete
+	close(hold)
+	r.quiet()
+	r.actions <- input.Action{Kind: input.OK}
+	f.requested(t, "harbo/")
+	r.quiet() // no game opens
+	r.actions <- input.Action{Kind: input.Back}
+	r.left(false)
+}
+
+// The keyboard is there at once, and so it takes each letter.
+func TestSearchTakesLettersAtOnce(t *testing.T) {
+	for range 5 {
+		f := testList(3, 10)
+		r := startConsole(t, f, shelfOptions{})
+		r.tap(input.Up)
+		r.actions <- input.Action{Kind: input.OK}
+		for _, letter := range "harbor" {
+			r.write(string(letter))
+		}
+		waitFor(t, "a request", func() bool { return len(f.requests()) == 2 })
+		f.requested(t, "harbor/")
+	}
+}
+
+func TestSearchRetryHidesTheOldAdvice(t *testing.T) {
+	f := testList(3, 10)
+	route := &catalogRoute{page: catalogPage{gameScope: allConsoles, search: f.library(t).search("").opening.search}, search: &catalogSearch{}}
+	route.clearGames()
+	route.query, route.search.key = "harbor", searchkeys.Count-1
+	route.foundGames(catalogPage{}, errors.New("no answer"))
+	if !strings.Contains(route.search.notice, "retry") {
+		t.Fatal("no advice:", route.search.notice)
+	}
+	navigation := catalogNavigation{source: make(chan input.Action)}
+	if _, step := navigation.moveSearch(route, input.Action{Kind: input.OK}, headerNone, true, false); step.load == nil || strings.Contains(route.search.notice, "retry") {
+		t.Errorf("asks %v and still says %q", step.load != nil, route.search.notice)
+	}
+}
+
+// Large covers must not be in memory side by side, and one that scrolled away
+// is not worth the work.
+func TestOneCoverIsDecodedAtATime(t *testing.T) {
+	f := testList(60, 100)
+	f.covers = func(string) ([]byte, error) { return plainCover(color.RGBA{R: 200, A: 255}), nil }
+	page, err := f.library(t).list("gba", "", "")(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := &catalogRoute{page: page}
+	route.place = page.gameHome.Follow(gamehome.Place{})
+	tiles := newGameTiles()
+	tiles.brush <- struct{}{} // one is at work
+	for _, index := range []int{1, 30, 59} {
+		route.place = page.gameHome.Select(route.place, index)
+		tiles.next(t.Context(), route)
+		time.Sleep(30 * time.Millisecond)
+	}
+	if len(tiles.ready) > 0 {
+		t.Fatal("a second cover was decoded")
+	}
+	<-tiles.brush
+	select {
+	case result := <-tiles.ready:
+		if result.art != "game:g58" || result.tile == nil {
+			t.Error("decoded", result.art)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("no cover")
+	}
+	time.Sleep(30 * time.Millisecond)
+	if len(tiles.ready) > 0 || len(tiles.brush) > 0 {
+		t.Error("the covers that scrolled away were decoded too")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	tiles.alone(ctx, func() { t.Error("works for nobody") })
+}
+
+// Short parts do not follow each other while nobody looks at them.
+func TestOnlyOnePartWaitsAhead(t *testing.T) {
+	f := testList(60, 8)
+	r := startConsole(t, f, shelfOptions{})
+	f.requested(t, "/8")
+	r.quiet()
+	r.tap(input.Right)
+	r.quiet()
+	if got := strings.Join(f.requests(), " "); got != "/ /8" {
+		t.Error("requests:", got)
+	}
+	r.tap(input.Down, input.Down)
+	f.requested(t, "/16")
+	r.quiet()
+	if got := strings.Join(f.requests(), " "); got != "/ /8 /16" {
+		t.Error("requests:", got)
+	}
+	r.finish()
 }

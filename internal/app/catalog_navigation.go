@@ -75,7 +75,7 @@ func (n *catalogNavigation) move(route *catalogRoute, action input.Action, next 
 	moved := 0
 	inside := func(index int) bool { return index >= first && index < end }
 	// Here one row runs from left to right.
-	paced := route.page.scene != nil || route.page.gameHome != nil
+	paced := route.page.scene != nil || route.page.gameHome != nil || route.page.game != nil
 	batch := inside(route.focus) && (action.Kind == input.Up || action.Kind == input.Down || paced)
 	for i := 0; i < catalogVerticalBatch; i++ {
 		for range max(1, min(3, int(action.VerticalSteps))) {

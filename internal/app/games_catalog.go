@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
@@ -100,6 +103,16 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 		}
 		scene := gamescene.LookOf(gamescene.PlaceOf(system), gamescene.Page)
 		results, err := g.catalog.Games(ctx, system, query, cursor)
+		// A page can be empty although more follow.
+		for range theme.GameEmptyPages {
+			if err != nil || len(results.Games) > 0 || results.NextCursor == "" || results.NextCursor == cursor {
+				break
+			}
+			asked := results.NextCursor
+			if results, err = g.catalog.Games(ctx, system, query, asked); results.NextCursor == asked {
+				results.NextCursor = ""
+			}
+		}
 		switch {
 		case err != nil && (query != "" || cursor != ""):
 			return catalogPage{}, err
@@ -108,8 +121,7 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 				Title: "Refresh", Headline: err.Error(), Action: "Refresh", System: system, Look: scene})
 			return page, nil
 		case query == "" && len(results.Games) == 0 && cursor == "" && results.NextCursor == "":
-			page.add(gamehome.Choices, catalogEntry{}, gamehome.Item{Key: "empty",
-				Title: "No games yet", Detail: "This console has no games.", System: system, Look: scene})
+			page.addNoGames(system)
 			return page, nil
 		}
 		for i := range results.Games {
@@ -122,18 +134,103 @@ func (g gameLibrary) list(system, query, cursor string) catalogLoader {
 			}
 		}
 		if next := results.NextCursor; next != "" && next != cursor {
-			more := link("More", "", g.list(system, query, next))
-			more.fresh = true
-			more.searchMore = query != ""
-			more.appendGrid = query == ""
-			title := "More games"
-			if more.searchMore {
-				title = "More matches"
+			page.gameHome.More = true
+			page.more = &gameMore{load: g.list(system, query, next), row: row, title: "More games", waits: len(results.Games) == 0,
+				item: gamehome.Item{Key: gamehome.MoreKey, System: system, Look: gamescene.LookOf(gamescene.PlaceOf(system), frame)}}
+			if query != "" {
+				page.more.title = "More matches"
 			}
-			look := gamescene.LookOf(gamescene.PlaceOf(system), frame)
-			page.add(row, more, gamehome.Item{Key: gamehome.MoreKey, Title: title, Action: "Load more", System: system, Look: look})
+			if page.more.waits {
+				page.showMore(true)
+			}
 		}
 		return page, nil
+	}
+}
+
+func (p *catalogPage) addNoGames(system string) {
+	p.add(gamehome.Choices, catalogEntry{}, gamehome.Item{Key: "empty", Title: "No games yet", Detail: "This console has no games.",
+		System: system, Look: gamescene.LookOf(gamescene.PlaceOf(system), gamescene.Page)})
+}
+
+// gameMore is the rest of a long list. The list loads it by itself, one part at
+// a time, unless waits is set. Then its tile asks for OK.
+type gameMore struct {
+	load  catalogLoader
+	row   gamehome.Row
+	title string
+	item  gamehome.Item // its tile
+	waits bool
+}
+
+// showMore puts the tile at the end of the list, or changes its words.
+func (p *catalogPage) showMore(waits bool) {
+	more, home := p.more, *p.gameHome
+	item := more.item
+	item.Title, item.Action = "Loading "+strings.ToLower(more.title), ""
+	if waits {
+		item.Title, item.Action = more.title, "Load more"
+	}
+	entries, items := p.withoutMore()
+	home.Rows[more.row] = append(slices.Clip(items), item)
+	p.gameHome = &home
+	p.entries = append(slices.Clip(entries), catalogEntry{key: item.Key, row: browser.Row{Title: item.Title}, fresh: true})
+}
+
+func (p *catalogPage) withoutMore() ([]catalogEntry, []gamehome.Item) {
+	entries, items := p.entries, p.gameHome.Rows[p.more.row]
+	if end := len(items) - 1; end >= 0 && items[end].Key == gamehome.MoreKey {
+		return entries[:len(entries)-1], items[:end]
+	}
+	return entries, items
+}
+
+// addMore puts the next part in the place of the tile.
+func (p *catalogPage) addMore(next catalogPage) {
+	entries, items := p.withoutMore()
+	home := *p.gameHome
+	home.More, home.Part = next.gameHome.More, len(items)
+	home.Rows[p.more.row] = append(slices.Clip(items), next.gameHome.Rows[p.more.row]...)
+	system, empty := p.more.item.System, p.more.row == gamehome.Games && len(home.Rows[p.more.row]) == 0
+	p.entries, p.gameHome, p.more, p.notice = append(slices.Clip(entries), next.entries[1:]...), &home, next.more, ""
+	if empty {
+		p.addNoGames(system)
+	}
+}
+
+func (r *catalogRoute) showMore(waits bool) {
+	r.page.showMore(waits)
+	r.rows = rowsOf(r.page.entries)
+	r.page.notice = ""
+	if r.search != nil {
+		r.search.notice = ""
+	}
+}
+
+// nearEnd says that the list wants its next part.
+func (r *catalogRoute) nearEnd() bool {
+	return r.page.more != nil && !r.page.more.waits && r.typing() == nil && r.page.gameHome.NearEnd(r.place)
+}
+
+// addMore takes the answer for the next part. An error leaves the games alone.
+func (r *catalogRoute) addMore(next catalogPage, err error) {
+	if err != nil {
+		r.page.more.waits = true
+		r.showMore(true)
+		if r.page.notice = err.Error(); r.search != nil {
+			r.page.notice, r.search.notice = "", "Could not load more matches. Choose More to retry."
+			if errors.Is(err, games.ErrTVToken) {
+				r.search.notice = err.Error()
+			}
+		}
+	} else {
+		r.page.addMore(next)
+		r.rows = rowsOf(r.page.entries)
+	}
+	r.place = r.page.gameHome.Follow(r.place)
+	r.focus = r.page.gameHome.Index(r.place)
+	if r.search != nil {
+		r.countMatches()
 	}
 }
 

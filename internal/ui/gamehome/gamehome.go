@@ -96,6 +96,7 @@ type Screen struct {
 	covered []image.Rectangle
 	damage  []image.Rectangle
 	page    kind
+	lent    bool // another page can have changed the scene
 	dated   bool // the header has the date and no Search
 
 	started, animated bool
@@ -104,7 +105,7 @@ type Screen struct {
 	want, shown gamescene.Look
 	since       time.Time
 	// The scenes beside the selection, which an arrow can ask for next.
-	ahead [2 * theme.GameAhead]gamescene.Look
+	ahead [2*theme.GameAhead + 1]gamescene.Look
 	early int // so many of them are painted or not needed
 
 	names    *State // that nameSize belongs to
@@ -209,14 +210,16 @@ func headerArea() image.Rectangle {
 // follow names the scene of the selection.
 func (s *Screen) follow(view *View) {
 	look := view.look()
-	if page := view.kind(); page != s.page {
+	if page := view.kind(); page != s.page || s.lent {
 		// The page before leaves nothing to compare, so its scene goes at once. A
 		// scene that nobody painted yet follows later.
 		if s.started && s.stage.Stills.Ready(look) != nil {
 			s.stage.Cut(look, view.Now)
 			s.want, s.shown = look, look
+		} else if s.lent {
+			s.shown = s.stage.Look()
 		}
-		s.page = page
+		s.page, s.lent = page, false
 	}
 	// The first scene comes from the loader, and a switched setting only from
 	// the settings, so painting at once holds up no key.
@@ -235,7 +238,12 @@ func (s *Screen) follow(view *View) {
 // lookAhead names the scenes to paint while the selection rests, the closest first.
 func (s *Screen) lookAhead(view *View) {
 	items, at := view.Rows[view.row()], view.Place.at[view.row()]
-	for i := range s.ahead {
+	last := len(s.ahead) - 1
+	s.ahead[last] = s.want
+	if view.row() == Games && at < len(items) {
+		s.ahead[last].Frame = gamescene.Page // OK opens the game in it
+	}
+	for i := range last {
 		s.ahead[i] = s.want
 		away := i/2 + 1
 		if i%2 == 1 {
@@ -344,6 +352,35 @@ func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectang
 	return s.damage
 }
 
+// Grow shows a longer list in which the selection kept its place.
+func (s *Screen) Grow(dst *image.RGBA, before, after View) []image.Rectangle {
+	s.damage = s.damage[:0]
+	from, _ := before.loaded(Games)
+	old, first := before.window()
+	now, end := after.window()
+	if after.row() != Games || before.row() != Games || before.selected().Key != after.selected().Key || after.selected().Key == MoreKey || old != now ||
+		s.bar(&before).Empty() != s.bar(&after).Empty() || before.total(Games) != after.total(Games) || before.Notice != after.Notice {
+		return append(s.damage, s.Draw(dst, after))
+	}
+	s.layout(&after)
+	s.lookAhead(&after)
+	if bar := s.bar(&after); lines(len(before.Rows[Games])) != lines(len(after.Rows[Games])) {
+		s.stage.Paint(dst, bar)
+		s.drawBar(dst, &after)
+		s.damage = append(s.damage, bar)
+	}
+	for i := from; i < max(first, end); i++ {
+		if i < end {
+			s.damage = append(s.damage, s.renewItem(dst, &after, i))
+		} else {
+			area := after.place(i - now).Inset(-ringReach)
+			s.stage.Paint(dst, area)
+			s.damage = append(s.damage, area)
+		}
+	}
+	return s.damage
+}
+
 // DrawArt shows box art that has just arrived.
 func (s *Screen) DrawArt(dst *image.RGBA, view View, art string) []image.Rectangle {
 	s.damage = s.damage[:0]
@@ -413,7 +450,7 @@ func (v *View) meta() string {
 		if last {
 			return fmt.Sprintf("%d matches loaded", loaded)
 		}
-		if _, more := v.loaded(row); more {
+		if more || v.More {
 			return fmt.Sprintf("Match %d", at) // the heading says that there are more
 		}
 		return fmt.Sprintf("Match %d of %s", at, v.total(row))

@@ -22,6 +22,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/ui/filmpairing"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
+	"github.com/NickBevers/iglo-home/internal/ui/gamepage"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 	"github.com/NickBevers/iglo-home/internal/ui/homebutton"
 	"github.com/NickBevers/iglo-home/internal/ui/musicbrowse"
@@ -51,14 +52,14 @@ type catalogPage struct {
 	setup         *setupcard.State
 	scene         *eventscene.State
 	gameHome      *gamehome.State
+	game          *gamePage
 	later         <-chan catalogPage // replaces this start page, with the recent games
 	detailArt     [2]catalogEntry
 	refresh       time.Duration
 	// reloadOnReturn loads the page again when a page above it closes.
 	reloadOnReturn bool
-	// start makes this a lookup only: it closes the page and runs.
-	start catalogAction
-	wait  pageWait
+	wait           pageWait
+	more           *gameMore // the rest of a long list of games
 	// closes drops this many pages, this one included, and loads the one then
 	// on top again.
 	closes int
@@ -78,8 +79,8 @@ type catalogEntry struct {
 	key        string            // names an entry across reloads
 	fresh      bool              // a repeated OK does not run it
 	keepPage   bool
-	appendGrid bool
 	drawer     bool
+	starts     bool // a game, so the page says so at once
 	reload     bool
 	tab        bool
 	replace    bool
@@ -118,6 +119,8 @@ type catalogRoute struct {
 	lostFrom int
 	// place is the focus on a page of games.
 	place gamehome.Place
+	// top is the first row of a list on the page of a game.
+	top int
 }
 
 // Keep the current viewport as the starting point for the next focus.
@@ -214,7 +217,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	var galleryScreen *filmgallery.Screen
 	var sceneScreen *eventscene.Screen
 	var homeScreen *gamehome.Screen
+	var pageScreen *gamepage.Screen
 	stills := &gamescene.Stills{}
+	pageStage := gamescene.NewStage(stills) // for a game from a page without a scene
 	tiles := newGameTiles()
 	tileCtx, stopTiles := context.WithCancel(ctx)
 	defer stopTiles()
@@ -260,8 +265,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	var slow bool
 	// confirmAt is when a confirm page starts to take OK.
 	var confirmAt time.Time
-	// gamesAt is when the tiles that loaded last came on screen.
+	// gamesAt is when the tiles that loaded last came on screen. gamesKept is the
+	// one that had the focus before and after.
 	var gamesAt time.Time
+	var gamesKept string
+	var watch gameWatch
+	var starting bool // a game, from the page of that game
 	var switchingTab bool
 	type categoryPosition struct {
 		loader       catalogLoader
@@ -279,6 +288,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		searchReady = nil
 	}
 	defer stopSearch()
+	// moreReady gives the next games of the list on screen. One request runs.
+	var moreReady <-chan catalogResult
+	var cancelMore context.CancelFunc = func() {}
+	stopMore := func() {
+		cancelMore()
+		moreReady = nil
+	}
+	defer func() { cancelMore() }()
 	requestSearch := func(loader catalogLoader, delay time.Duration) {
 		stopSearch()
 		var searchCtx context.Context
@@ -328,6 +345,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		case current().page.gameHome != nil && homeScreen != nil && homeScreen.Waiting():
 			sceneTimer.Reset(theme.GameChangeFrame)
 		case current().page.gameHome != nil && (animationEnabled() || homeScreen != nil && !homeScreen.Idle()):
+			sceneTimer.Reset(theme.EventFrame)
+		case current().page.game != nil && !current().inDialog() && animationEnabled() && pageScreen.Waiting():
+			sceneTimer.Reset(theme.GameChangeFrame)
+		case current().page.game != nil && !current().inDialog() && animationEnabled():
 			sceneTimer.Reset(theme.EventFrame)
 		case scene != nil && scene.Step == eventscene.Applying:
 			sceneTimer.Reset(theme.EventApplyFrame)
@@ -384,6 +405,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		}
 		return result
 	}
+	gamePageView := func() gamepage.View {
+		view := current().gameView()
+		view.Section, view.Header, view.Settings, view.Chrome = section, gamepage.Header(header), c.settings != nil, drawChrome
+		view.Now, view.Animated, view.Starting = now(), animationEnabled(), starting
+		return view
+	}
 	updateBackdrop := func() {
 		state := current().page.player
 		play := forestEnabled() && state != nil && state.Playing && state.Title != ""
@@ -425,6 +452,21 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			updateScene()
 			return present(area)
 		}
+		if page := current().page.game; page != nil {
+			if pageScreen == nil {
+				pageScreen, err = gamepage.New()
+				if err != nil {
+					return err
+				}
+			}
+			page.visit.enter(tileCtx, pageStage, tiles)
+			area := pageScreen.Draw(c.frame, page.visit.stage, gamePageView())
+			updateScene()
+			err := present(area)
+			watch.show(current(), time.Now())
+			return err
+		}
+		watch = gameWatch{}
 		updateScene()
 		if scene := current().page.scene; scene != nil {
 			if sceneScreen == nil {
@@ -517,6 +559,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			header = headerNone
 		}
 		tiles.next(tileCtx, current())
+		watch = gameWatch{}
 		err := paint()
 		if current().page.confirms {
 			confirmAt = time.Now().Add(confirmDelay)
@@ -525,6 +568,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	load := func() {
 		stopSearch()
+		stopMore()
 		switchingTab = false
 		schedule(0)
 		refreshing = false
@@ -567,6 +611,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 
 	pop := func() error {
 		stopSearch()
+		stopMore()
 		switchingTab = false
 		cancelLoad()
 		pending = nil
@@ -605,8 +650,30 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		return false, err
 	}
 
+	// moreGames asks for the next games when the selection comes near the end.
+	moreGames := func() error {
+		route := current()
+		if moreReady != nil || pending != nil || searchReady != nil || homeScreen == nil || !route.nearEnd() {
+			return nil
+		}
+		before := gameView()
+		route.showMore(false)
+		var asking context.Context
+		asking, cancelMore = context.WithCancel(ctx)
+		ready, loader := make(chan catalogResult, 1), route.page.more.load
+		moreReady = ready
+		go func() { page, err := loader(asking); ready <- catalogResult{page, err} }()
+		if damage := homeScreen.Grow(c.frame, before, gameView()); len(damage) > 0 {
+			return present(damage...)
+		}
+		return nil
+	}
+
 	navigation := catalogNavigation{source: c.actions, replay: make(chan input.Action, 1)}
 	for {
+		if err := moreGames(); err != nil {
+			return false, err
+		}
 		select {
 		case <-ctx.Done():
 			return false, nil
@@ -638,6 +705,21 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					err = paint()
 				} else if len(regions) > 0 {
 					// The scene stays clear of the header, so its buttons need no paint.
+					err = c.display.Present(c.frame, regions...)
+				}
+				if err != nil {
+					return false, err
+				}
+				continue
+			}
+			if current().page.game != nil {
+				if c.allowBackdropMotion != nil && !c.allowBackdropMotion() || len(c.actions)+len(navigation.replay) > 0 {
+					continue // a key goes first
+				}
+				regions, page := pageScreen.Advance(c.frame, now())
+				if page {
+					err = paint()
+				} else if len(regions) > 0 {
 					err = c.display.Present(c.frame, regions...)
 				}
 				if err != nil {
@@ -697,6 +779,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if err := present(searchScreen.DrawTime(c.frame, time.Now())); err != nil {
 					return false, err
 				}
+			} else if current().page.game != nil {
+				if !current().inDialog() {
+					if err := present(pageScreen.DrawTime(c.frame, now())); err != nil {
+						return false, err
+					}
+				}
 			} else if scene := current().page.scene; scene != nil {
 				if scene.Step == eventscene.Browse {
 					if err := present(sceneScreen.DrawTime(c.frame, now())); err != nil {
@@ -732,6 +820,23 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			pending, refreshing = result, true
 			refreshAt = nil
 			go func() { page, err := loader(loading); result <- catalogResult{page, err} }()
+		case result := <-moreReady:
+			stopMore()
+			route := current()
+			before, typing := gameView(), route.typing() != nil
+			was := before.Selected(before.Place).Key
+			route.addMore(result.page, result.err)
+			tiles.next(tileCtx, route)
+			if err := present(homeScreen.Grow(c.frame, before, gameView())...); err != nil {
+				return false, err
+			}
+			gamesAt, gamesKept = time.Now(), ""
+			if !typing && was != gamehome.MoreKey {
+				gamesKept = was
+			}
+			if sceneAt == nil {
+				updateScene()
+			}
 		case result := <-searchReady:
 			stopSearch()
 			route := current()
@@ -750,9 +855,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if err := present(homeScreen.DrawChange(c.frame, before, gameView())...); err != nil {
 					return false, err
 				}
-				if route.search.inResults {
-					gamesAt = time.Now()
-				}
+				gamesAt, gamesKept = time.Now(), ""
 				if sceneAt == nil {
 					updateScene()
 				}
@@ -792,38 +895,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				// The old rows stay up, and take no OK, until the new ones load.
 				current().page.wait = waitBack
 				if err := paint(); err != nil {
-					return false, err
-				}
-				continue
-			}
-			if start := result.page.start; start != nil {
-				// A key pressed before the answer goes first. Back and Home
-				// then still stop the game.
-				if len(c.actions)+len(navigation.replay) > 0 {
-					ready := make(chan catalogResult, 1)
-					ready <- result
-					pending = ready
-					continue
-				}
-				routes = routes[:len(routes)-1]
-				err := start(ctx, c.actions)
-				if errors.Is(err, display.ErrRestore) {
-					return false, err
-				}
-				if errors.Is(err, errReturnHome) {
-					return true, nil
-				}
-				current().failed = ""
-				if current().page.reloadOnReturn {
-					load()
-				} else {
-					schedule(current().page.refresh)
-					art.sync(ctx, current())
-				}
-				if err != nil && ctx.Err() == nil {
-					current().failed = err.Error()
-				}
-				if err := uncover(); err != nil {
 					return false, err
 				}
 				continue
@@ -871,9 +942,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if route.page.scene != nil && !route.inDialog() {
 					route.lost, route.lostFrom = route.page.scene, route.focus
 				}
+				game, title := route.page.game, route.page.title
 				route.page = catalogPage{title: route.page.title, notice: result.err.Error(), retry: true, entries: []catalogEntry{
 					{row: browser.Row{Title: "Retry"}, reload: true},
 				}}
+				if game != nil {
+					route.page = game.failed(title, result.err)
+				}
 				route.focus = 0
 			} else {
 				fresh := route.rows == nil || route.page.retry
@@ -995,10 +1070,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
-			if err := uncover(); err != nil {
+			show := uncover
+			if route.page.cards() {
+				show = paint // the card with the focus was there already
+			}
+			if err := show(); err != nil {
 				return false, err
 			}
-			gamesAt = time.Now()
+			gamesAt, gamesKept = time.Now(), ""
 		case page := <-current().page.later:
 			route := current()
 			route.page.later = nil
@@ -1022,7 +1101,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if err := paint(); err != nil {
 				return false, err
 			}
-			gamesAt = time.Now()
+			gamesAt, gamesKept = time.Now(), ""
 		case result := <-tiles.ready:
 			route := current()
 			fresh := tiles.receive(result, route)
@@ -1036,6 +1115,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if sceneAt == nil {
 					updateScene()
 				}
+			}
+		case tile := <-current().page.game.late():
+			current().page.game.visit.take(tile)
+			if err := paint(); err != nil {
+				return false, err
 			}
 		case result, ok := <-art.ready:
 			if !ok {
@@ -1118,7 +1202,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				pressed = time.Now()
 			}
 			// Another tile can have taken the place of the one that was meant.
-			if route.page.gameHome != nil && action.Kind == input.OK && header == headerNone && !route.place.Search && route.typing() == nil && pressed.Before(gamesAt) {
+			if route.page.gameHome != nil && action.Kind == input.OK && header == headerNone && !route.place.Search && route.typing() == nil && pressed.Before(gamesAt) &&
+				(gamesKept == "" || route.page.gameHome.Selected(route.place).Key != gamesKept) {
+				continue
+			}
+			if route.page.game != nil && watch.early(route, action, pressed, header) {
 				continue
 			}
 			if route.page.confirms && action.Kind == input.OK {
@@ -1132,7 +1220,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					continue
 				}
 			}
-			if wait := route.page.wait; wait != waitNone {
+			if wait := route.page.wait; wait != waitNone && !route.page.cards() {
 				if wait == waitBack && action.Kind == input.Back {
 					if left, err := back(); left || err != nil {
 						return false, err
@@ -1163,13 +1251,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if route.search == nil {
 					header, handled = navigation.moveHome(route, action, header, hasSettings)
 				} else {
-					if pending != nil && action.Kind != input.Back {
-						continue // the page itself is not here yet
-					}
 					var step gameSearchStep
 					header, step = navigation.moveSearch(route, action, header, hasSettings, searchReady != nil)
 					if handled = step.handled; step.stop {
 						stopSearch()
+						stopMore()
 					}
 					if step.load != nil {
 						requestSearch(step.load, step.delay)
@@ -1177,7 +1263,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				after := gameView()
 				moved := after.Place != before.Place || after.Header != before.Header
-				if moved && after.Typing == nil && route.search != nil && !route.search.more {
+				if moved && after.Typing == nil && route.search != nil {
 					route.search.notice = ""
 				}
 				if moved || route.search != nil && handled {
@@ -1203,8 +1289,39 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if handled {
 					continue
 				}
+				if action.Kind == input.OK && header == headerNone && !route.place.Search && route.page.more != nil && route.page.gameHome.Selected(route.place).Key == gamehome.MoreKey {
+					if route.page.more.waits && !action.Repeat {
+						route.page.more.waits = false // and the loop asks again
+						route.showMore(false)
+						if err := paint(); err != nil {
+							return false, err
+						}
+					}
+					continue
+				}
 				if action.Kind == input.OK {
 					route.place = route.page.gameHome.Stay(route.place)
+				}
+			}
+			if route.page.game != nil {
+				before, was := gamePageView(), header
+				var handled bool
+				header, handled = navigation.movePage(route, action, header, hasSettings)
+				if after := gamePageView(); handled && (after.Focus != before.Focus || header != was) {
+					damage := pageScreen.DrawChange(c.frame, before, after)
+					if header != was {
+						damage = append(damage, homeBounds())
+						if hasSettings {
+							damage = append(damage, settingsgear.Bounds())
+						}
+					}
+					if err := present(damage...); err != nil {
+						return false, err
+					}
+					watch.card = route.shownGame()
+				}
+				if handled {
+					continue
 				}
 			}
 			fromSearch := (gallerySearchFocused || musicSearchFocused) && action.Kind == input.Right
@@ -1524,7 +1641,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 
 			case input.OK, input.Right:
-				if pending != nil && !refreshing {
+				if pending != nil && !refreshing && !route.page.cards() {
 					continue
 				}
 				if state := route.page.player; action.Kind == input.OK && !action.Repeat && state != nil && state.VideoAvailable && route.focus == musicplayer.Video {
@@ -1562,22 +1679,17 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						load()
 					} else if entry.open != nil {
 						layout := route.page.gallery
-						if entry.appendGrid {
-							previous, original := route.page, route.loader
-							if previous.refreshLoader != nil {
-								original = previous.refreshLoader
+						if entry.opening != nil && entry.opening.search != nil {
+							// The page is here already, so it takes letters at once.
+							stopMore()
+							cancelLoad()
+							pending, refreshing = nil, false
+							routes = append(routes, catalogRoute{loader: entry.open, page: *entry.opening, search: &catalogSearch{}})
+							current().clearGames()
+							if err := uncover(); err != nil {
+								return false, err
 							}
-							route.loader = func(ctx context.Context) (catalogPage, error) {
-								next, err := entry.open(ctx)
-								if err != nil {
-									previous.refreshLoader = original
-									previous.notice = err.Error()
-									return previous, nil
-								}
-								next.refreshLoader = original
-								return addGamePage(previous, next, gamehome.Games), nil
-							}
-							load()
+							continue
 						} else if entry.drawer || route.page.inQueue() {
 							push(entry.open, entry.row.Title)
 							current().page = queueActions(entry.row.Title, "")
@@ -1630,16 +1742,23 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							push(entry.open, entry.row.Title)
 							current().page.scene = entry.scene
 							if entry.opening != nil {
-								route := current()
-								route.page = *entry.opening
-								if route.page.search != nil {
-									route.search = &catalogSearch{}
-									route.clearGames()
-								}
+								current().page = *entry.opening
 							}
 						}
 					} else if action.Kind == input.OK && !(entry.fresh && action.Repeat) && (entry.run != nil || entry.play != nil) {
 						var err error
+						if entry.starts {
+							before, failed := gamePageView(), route.failed != ""
+							route.failed, starting = "", true
+							if failed {
+								err = paint()
+							} else {
+								err = present(pageScreen.DrawChange(c.frame, before, gamePageView())...)
+							}
+							if err != nil {
+								return false, err
+							}
+						}
 						if entry.play != nil {
 							cover := art.poster
 							if route.page.gameHome != nil {
@@ -1649,6 +1768,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						} else {
 							err = entry.run(ctx, c.actions)
 						}
+						starting = false
 						if errors.Is(err, display.ErrRestore) {
 							return false, err
 						}
@@ -1658,6 +1778,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						// A command only learns at run time which page follows.
 						var next openPage
 						if errors.As(err, &next) && ctx.Err() == nil {
+							if next.show != nil && route.page.gameHome != nil {
+								next.show.game.visit.enter(tileCtx, homeScreen.Stage(), tiles)
+							}
 							// A new lookup drops the error of an earlier launch.
 							if next.wait == waitBack {
 								for i := range routes {
@@ -1669,11 +1792,20 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 								routes = routes[:len(routes)-1]
 								load()
 							case next.replace:
-								*route = catalogRoute{loader: next.loader, page: catalogPage{title: next.title, wait: next.wait, scene: next.scene}}
+								*route = catalogRoute{loader: next.loader, page: next.page(), top: route.top}
 								load()
+							case next.ready:
+								stopMore()
+								cancelLoad()
+								pending, refreshing = nil, false
+								routes = append(routes, catalogRoute{loader: next.loader, page: next.page(), top: route.top})
+								if err := uncover(); err != nil {
+									return false, err
+								}
+								continue
 							default:
 								push(next.loader, next.title)
-								current().page.wait = next.wait
+								current().openGame(next)
 							}
 							if err := paint(); err != nil {
 								return false, err
@@ -1681,6 +1813,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							continue
 						}
 						route.failed = ""
+						if err == nil && entry.starts {
+							for i := range routes {
+								routes[i].failed = "" // of an earlier start
+							}
+						}
+						watch = gameWatch{} // the game had the screen
 						if errors.Is(err, video.ErrSignedOut) && ctx.Err() == nil {
 							signedOut()
 							if err := paint(); err != nil {

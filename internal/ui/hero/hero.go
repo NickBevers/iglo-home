@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
@@ -107,7 +108,7 @@ func Chevrons(dst *image.RGBA, right, baseline int, accent color.RGBA, before, a
 // Wrap keeps a number of lines and ends the last one with an ellipsis when
 // something is left out. No line paints past the width.
 func Wrap(fonts *text.Fonts, size, width, limit int, label string) []string {
-	lines := wrap(fonts, size, width, label)
+	lines := broken(fonts, size, width, label)
 	if len(lines) > limit {
 		lines[limit-1] = strings.Join(lines[limit-1:], " ")
 		lines = lines[:limit]
@@ -129,6 +130,30 @@ func Fit(fonts *text.Fonts, size, width int, label string) string {
 		room -= over
 		line = fonts.Fit(size, room, label)
 	}
+}
+
+// broken is wrap with the words that are longer than a line in pieces. A piece
+// fills its line, so the next one never joins it.
+func broken(fonts *text.Fonts, size, width int, label string) []string {
+	var words []string
+	for _, word := range strings.Fields(label) {
+		for fonts.Reach(size, word) > width {
+			end := 0
+			for at, r := range word {
+				if next := at + utf8.RuneLen(r); at == 0 || fonts.Reach(size, word[:next]) <= width {
+					end = next
+				} else {
+					break
+				}
+			}
+			if end >= len(word) {
+				break
+			}
+			words, word = append(words, word[:end]), word[end:]
+		}
+		words = append(words, word)
+	}
+	return wrap(fonts, size, width, strings.Join(words, " "))
 }
 
 // wrap breaks before a line that paints past the width, except in a word.

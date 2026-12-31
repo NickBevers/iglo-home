@@ -17,6 +17,9 @@ type gamesScreen struct {
 	// Tests set these. Zero means the wall clock and two seconds.
 	now   func() time.Time
 	limit time.Duration
+
+	console string     // its name, when the page before knows it
+	visit   *gameVisit // set on the pages of one game
 }
 
 var errReturnHome = errors.New("return to home")
