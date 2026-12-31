@@ -78,7 +78,14 @@ func (f extrasFixture) SaveBackups(ctx context.Context, _ string) ([]games.SaveB
 
 func (f extrasFixture) PreviewEvent(_ context.Context, game, event string) (games.EventPreview, error) {
 	f.calls <- "preview " + game + " " + event
-	return games.EventPreview{Digest: "digest", Title: "Ticket", Changes: []string{"Adds a ticket."}, Collect: "Ask at the harbor."}, nil
+	// Like the real catalog, which takes both titles from one place.
+	title := "Ticket"
+	for _, known := range f.events {
+		if known.ID == event {
+			title = known.Title
+		}
+	}
+	return games.EventPreview{Digest: "digest", Title: title, Changes: []string{"Adds " + title + "."}, Collect: "Ask at the harbor."}, nil
 }
 
 func (f extrasFixture) ApplyEvent(_ context.Context, game, event, digest string) (string, error) {
@@ -607,7 +614,7 @@ func TestLongestPreviewFits(t *testing.T) {
 	preview := games.EventPreview{Title: strings.Repeat("Ticket ", 8) + "Gift", Collect: sentence(120),
 		Changes: []string{sentence(100), sentence(100), sentence(100), sentence(100)}}
 	g.catalog = longPreview{f, preview}
-	page, err := g.preview(games.Game{ID: "g"}, eventscene.State{Events: []eventscene.Event{{ID: "e"}}}, nil)(t.Context())
+	page, err := g.preview(games.Game{ID: "g"}, eventscene.State{Events: []eventscene.Event{{ID: "e", Title: preview.Title}}}, nil)(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

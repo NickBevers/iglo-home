@@ -20,6 +20,8 @@ Events change a copy of the main save, the event save. When it exists the list s
 
 The approved design is [design/pokemon-events.html](design/pokemon-events.html). `internal/ui/eventscene` draws it. The animation waits at 87% until the catalog confirms the change. With Animated background off, the scene stands still and an apply shows only its bar.
 
+An event can have a `group`: `tickets`, `pokemon` or `eggs`. Any other value counts as no group. With more than one group the page shows tabs, and events without a group are under Other. Up from the cards reaches the tabs, and Up again the header. Each group keeps its place. Event Pokémon have a meadow and eggs a cottage. The evening of a meadow follows from the last word of the event id, in `internal/ui/eventscene/land.go`.
+
 ## Fallback for the in-game menu
 7. Only if the menu in the stream can't work: catch the chord (hold Select, press R) in `withMoonlight`, keep the Wolf session alive while Moonlight closes, show the menu here, then reconnect. Check Wolf facb8e0 and Moonlight 6.2.0 first.
 

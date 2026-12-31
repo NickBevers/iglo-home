@@ -13,6 +13,7 @@ const (
 	EventScale        = 4
 	EventFrame        = 80 * time.Millisecond
 	EventStarTurns    = 4 // a star changes on every fourth frame
+	EventHoldSteps    = 8 // repeats of a TV remote until a held arrow goes faster
 )
 
 const (
@@ -46,6 +47,11 @@ const (
 	EventCardRadius   = 21
 	EventCardBorder   = 3
 	EventChevron      = 12
+
+	EventTabHeight = 44
+	EventTabPad    = 20
+	EventTabGap    = 12
+	EventTabCount  = 10 // between the name and the number
 )
 
 // EventTitleSizes are tried in order. A size takes the given number of lines.
@@ -135,6 +141,51 @@ var (
 	}
 )
 
+// The meadow of the event Pokémon and the cottage of the eggs. Sea is the grass
+// here, from the hills to the front.
+var (
+	EventDusk = EventPalette{
+		Sky: [4]color.NRGBA{hex(0x14143a), hex(0x433a78), hex(0xa9699a), hex(0xffc38c)},
+		Sea: [2]color.NRGBA{hex(0x3f5a58), hex(0x0c1c26)}, Ridge: hex(0xffc793),
+		Accent: color.RGBA(hex(0xffd08a)), Mark: color.RGBA(hex(0x33244a)),
+	}
+	EventForest = EventPalette{
+		Sky: [4]color.NRGBA{hex(0x06211f), hex(0x1c5a4b), hex(0x6fae7d), hex(0xf0e3a0)},
+		Sea: [2]color.NRGBA{hex(0x2c6b4a), hex(0x06201c)}, Ridge: hex(0xe6eba0),
+		Accent: color.RGBA(hex(0xa6efa0)), Mark: color.RGBA(hex(0x123528)),
+	}
+	EventStarry = EventPalette{
+		Sky: [4]color.NRGBA{hex(0x050a26), hex(0x142a63), hex(0x3a5a9c), hex(0xa9b8dc)},
+		Sea: [2]color.NRGBA{hex(0x2b4668), hex(0x07122a)}, Ridge: hex(0xd8e2ff),
+		Accent: color.RGBA(hex(0xffe58a)), Mark: color.RGBA(hex(0x1c2850)),
+	}
+	EventRibbons = EventPalette{
+		Sky: [4]color.NRGBA{hex(0x061528), hex(0x12395a), hex(0x2f6f82), hex(0xa8d8c4)},
+		Sea: [2]color.NRGBA{hex(0x22525a), hex(0x061826)}, Ridge: hex(0xb8f4dc),
+		Accent: color.RGBA(hex(0x86f2d4)), Mark: color.RGBA(hex(0x10304a)),
+	}
+	EventLake = EventPalette{
+		Sky: [4]color.NRGBA{hex(0x071a3c), hex(0x1c528c), hex(0x5aa6cc), hex(0xe4ecd2)},
+		Sea: [2]color.NRGBA{hex(0x2a6286), hex(0x07203a)}, Ridge: hex(0xd8f2f4),
+		Accent: color.RGBA(hex(0x8edcff)), Mark: color.RGBA(hex(0x103050)),
+	}
+	EventSunset = EventPalette{
+		Sky: [4]color.NRGBA{hex(0x2b1030), hex(0x823648), hex(0xe07a4a), hex(0xffd37a)},
+		Sea: [2]color.NRGBA{hex(0x6e4a3c), hex(0x201220)}, Ridge: hex(0xffc06a),
+		Accent: color.RGBA(hex(0xffbb8a)), Mark: color.RGBA(hex(0x4a1c24)),
+	}
+	EventPink = EventPalette{
+		Sky: [4]color.NRGBA{hex(0x25123f), hex(0x74428a), hex(0xd98ab8), hex(0xffd6cf)},
+		Sea: [2]color.NRGBA{hex(0x6a5480), hex(0x1a1234)}, Ridge: hex(0xffcfe2),
+		Accent: color.RGBA(hex(0xffb6dc)), Mark: color.RGBA(hex(0x4a2050)),
+	}
+	EventCottage = EventPalette{
+		Sky: [4]color.NRGBA{hex(0x1a1433), hex(0x4a3560), hex(0x9c6274), hex(0xf2b888)},
+		Sea: [2]color.NRGBA{hex(0x4c5146), hex(0x14181f)}, Ridge: hex(0xf6c08e),
+		Accent: color.RGBA(hex(0xffdca0)), Mark: color.RGBA(hex(0x8a5236)),
+	}
+)
+
 var (
 	EventInk         = color.RGBA(hex(0x071020))
 	EventMuted       = color.RGBA(hex(0xc0cde0))
@@ -167,6 +218,18 @@ var (
 	EventGlint       = hex(0x84d9ed)
 	EventMoonGlint   = hex(0xffebc5)
 	EventTwinkle     = hex(0xfffbcc)
+	EventFirefly     = hex(0xffefa0)
+	EventRibbonGreen = alpha(0x7dffc8, 0x34)
+	EventRibbonPink  = alpha(0xe59cff, 0x2a)
+	EventWall        = hex(0x5b4048)
+	EventWallShade   = hex(0x46313f)
+	EventRoof        = hex(0x2c2036)
+	EventLamp        = hex(0xffd98a)
+	EventLampGlow    = alpha(0xffc870, 0x16)
+	EventStraw       = hex(0xc4935a)
+	EventStrawShade  = hex(0x6e4a34)
+	EventShell       = hex(0xfff1d8)
+	EventShellSpot   = hex(0xe0a070)
 	EventVeilBottom  = 0.32
 	EventVeilTop     = 0.23
 	EventVeilTopDark = 0.6

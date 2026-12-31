@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
 var testDigest = strings.Repeat("a", 64)
@@ -45,7 +48,7 @@ func TestCatalogEventRoutes(t *testing.T) {
 	if err != nil || len(points) != 1 || points[0] != (Checkpoint{"c-1", "manual", "", at, true}) {
 		t.Fatal(points, err)
 	}
-	if list, err := c.Events(ctx, "a/b"); err != nil || !list.EventSave || len(list.Events) != 1 || list.Events[0] != (Event{"e-1", "Ticket", "Gift"}) {
+	if list, err := c.Events(ctx, "a/b"); err != nil || !list.EventSave || len(list.Events) != 1 || list.Events[0] != (Event{ID: "e-1", Title: "Ticket", Detail: "Gift"}) {
 		t.Fatal(list, err)
 	}
 	if preview, err := c.PreviewEvent(ctx, "a/b", "e-1"); err != nil || preview.Digest != testDigest || len(preview.Changes) != 1 {
@@ -158,6 +161,20 @@ func TestCatalogEventReplies(t *testing.T) {
 		t.Error("longest event", err)
 	}
 
+	for group, want := range map[string]EventGroup{
+		`"tickets"`: EventTickets, `"pokemon"`: EventPokemon, `"eggs"`: EventEggs,
+		`"Eggs"`: "", `"berries"`: "", `""`: "", `null`: "", `7`: "", `["eggs"]`: "", `{"a":1}`: "",
+	} {
+		reply = `{"events":[{"id":"e","title":"T","group":` + group + `}]}`
+		if list, err := c.Events(ctx, "g"); err != nil || len(list.Events) != 1 || list.Events[0].Group != want {
+			t.Error("group", group, list, err)
+		}
+	}
+	reply = `{"events":[` + strings.Repeat(`{"id":"e","title":"T","group":"pokemon"},`, 57) + `{"id":"e","title":"T"}]}`
+	if list, err := c.Events(ctx, "g"); err != nil || len(list.Events) != 58 || list.Events[57].Group != "" {
+		t.Error("mixed list", list, err)
+	}
+
 	// Another success is not a finished change.
 	for _, other := range []int{http.StatusOK, http.StatusCreated, http.StatusAccepted} {
 		status, reply = other, ""
@@ -187,6 +204,48 @@ func TestCatalogEventReplies(t *testing.T) {
 		reply = `{"error":"` + code + `","detail":"test-secret"}`
 		if err := c.RestoreBackup(ctx, "g", "b"); catalogErrors[code] == nil || err != catalogErrors[code] {
 			t.Error(code, err)
+		}
+	}
+}
+
+func TestCatalogSaveProblems(t *testing.T) {
+	var code string
+	var status int
+	c := testCatalog(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		io.WriteString(w, `{"error":"`+code+`","message":"server text"}`)
+	})
+	for _, problem := range []struct {
+		code   string
+		status int
+		want   string
+	}{
+		{"pc_full", http.StatusConflict, "The PC boxes are full. Make room in the game, save and quit."},
+		{"key_items_full", http.StatusConflict, "Key Items is full. Make room in the game, save and quit."},
+		{"gift_waiting", http.StatusConflict, "A gift is still being delivered. Continue the game, save and quit."},
+		{"save_first", http.StatusConflict, "Continue the game, save normally and quit. Then try again."},
+		{"emerald_save_unsupported", http.StatusUnprocessableEntity, "The game's save could not be used. Continue the game, save normally and quit."},
+	} {
+		code, status = problem.code, problem.status
+		_, preview := c.PreviewEvent(t.Context(), "g", "e")
+		_, apply := c.ApplyEvent(t.Context(), "g", "e", testDigest)
+		for _, err := range []error{preview, apply} {
+			if err == nil || err.Error() != problem.want {
+				t.Error(code, err)
+			}
+		}
+	}
+}
+
+// A failed lookup shows its reason on one line, which the page does not wrap.
+func TestCatalogErrorsFitOneLine(t *testing.T) {
+	fonts, err := text.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for code, reason := range catalogErrors {
+		if width := fonts.Width(theme.StatusSize, reason.Error()); width > theme.Right-theme.Left {
+			t.Errorf("%s is %d wide", code, width)
 		}
 	}
 }

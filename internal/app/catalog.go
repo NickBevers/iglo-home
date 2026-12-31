@@ -105,6 +105,13 @@ type catalogRoute struct {
 	query       string
 	search      *catalogSearch
 	failed      string // a launch error that a reload must not wipe
+	// The page of events: the remote is on its tabs, and the event that each
+	// tab returns to.
+	onTabs bool
+	places map[string]string
+	// The events and the selected one before a failed reload.
+	lost     *eventscene.State
+	lostFrom int
 }
 
 // Keep the current viewport as the starting point for the next focus.
@@ -307,18 +314,32 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		}
 		sceneAt = sceneTimer.C
 	}
+	drawChrome := func() {
+		homebutton.Draw(c.frame, icons, homeBounds(), false)
+		if c.settings != nil {
+			settingsgear.Draw(c.frame, icons, false)
+		}
+	}
+	// Each frame of the animation asks for this, so it must not allocate.
 	sceneView := func() eventscene.View {
 		route := current()
 		result := eventscene.View{State: *route.page.scene, Section: section, Notice: view().Notice, Now: now(), Animated: animationEnabled(),
-			Chrome: func() {
-				homebutton.Draw(c.frame, icons, homeBounds(), false)
-				if c.settings != nil {
-					settingsgear.Draw(c.frame, icons, false)
-				}
-			}}
+			Chrome: drawChrome, Settings: c.settings != nil}
 		// A page that still loads shows the event it was opened from.
 		if route.page.scene.Step == eventscene.Browse && len(route.page.entries) > 0 {
 			result.Selected = route.focus
+			switch header {
+			case headerSettings:
+				result.Header = eventscene.AtSettings
+			case headerHome:
+				result.Header = eventscene.AtHome
+			}
+			if route.tabsFocused() {
+				result.Remote = eventscene.OnTabs
+				if header != headerNone {
+					result.Remote = eventscene.OnHeader
+				}
+			}
 		} else {
 			result.Focus = route.focus
 		}
@@ -727,6 +748,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				route.page.musicBrowse.Shelves = queueRows(0, 1)
 				route.focus = 0
 			} else if result.err != nil {
+				if route.page.scene != nil && !route.inDialog() {
+					route.lost, route.lostFrom = route.page.scene, route.focus
+				}
 				route.page = catalogPage{title: route.page.title, notice: result.err.Error(), retry: true, entries: []catalogEntry{
 					{row: browser.Row{Title: "Retry"}, reload: true},
 				}}
@@ -740,15 +764,25 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if route.focus < len(route.page.entries) {
 					key = route.page.entries[route.focus].key
 				}
+				oldScene, from := route.page.scene, route.focus
+				if route.lost != nil {
+					oldScene, from, route.lost = route.lost, route.lostFrom, nil
+					fresh = false
+				}
 				route.page = result.page
 				// Rows move between loads. Follow the entry. When it is gone, a
 				// list takes the first row and a grid keeps the position.
-				if route.page.reloadOnReturn && !fresh {
+				if scene := route.page.scene; scene != nil && oldScene != nil && !route.inDialog() && !fresh {
+					route.focus = scene.Follow(*oldScene, from, route.places)
+				} else if route.page.reloadOnReturn && !fresh {
 					if i := slices.IndexFunc(route.page.entries, func(e catalogEntry) bool { return e.key == key }); i >= 0 {
 						route.focus = i
 					} else if route.page.gallery == nil {
 						route.focus = 0
 					}
+				}
+				if header != headerNone && route.page.scene != nil {
+					route.onTabs = true // the way down from the header
 				}
 				if route.page.player != nil && route.page.player.Title != "" && c.musicVideo != nil {
 					route.page.player.VideoAvailable = true
@@ -967,6 +1001,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			nextHeader := header.move(action, hasSettings, fromBody)
 			if nextHeader != header {
 				header = nextHeader
+				if route.tabsFocused() {
+					if err := paint(); err != nil {
+						return false, err
+					}
+					continue
+				}
 				damage := []image.Rectangle{homeBounds()}
 				if hasSettings {
 					damage = append(damage, settingsgear.Bounds())
@@ -977,6 +1017,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if musicSearchFocused {
 					damage = append(damage, musicScreen.DrawSearch(c.frame, view(), *musicLayout, route.focus))
 				}
+				if route.page.scene != nil {
+					damage = append(damage, sceneScreen.DrawHints(c.frame, sceneView()))
+				}
 				if err := present(damage...); err != nil {
 					return false, err
 				}
@@ -985,12 +1028,18 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if header != headerNone && headerDirection(action.Kind) {
 				continue
 			}
-			if scene := route.page.scene; scene != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
-				if pending != nil {
+			if pending == nil && route.page.scene != nil && !route.inDialog() {
+				if handled, changed := navigation.moveEvent(route, action); changed {
+					if err := paint(); err != nil {
+						return false, err
+					}
+					continue
+				} else if handled {
 					continue
 				}
-				dialog := scene.Step != eventscene.Browse
-				if !dialog && (action.Kind == input.Up || action.Kind == input.Down) {
+			}
+			if route.page.scene != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down) {
+				if pending != nil {
 					continue
 				}
 				step := 1
@@ -1001,13 +1050,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if route.focus == previous {
 					continue
 				}
-				var err error
-				if dialog {
-					err = present(sceneScreen.DrawButtons(c.frame, sceneView()))
-				} else {
-					err = paint()
-				}
-				if err != nil {
+				if err := present(sceneScreen.DrawButtons(c.frame, sceneView())); err != nil {
 					return false, err
 				}
 				continue

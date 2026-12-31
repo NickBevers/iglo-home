@@ -2,6 +2,7 @@ package games
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"time"
 )
@@ -95,9 +96,32 @@ type Checkpoint struct {
 }
 
 type Event struct {
-	ID     string `json:"id"`
-	Title  string `json:"title"`
-	Detail string `json:"detail"`
+	ID     string     `json:"id"`
+	Title  string     `json:"title"`
+	Detail string     `json:"detail"`
+	Group  EventGroup `json:"group"`
+}
+
+// EventGroup is empty for an older catalog and for a group this app does not
+// know. A wrong value never costs the whole list.
+type EventGroup string
+
+const (
+	EventTickets EventGroup = "tickets"
+	EventPokemon EventGroup = "pokemon"
+	EventEggs    EventGroup = "eggs"
+)
+
+func (g *EventGroup) UnmarshalJSON(data []byte) error {
+	*g = ""
+	var name string
+	if json.Unmarshal(data, &name) == nil {
+		switch known := EventGroup(name); known {
+		case EventTickets, EventPokemon, EventEggs:
+			*g = known
+		}
+	}
+	return nil
 }
 
 type EventPreview struct {

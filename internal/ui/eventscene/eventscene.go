@@ -29,7 +29,7 @@ const (
 	Failed
 )
 
-type Event struct{ ID, Title, Detail string }
+type Event struct{ ID, Title, Detail, Group string }
 
 type State struct {
 	Step     Step
@@ -40,11 +40,30 @@ type State struct {
 	Title   string
 	Lines   []string
 	Collect string
+	Place   string // where the event save has it, when the server said so
 	Buttons []string
 	// Start is when an apply came on screen, Confirmed when the server said
 	// that it worked.
 	Start, Confirmed time.Time
 }
+
+// Focus is where the remote is on the page of events.
+type Focus int
+
+const (
+	OnRow Focus = iota
+	OnTabs
+	OnHeader // reached from the tabs
+)
+
+// Header is the button in the header that has the keys.
+type Header int
+
+const (
+	NoButton Header = iota
+	AtSettings
+	AtHome
+)
 
 // View is a state with what the screen around it knows.
 type View struct {
@@ -52,6 +71,9 @@ type View struct {
 	Section  string
 	Notice   string
 	Focus    int // the button of a dialog
+	Remote   Focus
+	Header   Header
+	Settings bool // the header has a settings button
 	Now      time.Time
 	Animated bool
 	// Chrome draws the header buttons, which a dialog must darken too.
@@ -101,23 +123,24 @@ func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
 	topbar.WriteLocation(dst, s.fonts, view.Section, "Events")
 	topbar.WriteSectionTime(dst, s.fonts, view.Now)
 	covered := append(s.drawEvent(dst, view, event), s.drawShelf(dst, view)...)
-	hints.DrawOn(dst, s.fonts, theme.EventInk, []hints.Hint{{Key: "Left and Right", Action: "Browse"}, {Key: "OK", Action: "Review"}, {Key: "Back", Action: "Return"}})
+	s.DrawHints(dst, view)
 	s.moving = s.moving[:0]
+	lights := lightsOf(l)
 	for i := range lights {
 		if !overlaps(lights[i].slot, covered) {
 			s.moving = append(s.moving, &lights[i])
 		}
 	}
 	s.rows = s.rows[:0]
-	for _, l := range s.moving {
+	band := -1
+	for _, l := range slices.SortedStableFunc(slices.Values(s.moving), func(a, b *light) int { return a.band - b.band }) {
 		if l.drift == 0 {
 			continue
 		}
-		if i := slices.IndexFunc(s.rows, func(row image.Rectangle) bool { return row.Min.Y == l.slot.Min.Y }); i >= 0 {
-			s.rows[i] = s.rows[i].Union(l.slot)
-		} else {
-			s.rows = append(s.rows, l.slot)
+		if l.band != band {
+			s.rows, band = append(s.rows, image.Rectangle{}), l.band
 		}
+		s.rows[len(s.rows)-1] = s.rows[len(s.rows)-1].Union(l.slot)
 	}
 	for range theme.EventStarTurns {
 		s.drawLights(dst, view)
@@ -146,7 +169,7 @@ func (s *Screen) drawLights(dst *image.RGBA, view View) []image.Rectangle {
 	if view.Animated {
 		at = view.Now.Sub(s.start)
 	}
-	// The reflections lie in three lines. The stars are far apart and take
+	// The reflections and fireflies lie in three bands. The stars are far apart and take
 	// turns. That keeps the regions few without copying the sky between them.
 	s.damage = append(s.damage[:0], s.rows...)
 	s.turn = (s.turn + 1) % theme.EventStarTurns
@@ -169,6 +192,11 @@ func (s *Screen) drawLights(dst *image.RGBA, view View) []image.Rectangle {
 	return s.damage
 }
 
+// DrawHints replaces the keys along the bottom, on the page without a dialog.
+func (s *Screen) DrawHints(dst *image.RGBA, view View) image.Rectangle {
+	return hints.DrawOn(dst, s.fonts, theme.EventInk, keys(view))
+}
+
 // DrawTime replaces the clock on the page without a dialog.
 func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 	area := topbar.SectionTimeBounds()
@@ -181,8 +209,8 @@ func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 func (s *Screen) drawEvent(dst *image.RGBA, view View, event Event) []image.Rectangle {
 	y := theme.EventMetaY
 	meta := "Event"
-	if len(view.Events) > 1 {
-		meta = fmt.Sprintf("Event %d of %d", view.Selected+1, len(view.Events))
+	if members := view.members(groupOf(event)); len(members) > 1 {
+		meta = fmt.Sprintf("Event %d of %d", slices.Index(members, view.Selected)+1, len(members))
 	}
 	s.drawMeta(dst, image.Pt(theme.Left, y), meta)
 	size, lead, lines := s.title(event.Title)
@@ -207,11 +235,17 @@ func (s *Screen) drawEvent(dst *image.RGBA, view View, event Event) []image.Rect
 	const action = "Review event"
 	width := s.bold.Width(theme.EventLabelSize, action)
 	button := image.Rect(theme.Left, y, theme.Left+width+3*theme.EventActionPad+theme.EventActionIcon, y+theme.EventActionHeight)
-	paint.Rounded(dst, button, theme.EventButtonRadius, s.accent)
+	ink := theme.EventInk
+	if view.Remote == OnRow {
+		paint.Rounded(dst, button, theme.EventButtonRadius, s.accent)
+	} else {
+		ink = s.accent
+		paint.Outlined(dst, button, theme.EventButtonRadius, theme.EventCardBorder, theme.EventCardEdge, theme.EventCard)
+	}
 	middle := (button.Min.Y + button.Max.Y) / 2
 	s.bold.Draw(dst, image.Pt(button.Min.X+theme.EventActionPad, s.bold.CenteredBaseline(theme.EventLabelSize, middle, "R")),
-		theme.EventLabelSize, theme.EventInk, action)
-	s.icon(dst, arrow, image.Pt(button.Max.X-theme.EventActionPad-theme.EventActionIcon/2, middle), theme.EventActionIcon, 0, theme.EventInk)
+		theme.EventLabelSize, ink, action)
+	s.icon(dst, arrow, image.Pt(button.Max.X-theme.EventActionPad-theme.EventActionIcon/2, middle), theme.EventActionIcon, 0, ink)
 	return []image.Rectangle{image.Rect(theme.Left, 0, theme.Left+theme.EventTextWidth, button.Max.Y), image.Rect(0, 0, theme.Width, theme.HeaderBaseline+theme.HeaderSpacing)}
 }
 
@@ -232,11 +266,19 @@ func (s *Screen) title(name string) (size, lead int, lines []string) {
 }
 
 func (s *Screen) drawShelf(dst *image.RGBA, view View) []image.Rectangle {
-	count := len(view.Events)
-	first := viewport.Reveal(view.Selected-theme.EventCards/2, view.Selected, view.Selected+1, theme.EventCards, count)
-	heading := s.bold.Fit(theme.BrowserLabelSize, theme.EventTextWidth, view.Game)
+	group := groupOf(view.Events[view.Selected])
+	members := view.members(group)
+	count, selected := len(members), slices.Index(members, view.Selected)
+	first := viewport.Reveal(selected-theme.EventCards/2, selected, selected+1, theme.EventCards, count)
+	tabs, room := s.measureTabs(view)
+	room = min(theme.EventTextWidth, room)
+	heading := s.bold.Fit(theme.BrowserLabelSize, room, view.Game)
 	s.bold.Draw(dst, image.Pt(theme.Left, theme.EventShelfY), theme.BrowserLabelSize, theme.Text, heading)
-	covered := []image.Rectangle{image.Rect(theme.Left, theme.EventShelfY-theme.BrowserLabelSize, theme.Left+theme.EventTextWidth, theme.EventCardTop)}
+	covered := []image.Rectangle{image.Rect(theme.Left, theme.EventShelfY-theme.BrowserLabelSize, theme.Left+room, theme.EventCardTop)}
+	if len(tabs) > 0 {
+		left := theme.Left + s.bold.Width(theme.BrowserLabelSize, heading) + theme.EventCardGap
+		covered = append(covered, s.drawTabs(dst, view, tabs, group, left))
+	}
 	if count > theme.EventCards {
 		// The arrows show on which side more events wait.
 		y, side := theme.EventShelfY-theme.EventChevron, theme.EventChevron
@@ -257,15 +299,18 @@ func (s *Screen) drawShelf(dst *image.RGBA, view View) []image.Rectangle {
 		left := theme.Left + (i-first)*(theme.EventCardWidth+theme.EventCardGap)
 		card := image.Rect(left, theme.EventCardTop, left+theme.EventCardWidth, theme.EventCardTop+theme.EventCardHeight)
 		covered = append(covered, card)
-		s.drawCard(dst, card, view.Events[i], i == view.Selected)
+		s.drawCard(dst, card, view.Events[members[i]], i == selected, view.Remote == OnRow)
 	}
 	return covered
 }
 
-func (s *Screen) drawCard(dst *image.RGBA, card image.Rectangle, event Event, chosen bool) {
+func (s *Screen) drawCard(dst *image.RGBA, card image.Rectangle, event Event, chosen, focused bool) {
 	border, edge, fill := 1, theme.EventCardEdge, theme.EventCard
 	if chosen {
-		border, edge, fill = theme.EventCardBorder, s.accent, theme.EventCardChosen
+		edge, fill = theme.EventMuted, theme.EventCardChosen
+		if focused {
+			border, edge = theme.EventCardBorder, s.accent
+		}
 	}
 	paint.Outlined(dst, card, theme.EventCardRadius, border, edge, fill)
 	colours := palettes[lookOf(event)]

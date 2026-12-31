@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"regexp"
 	"sync"
 	"time"
 
@@ -64,7 +65,7 @@ func (g gamesScreen) events(game games.Game, artwork image.Image) catalogLoader 
 		}
 		page.scene = &eventscene.State{Game: game.Title}
 		for _, event := range list.Events {
-			page.scene.Events = append(page.scene.Events, eventscene.Event{ID: event.ID, Title: event.Title, Detail: event.Detail})
+			page.scene.Events = append(page.scene.Events, eventscene.Event{ID: event.ID, Title: event.Title, Detail: event.Detail, Group: string(event.Group)})
 		}
 		for i, event := range list.Events {
 			scene := *page.scene
@@ -77,6 +78,8 @@ func (g gamesScreen) events(game games.Game, artwork image.Image) catalogLoader 
 	}
 }
 
+var boxPlace = regexp.MustCompile(`PC box \d+(, slot \d+)?`)
+
 var errEventText = errors.New("The event text does not fit on the screen, so it can't be confirmed here.")
 
 // preview asks before the selected event changes the save.
@@ -88,7 +91,20 @@ func (g gamesScreen) preview(game games.Game, scene eventscene.State, artwork im
 		if err != nil {
 			return catalogPage{}, err
 		}
+		if preview.Title != scene.Events[scene.Selected].Title {
+			// Nobody can agree to another event than the one that was chosen.
+			again := command("Load the events again", closePage)
+			again.fresh = true
+			return catalogPage{title: "Events", notice: "The event list has changed.", entries: []catalogEntry{again}}, nil
+		}
 		scene.Title = preview.Title
+		// Only the preview names the box. The digest makes sure that the change
+		// is still the same one.
+		for _, change := range preview.Changes {
+			if place := boxPlace.FindString(change); place != "" {
+				scene.Place = place
+			}
+		}
 		cancel := command("Cancel", closePage)
 		add := command("Add to event save", func(ctx context.Context, _ <-chan input.Action) error {
 			sent := sendChange(ctx, func(ctx context.Context) catalogPage {

@@ -16,6 +16,8 @@ const (
 	starTicket
 	treasureMap
 	flute
+	ball
+	egg
 	gift
 	save
 	arrow
@@ -24,6 +26,12 @@ const (
 )
 
 func iconOf(event Event) icon {
+	switch event.Group {
+	case Pokemon:
+		return ball
+	case Eggs:
+		return egg
+	}
 	key := letters(event.ID + event.Title)
 	for _, known := range [...]struct {
 		word string
@@ -58,6 +66,17 @@ var shapes = [icons][]layer{
 	flute: center(60, 48,
 		layer{outlines: join(stroke(13, point{9, 24}, point{51, 24}), stroke(18, point{10, 24}, point{12, 24}))},
 		layer{mark: true, outlines: join(circle(15, 24, 3), circle(27, 24, 2.2), circle(34, 24, 2.2), circle(41, 24, 2.2), circle(48, 24, 2.2))}),
+	// A ball with a sash and a sparkle.
+	ball: center(60, 48,
+		layer{outlines: circle(30, 24, 22)},
+		layer{mark: true, outlines: join(
+			stroke(3.4, curve(point{11, 31}, point{30, 42}, point{49, 31})...),
+			[][]point{{{30, 7}, {32.8, 15.2}, {41, 18}, {32.8, 20.8}, {30, 29}, {27.2, 20.8}, {19, 18}, {27.2, 15.2}}})}),
+	egg: center(60, 48,
+		layer{outlines: [][]point{eggShape(30, 26, 17)}},
+		layer{mark: true, outlines: join(
+			stroke(3, point{15, 28}, point{20, 23}, point{25, 28}, point{30, 23}, point{35, 28}, point{40, 23}, point{45, 28}),
+			circle(23, 36, 2.4), circle(36, 36.5, 2.8), circle(31, 13, 2.4))}),
 	gift: center(60, 48,
 		layer{outlines: join(
 			[][]point{{{10, 14}, {50, 14}, {50, 23}, {10, 23}}, {{13, 25}, {47, 25}, {47, 45}, {13, 45}}},
@@ -97,6 +116,17 @@ func arc(cx, cy, r, from, to float64) []point {
 	for i := range points {
 		sin, cos := math.Sincos(from + (to-from)*float64(i)/steps)
 		points[i] = point{cx + r*cos, cy + r*sin}
+	}
+	return points
+}
+
+// eggShape is a circle with its upper half pulled up.
+func eggShape(cx, cy, r float64) []point {
+	points := arc(cx, cy, r, 0, 2*math.Pi)
+	for i, p := range points {
+		if p.y < cy {
+			points[i].y = cy - (cy-p.y)*1.4
+		}
 	}
 	return points
 }

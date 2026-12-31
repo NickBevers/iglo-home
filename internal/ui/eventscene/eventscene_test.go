@@ -20,6 +20,11 @@ func testView(step Step) View {
 	}}
 }
 
+func testFrames() map[string]View {
+	return map[string]View{"browse": testView(Browse), "apply": testView(Applying), "meadow": emeraldView(Browse, 10),
+		"cottage": emeraldView(Browse, 55), "apply a Pokémon": emeraldView(Applying, 10), "apply an egg": emeraldView(Applying, 55)}
+}
+
 func testScreen(t testing.TB) (*Screen, *image.RGBA) {
 	t.Helper()
 	s, err := New()
@@ -43,10 +48,10 @@ func TestEventsGetTheirScene(t *testing.T) {
 
 // A partial frame must end up the same as a full one, or old pixels stay.
 func TestFramesMatchAFullDraw(t *testing.T) {
-	for name, step := range map[string]Step{"browse": Browse, "apply": Applying} {
+	for name, view := range testFrames() {
 		t.Run(name, func(t *testing.T) {
+			step := view.Step
 			s, frame := testScreen(t)
-			view := testView(step)
 			view.Confirmed = began.Add(time.Second)
 			s.Draw(frame, view)
 			shown := bytes.Clone(frame.Pix)
@@ -237,9 +242,8 @@ func TestBrokenLinesKeepEveryLetter(t *testing.T) {
 }
 
 func TestFramesNeedNoMemory(t *testing.T) {
-	for name, step := range map[string]Step{"browse": Browse, "apply": Applying} {
+	for name, view := range testFrames() {
 		s, frame := testScreen(t)
-		view := testView(step)
 		s.Draw(frame, view)
 		// Past the last early stage no new label is due.
 		view.Now = view.Now.Add(2 * time.Second)
