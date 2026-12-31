@@ -49,6 +49,8 @@ var places = [Places]place{
 	Peaks:     {&theme.GamePeaks, paintPeaks, movePeaks},
 	Harbour:   {&theme.GameHarbour, paintHarbour, moveHarbour},
 	Bridge:    {&theme.GameBridge, paintBridge, moveBridge},
+	Terraces:  {&theme.GameTerraces, paintTerraces, moveTerraces},
+	Skyline:   {&theme.GameSkyline, paintSkyline, moveSkyline},
 	Igloo:     {&theme.GameIgloo, paintIgloo, moveIgloo},
 	Ridge:     {&theme.GameRidge, paintRidge, moveRidge},
 }

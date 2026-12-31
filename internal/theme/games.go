@@ -29,6 +29,11 @@ const (
 	GameMoverJump  = 8    // a part that moves further leaves its old place first
 	GameSunLight   = 0.86 // the disc is toned down for the OLED
 
+	// Milliseconds for one canvas pixel, and for one position of the wings.
+	GameHeronStep = 140
+	GameHeronWing = 280
+	GameTrainStep = 60
+
 	// The text ends at GameTextEnd. A grid page lifts the scene and ends it
 	// above the tiles.
 	GameTextEnd   = 236
@@ -201,6 +206,18 @@ var (
 		Inks: GamePalette{GameAccent: hex(0xffb3c9), GameSkyTop: hex(0x0a1f33), GameSkyHigh: hex(0x1c5468), GameSkyLow: hex(0x5f9c9c), GameSkyEdge: hex(0xffd0c0),
 			GameSun: hex(0xfff0d6), GameFar: hex(0x3a7280), GameNear: hex(0x235462), GameDark: hex(0x14303f), GameMid: hex(0x2b5566), GameLit: hex(0x6d9da0),
 			GameGround: hex(0x123f52), GameOwn: hex(0x1b2030), GameOwn + 1: hex(0xf59cb8), GameOwn + 2: hex(0xb7557f), GameOwn + 3: hex(0x6b2f5c), GameOwn + 4: hex(0xffd98a)}}
+	// Dark, mid and lit are the banks. Own slots: water in the sun, water in the
+	// shade, two of the trees, the hut, the herons.
+	GameTerraces = GameScene{Main: GameSkyHigh, Second: GameSkyEdge, Light: slots(GameAccent, GameSkyEdge, GameSun, GameLit, GameOwn, GameOwn+5),
+		Inks: GamePalette{GameAccent: hex(0xffdc62), GameSkyTop: hex(0x1a120f), GameSkyHigh: hex(0x6b3f12), GameSkyLow: hex(0xd18a2a), GameSkyEdge: hex(0xffe19a),
+			GameSun: hex(0xfff3cc), GameFar: hex(0x9a6a2c), GameNear: hex(0x5d5a2c), GameDark: hex(0x10261c), GameMid: hex(0x2a5a34), GameLit: hex(0xc3cc5a),
+			GameGround: hex(0x3a4a26), GameDepth: hex(0x0c1a14), GameOwn: hex(0xffd98a), GameOwn + 1: hex(0x2b5560), GameOwn + 2: hex(0x17392a), GameOwn + 3: hex(0x3f7238), GameOwn + 4: hex(0x4a2a18), GameOwn + 5: hex(0xfff8e6)}}
+	// Dark, mid and lit are the houses. Own slots: lit windows, the odd cool
+	// one, the train, its stripe, the lights on the masts.
+	GameSkyline = GameScene{Main: GameSkyHigh, Second: GameOwn, Light: slots(GameAccent, GameSkyEdge, GameSun, GameLit, GameOwn, GameOwn+3, GameOwn+4),
+		Inks: GamePalette{GameAccent: hex(0xff9a92), GameSkyTop: hex(0x15061a), GameSkyHigh: hex(0x4d0f33), GameSkyLow: hex(0xa3213f), GameSkyEdge: hex(0xf2664c),
+			GameSun: hex(0xffe6cc), GameFar: hex(0x7a1a3c), GameNear: hex(0x40102f), GameDark: hex(0x1c0820), GameMid: hex(0x6a1f40), GameLit: hex(0xff8a70),
+			GameGround: hex(0x4d1233), GameDepth: hex(0x12061a), GameOwn: hex(0xffd27a), GameOwn + 1: hex(0x6fd6cc), GameOwn + 2: hex(0x2f7680), GameOwn + 3: hex(0xf0dcc8), GameOwn + 4: hex(0xff5a4a)}}
 	// Dark, mid and lit are the pines and the snow. Own slots: two colours of
 	// the northern lights, shaded snow, brick, two of the warm door.
 	GameIgloo = GameScene{Main: GameSkyHigh, Second: GameOwn + 4, Light: slots(GameAccent, GameOwn+4, GameOwn+5),

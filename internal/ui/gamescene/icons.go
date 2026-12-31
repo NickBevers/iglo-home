@@ -19,6 +19,8 @@ const (
 	Nintendo64Icon
 	GameCubeIcon
 	DSIcon
+	SuperNintendoIcon
+	NintendoIcon
 	AppsIcon // Wolf apps and unknown consoles
 	StartIcon
 	CheckpointsIcon
@@ -80,6 +82,11 @@ var shapes = [icons][]shape{
 		detail(stroke(2.6, point{7, 18}, point{30, 29}, point{53, 18}), stroke(2.6, point{30, 29}, point{30, 53}), stroke(2.6, arc(30, 17, 5, 0, 2*math.Pi)...))},
 	DSIcon: {body(slab(8, 4, 44, 25, 4), slab(8, 31, 44, 25, 4)),
 		detail(slab(18, 8, 24, 17, 0), slab(18, 35, 24, 17, 0), cross(13, 43, 1, 3), circle(47, 43, 2))},
+	SuperNintendoIcon: {body(circle(15.5, 30, 14.5), circle(44.5, 30, 14.5), slab(15, 17, 30, 21, 0)),
+		detail(cross(14.5, 30, 2.2, 6.5), stroke(2.8, point{24.5, 32}, point{27, 28}), stroke(2.8, point{30, 32}, point{32.5, 28}),
+			circle(44.5, 23.5, 2.9), circle(44.5, 36.5, 2.9), circle(38, 30, 2.9), circle(51, 30, 2.9))},
+	NintendoIcon: {body(slab(2, 16, 56, 28, 2)),
+		detail(cross(12.5, 31, 2.2, 6.5), slab(22, 20, 13, 3, 0), slab(22, 26, 13, 3, 0), slab(22, 32, 13, 7, 1.5), circle(42, 34, 3.6), circle(51.5, 34, 3.6))},
 	AppsIcon: {body(slab(5, 9, 50, 34, 4), stroke(4, point{20, 51}, point{40, 51})),
 		detail([][]point{{{25, 18}, {39, 26}, {25, 34}}})},
 	StartIcon: {body(circle(30, 30, 25)), detail([][]point{{{24, 18}, {43, 30}, {24, 42}}})},
