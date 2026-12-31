@@ -470,6 +470,58 @@ func TestNeighboursArePaintedAhead(t *testing.T) {
 	}
 }
 
+var consoleNames = []string{"Game Boy", "Game Boy Color", "Game Boy Advance", "Nintendo 64", "GameCube", "Nintendo DS", "Wolf apps"}
+
+func consolesNamed(t testing.TB, names ...string) View {
+	view := testView(t)
+	items := make([]Item, len(names))
+	for i, name := range names {
+		items[i] = view.Rows[Consoles][i%5]
+		items[i].Key, items[i].Title, items[i].Detail, items[i].Note = name, name, "12 games", "A note."
+	}
+	view.State = &State{}
+	view.Rows[Consoles] = items
+	return view.at(Consoles, 0)
+}
+
+// The names of the consoles have one size, and what is under them one place.
+func TestConsoleNamesHaveOneSize(t *testing.T) {
+	const long = "The Very Long Name Of A Console That Nobody Ever Made For A Television"
+	for name, names := range map[string][]string{
+		"all": consoleNames, "one": {"Game Boy"}, "unknown": append([]string{"Odd Machine"}, consoleNames...),
+		"long": append([]string{long, "Super Nintendo Entertainment"}, consoleNames...),
+	} {
+		view := consolesNamed(t, names...)
+		s, dst := newScreen(t)
+		s.Draw(dst, view)
+		usual, _, _ := s.hero.Title("Game Boy Advance", 1)
+		if s.nameSize < usual || name != "one" && s.nameSize != usual {
+			t.Errorf("%s: the names have size %d, and Game Boy Advance fits at %d", name, s.nameSize, usual)
+		}
+		var below *image.RGBA
+		under := image.Rect(theme.Left, theme.EventMetaY+theme.EventTitleLead+s.nameSize+theme.EventDetailGap-theme.SummarySize*3/4, theme.Left+theme.EventTextWidth, theme.GameHeroBottom)
+		for i := range names {
+			next := view.at(Consoles, i)
+			size, _, lines := s.title(names[i], Consoles)
+			if fits := s.hero.Bold.Reach(s.nameSize, names[i]) <= theme.EventTextWidth; fits != (size == s.nameSize) || fits && len(lines) != 1 {
+				t.Errorf("%s: %q has size %d in %d lines", name, names[i], size, len(lines))
+			}
+			s.DrawChange(dst, view, next)
+			same(t, s, dst, next, names[i])
+			view = next
+			// The same accent and an empty scene leave only the positions.
+			plain := image.NewRGBA(tv)
+			next.Rows[Consoles][i].Look = look("gb")
+			s.drawHero(plain, &next)
+			if below == nil {
+				below = plain
+			} else if changed(below, plain, under) {
+				t.Errorf("%s: the text under %q stands in another place", name, names[i])
+			}
+		}
+	}
+}
+
 func TestSettingTurnsMotionOff(t *testing.T) {
 	s, dst := newScreen(t)
 	view := testView(t)

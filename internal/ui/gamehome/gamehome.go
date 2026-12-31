@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
@@ -71,6 +72,9 @@ type Screen struct {
 	// The scenes beside the selection, which an arrow can ask for next.
 	ahead [2 * theme.GameAhead]gamescene.Look
 	early int // so many of them are painted or not needed
+
+	names    *State // that nameSize belongs to
+	nameSize int    // one size for all consoles
 }
 
 // New takes the stills from outside, so that the first one can be painted while
@@ -114,6 +118,25 @@ func (s *Screen) layout(view *View) {
 	}
 	s.covered = append(s.covered, image.Rect(0, 0, theme.GameTextEnd*theme.EventScale, shelf))
 	s.stage.Layout(shelf, s.covered)
+	if s.names != view.State {
+		s.names, s.nameSize = view.State, s.sizeOf(view.Rows[Consoles])
+	}
+}
+
+// usualName is the longest name of the consoles that this TV knows.
+const usualName = "Game Boy Advance"
+
+// sizeOf is the largest size that shows every name on one line. A name that is
+// longer than usual does not make the others small.
+func (s *Screen) sizeOf(items []Item) (size int) {
+	for _, option := range theme.EventTitleSizes {
+		size = option.Size
+		wide := func(name string) bool { return s.hero.Bold.Reach(size, name) > theme.EventTextWidth }
+		if !wide(usualName) || !slices.ContainsFunc(items, func(item Item) bool { return wide(item.Title) }) {
+			break
+		}
+	}
+	return size
 }
 
 func headerArea() image.Rectangle {
@@ -294,14 +317,21 @@ func (s *Screen) drawHero(dst *image.RGBA, view *View) {
 	if title == "" {
 		title = item.Title
 	}
-	size, lead, lines := s.hero.Title(title, theme.GameTitleLines)
-	y += theme.EventTitleLead + size
-	for i, line := range lines {
-		s.hero.Bold.Draw(dst, image.Pt(theme.Left, y+i*lead), size, theme.Text, line)
+	size, lead, lines := s.title(title, row)
+	y += theme.EventTitleLead + size + (len(lines)-1)*lead
+	if row == Consoles {
+		// The last line is the same for all, and so is what follows it.
+		y = theme.EventMetaY + theme.EventTitleLead + s.nameSize
 	}
-	y += (len(lines) - 1) * lead
+	drop := 0
+	if row == Consoles && len(lines) > 1 {
+		drop = theme.GameNameDrop
+	}
+	for i, line := range lines {
+		s.hero.Bold.Draw(dst, image.Pt(theme.Left, y+drop-(len(lines)-1-i)*lead), size, theme.Text, line)
+	}
 	if item.Detail != "" && item.Headline == "" {
-		if y += theme.EventDetailGap; len(lines) > 1 {
+		if y += theme.EventDetailGap; len(lines) > 1 && row != Consoles {
 			y += theme.GameDetailTight - theme.EventDetailGap
 		}
 		s.hero.Regular.Draw(dst, image.Pt(theme.Left, y), theme.SummarySize, theme.EventMuted,
@@ -325,6 +355,19 @@ func (s *Screen) drawHero(dst *image.RGBA, view *View) {
 	}
 	_, middle, ink := s.hero.Button(dst, image.Pt(theme.Left, y+theme.EventActionGap), accent, view.onRow(), item.Action)
 	s.stencil.Draw(dst, dst.Rect, gamescene.ArrowIcon, middle, theme.EventActionIcon, 0, ink, ink)
+}
+
+// title gives the consoles one size. Only a name that does not fit goes smaller.
+func (s *Screen) title(name string, row Row) (size, lead int, lines []string) {
+	if row != Consoles {
+		return s.hero.Title(name, theme.GameTitleLines)
+	}
+	for _, option := range theme.EventTitleSizes {
+		if size = option.Size; size <= s.nameSize && s.hero.Bold.Reach(size, name) <= theme.EventTextWidth {
+			return size, 0, []string{name}
+		}
+	}
+	return theme.GameNameSmall, theme.GameNameLine, hero.Wrap(s.hero.Bold, theme.GameNameSmall, theme.EventTextWidth, 2, name)
 }
 
 func keys(view *View) []hints.Hint {

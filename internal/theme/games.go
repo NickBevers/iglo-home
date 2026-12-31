@@ -66,6 +66,9 @@ const (
 	GameTileDim       = 189 // of 256, the light of a tile without the focus
 
 	GameHeroBottom  = 640
+	GameNameSmall   = 44 // of a console name that needs two lines
+	GameNameLine    = 52
+	GameNameDrop    = 10 // clear of the count above, and of the line below
 	GameTitleLines  = 3  // of a name that is too long for every size
 	GameDetailTight = 70 // under a title of two lines
 	GameNoteGap     = 66
