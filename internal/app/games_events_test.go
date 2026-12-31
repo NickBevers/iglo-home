@@ -136,7 +136,7 @@ func testGames(t *testing.T, f extrasFixture) gamesScreen {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return gamesScreen{client: client, catalog: f, autosave: &gameAutosave{enabled: true}, now: func() time.Time { return testNow }}
+	return gamesScreen{client: client, catalog: f, autosave: &gameAutosave{enabled: true}, turn: make(gameTurn, 1), now: func() time.Time { return testNow }}
 }
 
 // lookUp runs the choice of a game up to the page it loads.

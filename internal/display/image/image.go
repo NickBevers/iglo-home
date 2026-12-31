@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/draw"
 	"sync"
+	"time"
 
 	"github.com/NickBevers/iglo-home/internal/display"
 )
@@ -14,6 +15,7 @@ type Display struct {
 	mu       sync.Mutex
 	frame    *image.RGBA
 	released bool
+	shown    time.Time
 }
 
 var _ display.Display = (*Display)(nil)
@@ -39,7 +41,15 @@ func (d *Display) Present(frame *image.RGBA, regions ...image.Rectangle) error {
 		region = region.Intersect(d.frame.Bounds())
 		draw.Draw(d.frame, region, frame, region.Min, draw.Src)
 	}
+	d.shown = time.Now()
 	return nil
+}
+
+// Shown is when the last presented frame was complete.
+func (d *Display) Shown() time.Time {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.shown
 }
 
 func (d *Display) Release() error {

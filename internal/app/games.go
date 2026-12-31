@@ -14,6 +14,7 @@ type gamesScreen struct {
 	client   *games.Client
 	catalog  games.Catalog
 	autosave *gameAutosave
+	turn     gameTurn
 	// Tests set these. Zero means the wall clock and two seconds.
 	now   func() time.Time
 	limit time.Duration

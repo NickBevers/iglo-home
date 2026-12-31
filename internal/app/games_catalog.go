@@ -199,7 +199,9 @@ func (p *catalogPage) addMore(next catalogPage) {
 }
 
 func (r *catalogRoute) showMore(waits bool) {
+	before, was := r.page.gameHome, r.place
 	r.page.showMore(waits)
+	r.place = r.page.gameHome.Hold(r.place, before, was)
 	r.rows = rowsOf(r.page.entries)
 	r.page.notice = ""
 	if r.search != nil {
@@ -214,6 +216,7 @@ func (r *catalogRoute) nearEnd() bool {
 
 // addMore takes the answer for the next part. An error leaves the games alone.
 func (r *catalogRoute) addMore(next catalogPage, err error) {
+	before, was := r.page.gameHome, r.place
 	if err != nil {
 		r.page.more.waits = true
 		r.showMore(true)
@@ -227,7 +230,7 @@ func (r *catalogRoute) addMore(next catalogPage, err error) {
 		r.page.addMore(next)
 		r.rows = rowsOf(r.page.entries)
 	}
-	r.place = r.page.gameHome.Follow(r.place)
+	r.place = r.page.gameHome.Hold(r.page.gameHome.Follow(r.place), before, was)
 	r.focus = r.page.gameHome.Index(r.place)
 	if r.search != nil {
 		r.countMatches()
@@ -243,20 +246,56 @@ func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, ga
 		return err
 	}
 	// The service releases unused requests and leaves claimed sessions alone.
-	defer g.release(ctx, launch.ID)
+	// The page must not wait for that. The next start does.
+	defer func() { go g.release(ctx, launch.ID) }()
 	return withMoonlight(ctx, actions, false, func(session context.Context) error {
 		return g.client.PlayGame(session, games.App{Name: launch.App}, game.Title, artwork)
 	})
 }
 
 func (g gamesScreen) release(ctx context.Context, launchID string) {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer g.turn.leave()
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLimit)
 	defer cancel()
 	_ = g.catalog.Cancel(cleanup, launchID)
 }
 
-// prepareLimit is the catalog client's own request timeout.
-const prepareLimit = 15 * time.Second
+const (
+	// prepareLimit is the catalog client's own request timeout.
+	prepareLimit = 15 * time.Second
+	releaseLimit = 3 * time.Second
+)
+
+// gameTurn lets one game follow another. A start holds it from before its
+// reservation until that is cancelled, so no two are ever open.
+type gameTurn chan struct{}
+
+func (t gameTurn) take(ctx context.Context) error {
+	if t == nil {
+		return ctx.Err()
+	}
+	select {
+	case t <- struct{}{}:
+		if ctx.Err() != nil {
+			t.leave()
+		}
+	case <-ctx.Done():
+	}
+	return ctx.Err()
+}
+
+func (t gameTurn) leave() {
+	if t != nil {
+		<-t
+	}
+}
+
+// settle waits for a cancel that still runs when the app ends.
+func (t gameTurn) settle() {
+	ctx, stop := context.WithTimeout(context.Background(), releaseLimit)
+	defer stop()
+	_ = t.take(ctx)
+}
 
 type prepared struct {
 	launch games.Launch
@@ -267,12 +306,21 @@ type prepared struct {
 // Back still cancels, as Home and Stop do. ready says to go on and stream.
 func (g gamesScreen) prepare(ctx context.Context, actions <-chan input.Action, id string, options games.LaunchOptions) (games.Launch, bool, error) {
 	done := make(chan prepared, 1)
+	waiting, stop := context.WithCancel(ctx)
+	defer stop()
 	// A cancelled request can still reserve the session, and its ID would be
 	// lost. So the request outlives the page, and only the wait for it ends.
 	go func() {
+		if err := g.turn.take(waiting); err != nil {
+			done <- prepared{err: err}
+			return
+		}
 		request, cancel := context.WithTimeout(context.WithoutCancel(ctx), prepareLimit)
 		defer cancel()
 		launch, err := g.catalog.Prepare(request, id, rand.Text(), options)
+		if err != nil {
+			g.turn.leave()
+		}
 		done <- prepared{launch, err}
 	}()
 	abandon := func(home bool) (games.Launch, bool, error) {

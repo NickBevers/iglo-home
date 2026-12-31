@@ -6,10 +6,8 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"slices"
 	"strings"
 	"sync/atomic"
-	"time"
 
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
@@ -389,68 +387,6 @@ func (p *gamePage) removal(item int, problem string, remove func(context.Context
 				return catalogPage{closes: 2}
 			}))
 		}))
-}
-
-// shownGame names what is on screen and has the focus. An OK from before that
-// came on screen was meant for something else.
-type shownGame struct {
-	page  *gamePage // only for a list, whose rows can change with each load
-	visit *gameVisit
-	save  bool
-	key   string
-}
-
-func (r *catalogRoute) shownGame() (shown shownGame) {
-	page := r.page.game
-	if page == nil {
-		return shown
-	}
-	shown = shownGame{visit: page.visit, save: page.EventSave}
-	if !r.page.cards() {
-		shown.page = page
-	}
-	if r.focus < len(r.page.entries) {
-		shown.key = r.page.entries[r.focus].key
-	}
-	return shown
-}
-
-// gameWatch knows since when the TV shows what a key would act on.
-type gameWatch struct {
-	page             *gamePage
-	entries          []catalogEntry
-	card             shownGame
-	layoutAt, cardAt time.Time
-}
-
-// show takes note of a page of a game that has just come on screen.
-func (w *gameWatch) show(r *catalogRoute, at time.Time) {
-	page, was := r.page.game, w.page
-	if was == nil || page.visit != was.visit || page.EventSave != was.EventSave || page.List != was.List || page.Dialog != was.Dialog ||
-		!slices.EqualFunc(r.page.entries, w.entries, func(a, b catalogEntry) bool { return a.key == b.key }) {
-		w.layoutAt = at
-	}
-	if card := r.shownGame(); card != w.card {
-		w.card, w.cardAt = card, at
-	}
-	w.page, w.entries = page, r.page.entries
-}
-
-// early says that a key was pressed before the page, its cards or its question
-// were on screen. Only OK on a card that was there already stays good, and not
-// after an arrow that came too early. A question takes no held arrow either.
-func (w *gameWatch) early(r *catalogRoute, action input.Action, pressed time.Time, header headerControl) bool {
-	switch action.Kind {
-	case input.Up, input.Down, input.Left, input.Right:
-		if pressed.Before(w.layoutAt) {
-			w.cardAt = w.layoutAt
-			return true
-		}
-		return action.Repeat && r.page.game.inDialog()
-	case input.OK:
-		return header == headerNone && pressed.Before(w.cardAt)
-	}
-	return false
 }
 
 func (r *catalogRoute) gameView() gamepage.View {

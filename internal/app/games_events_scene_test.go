@@ -26,6 +26,7 @@ type eventDisplay struct {
 	bar, most atomic.Int32 // percent, or -1 without a bar
 	parts     atomic.Int32
 	shown     atomic.Pointer[func()] // runs once, after the next full page
+	coming    atomic.Pointer[func()] // the same, just before it
 }
 
 func (d *eventDisplay) Present(frame *image.RGBA, regions ...image.Rectangle) error {
@@ -36,6 +37,9 @@ func (d *eventDisplay) Present(frame *image.RGBA, regions ...image.Rectangle) er
 		d.parts.Add(1)
 	}
 	if len(regions) == 1 && regions[0] == display.Bounds() {
+		if then := d.coming.Swap(nil); then != nil {
+			(*then)()
+		}
 		if then := d.shown.Swap(nil); then != nil {
 			defer (*then)()
 		}
@@ -316,6 +320,7 @@ func TestEventHomeAndBack(t *testing.T) {
 
 func TestEventCancel(t *testing.T) {
 	f := auroraExtras()
+	skipFullMinute()
 	r := startEvents(t, f, f, false, true)
 	r.page(input.OK)
 	r.expect("preview " + mainEntry.ID + " aurora-ticket")
@@ -383,6 +388,7 @@ func TestEventMotion(t *testing.T) {
 		"on": {true, true, true}, "off": {false, true, false}, "dimmed": {true, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			skipFullMinute()
 			f := auroraExtras()
 			r := startEvents(t, f, f, tc.animated, tc.motion)
 			r.shown.parts.Store(0)

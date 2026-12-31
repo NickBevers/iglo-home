@@ -57,11 +57,12 @@ type State struct {
 }
 
 // NearEnd says that the next part is worth loading. The one that loaded last has
-// to be in use first, so at most one waits ahead.
+// to be in use first, so at most one waits ahead. On the last line it can be out
+// of reach for Down, and then the next one is due as well.
 func (s *State) NearEnd(p Place) bool {
 	row := s.Row(p)
 	at, count := p.at[row], 0
-	if count, _ = s.loaded(row); at < s.Part {
+	if count, _ = s.loaded(row); at < s.Part && (row != Games || at/theme.GameTilesShown < lines(count)-1) {
 		return false
 	}
 	switch row {
@@ -115,6 +116,7 @@ type Place struct {
 	at     [rows]int
 	keys   [rows]string
 	first  int // line of the grid at the top
+	held   int // the first match on screen plus one, when others joined them
 }
 
 // At is the position in a row, also in the one that is not on screen.
@@ -180,6 +182,16 @@ func (s *State) Follow(p Place) Place {
 	p = s.reveal(p)
 	if !s.Partial {
 		p = s.Stay(p)
+	}
+	return p
+}
+
+// Hold keeps the matches on screen in their place when others have joined them.
+func (s *State) Hold(p Place, before *State, was Place) Place {
+	old, now := View{State: before, Place: was}, View{State: s, Place: p}
+	first, _ := old.window()
+	if at, _ := now.window(); at != first && now.row() == Matches {
+		p.held = first + 1
 	}
 	return p
 }
@@ -280,6 +292,9 @@ func (s *State) Select(p Place, index int) Place {
 	row := s.Row(p)
 	p.at[row] = index - first
 	p.keys[row] = s.Rows[row][index-first].Key
+	if at := p.at[Matches]; at < p.held-1 || at >= p.held-1+theme.GameTilesShown {
+		p.held = 0
+	}
 	return s.Stay(s.reveal(p))
 }
 

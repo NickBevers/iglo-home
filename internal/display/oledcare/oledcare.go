@@ -135,6 +135,17 @@ func (s *Screen) Present(frame *image.RGBA, regions ...image.Rectangle) error {
 	return s.presentDimmed(s.step, damage(frame, regions))
 }
 
+// Shown is when the last frame came on screen. Behind the mark it is still to
+// come.
+func (s *Screen) Shown() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.mark.Empty() {
+		return time.Now()
+	}
+	return display.ShownAt(s.output)
+}
+
 func damage(frame *image.RGBA, regions []image.Rectangle) []image.Rectangle {
 	if len(regions) == 0 {
 		return []image.Rectangle{frame.Bounds()}

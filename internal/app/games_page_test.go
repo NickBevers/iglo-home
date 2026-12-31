@@ -70,6 +70,7 @@ func fullExtras() extrasFixture {
 type visitOptions struct {
 	animated, still, recent bool
 	cover                   bool
+	settings                func(context.Context) (bool, error)
 }
 
 // startVisit runs the catalogue on a list with one game, and opens nothing.
@@ -91,7 +92,7 @@ func startVisit(t *testing.T, catalog games.Catalog, f extrasFixture, options vi
 	})
 	entry.keepPage = true
 	go func() {
-		home, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions,
+		home, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions, settings: options.settings,
 			musicBackdrop: func() bool { return options.animated }, allowBackdropMotion: func() bool { return !options.still },
 			now: func() time.Time { return testNow.Add(time.Duration(r.clock.Load())) },
 		}).run(ctx, "Games", func(context.Context) (catalogPage, error) {
@@ -124,7 +125,7 @@ func TestEarlyOKStartsNothing(t *testing.T) {
 	f := fullExtras()
 	held := holdExtras(f)
 	r := startVisit(t, held, f, visitOptions{})
-	r.afterPage(r.ok) // while the page is on its way to the screen
+	r.beforePage(r.ok) // while the page is on its way to the screen
 	r.ok()
 	r.frame()
 	r.expect("checkpoints")
@@ -144,7 +145,7 @@ func TestOKWhileTheAnswerAppears(t *testing.T) {
 	r.ok()
 	r.frame()
 	r.expect("checkpoints")
-	r.afterPage(r.ok)
+	r.beforePage(r.ok)
 	close(held.open)
 	r.expect("launch g auto ", "checkpoints")
 }
@@ -266,6 +267,7 @@ func TestQuestionsStartOnCancel(t *testing.T) {
 func TestGamePageMotion(t *testing.T) {
 	for name, options := range map[string]visitOptions{"moves": {animated: true}, "dark screen": {animated: true, still: true}, "off": {}} {
 		t.Run(name, func(t *testing.T) {
+			skipFullMinute()
 			options.recent = true
 			f := fullExtras()
 			r := startVisit(t, f, f, options)
@@ -401,8 +403,8 @@ func TestKeysFromBeforeNewCardsDoNothing(t *testing.T) {
 	pressed := make(chan time.Time, 1)
 	// The game, the old cards, and then the others. The keys come while those are
 	// on their way to the screen.
-	r.afterPage(func() {
-		r.afterPage(func() {
+	r.beforePage(func() {
+		r.beforePage(func() {
 			at := time.Now()
 			r.sendAt(at, input.Right, input.OK)
 			pressed <- at
@@ -592,3 +594,149 @@ func TestListAndSearchHandOver(t *testing.T) {
 		})
 	}
 }
+
+// The display can go on working after a page is on screen. A key from that
+// moment was meant for the page.
+func TestKeyBeforePresentReturns(t *testing.T) {
+	f := fullExtras()
+	r := startVisit(t, holdExtras(f), f, visitOptions{})
+	r.afterPage(func() { r.ok(); time.Sleep(50 * time.Millisecond) })
+	r.ok()
+	r.expect("checkpoints", "launch g auto ")
+}
+
+// The rows show before the service answers. When they stay, so do the keys that
+// were meant for them.
+func TestSameRowsKeepTheirKeys(t *testing.T) {
+	f := fullExtras()
+	r := startVisit(t, f, f, visitOptions{})
+	r.page(input.OK)
+	r.expect("checkpoints")
+	r.tap(input.Right)
+	r.beforePage(func() {
+		r.beforePage(func() { r.sendAt(time.Now(), input.Down, input.OK) })
+	})
+	r.actions <- input.Action{Kind: input.OK}
+	r.expect("checkpoints", "launch g auto b")
+}
+
+// New cards change nothing in the header.
+func TestNewCardsLeaveTheHeaderAlone(t *testing.T) {
+	f := fullExtras()
+	held := holdExtras(f)
+	r := startVisit(t, held, f, visitOptions{settings: func(context.Context) (bool, error) { return false, errors.New("opened the settings") }})
+	r.ok()
+	r.frame()
+	r.expect("checkpoints")
+	r.tap(input.Up)
+	pressed := time.Now()
+	close(held.open)
+	r.frame()
+	r.sendAt(pressed, input.Right, input.OK)
+	r.left(true)
+}
+
+// The page is back at once after a game. The next start waits until the service
+// has let go of the last one.
+func TestNextStartFollowsTheLast(t *testing.T) {
+	f := fullExtras()
+	f.released = make(chan string) // Cancel waits for the test
+	r := startVisit(t, f, f, visitOptions{})
+	r.page(input.OK)
+	r.expect("checkpoints")
+	began := time.Now()
+	r.page(input.OK)
+	r.expect("launch g auto ", "checkpoints")
+	if took := time.Since(began); took > releaseLimit/2 {
+		t.Error("the page came back after", took)
+	}
+	r.ok()
+	r.quiet() // it says Starting
+	r.page(input.Back)
+	r.expect("checkpoints")
+	r.ok()
+	r.quiet()
+	assertReceived(t, f.released, "prepared")
+	r.expect("launch g auto ", "checkpoints")
+	assertReceived(t, f.released, "prepared")
+	r.quiet() // the start that Back ended reserved nothing
+	select {
+	case id := <-f.released:
+		t.Error("cancelled again:", id)
+	default:
+	}
+}
+
+// An abandoned start can still get its answer. Another waits for the end of it.
+func TestStartAfterAnAbandonedOne(t *testing.T) {
+	f := fullExtras()
+	f.gate, f.released = make(chan struct{}), make(chan string)
+	r := startVisit(t, f, f, visitOptions{})
+	r.page(input.OK)
+	r.expect("checkpoints")
+	r.ok()
+	r.expect("launch g auto ")
+	r.page(input.Back)
+	r.expect("checkpoints")
+	r.ok()
+	r.quiet()
+	close(f.gate)
+	r.quiet()
+	assertReceived(t, f.released, "prepared")
+	r.expect("launch g auto ", "checkpoints")
+	assertReceived(t, f.released, "prepared")
+}
+
+// Iglo Home ends only when the service has let go of the last game, or does not
+// answer.
+func TestQuitWaitsForTheCancel(t *testing.T) {
+	f := fullExtras()
+	f.released = make(chan string)
+	g := testGames(t, f)
+	screen := &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 1000)}
+	list := listedCatalog{f}
+	actions, done := make(chan input.Action, 20), make(chan error, 1)
+	ctx, quit := context.WithCancel(t.Context())
+	defer quit()
+	go func() { done <- Run(ctx, screen, actions, Options{Games: g.client, GameCatalog: list}) }()
+	actions <- input.Action{Kind: input.Right}
+	actions <- input.Action{Kind: input.Right}
+	started := false
+	for range 40 { // through the dashboard, the consoles and the list
+		select {
+		case call := <-f.calls:
+			if started = strings.HasPrefix(call, "launch"); !started {
+				actions <- input.Action{Kind: input.OK}
+			}
+		case <-time.After(300 * time.Millisecond):
+			actions <- input.Action{Kind: input.OK}
+		}
+		if started {
+			break
+		}
+	}
+	if !started {
+		t.Fatal("no game started")
+	}
+	time.Sleep(200 * time.Millisecond) // the session ends at once
+	quit()
+	select {
+	case <-done:
+		t.Fatal("left the reservation behind")
+	case <-time.After(200 * time.Millisecond):
+	}
+	assertReceived(t, f.released, "prepared")
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("still running")
+	}
+}
+
+type listedCatalog struct{ extrasFixture }
+
+func (f listedCatalog) Recent(context.Context) ([]games.Game, error) {
+	return []games.Game{{ID: "g", SystemID: "gba", Title: "Emerald", Save: games.MainSave}}, nil
+}
+
+func (listedCatalog) RemoveRecent(context.Context, string, games.Save) error { return nil }

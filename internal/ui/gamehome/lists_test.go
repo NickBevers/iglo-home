@@ -401,3 +401,45 @@ func TestGrowingListMatchesAFullPage(t *testing.T) {
 		}
 	}
 }
+
+func TestNearEndOnAShortLine(t *testing.T) {
+	for _, c := range []struct {
+		count, part, at int
+		want            bool
+	}{{13, 10, 7, true}, {13, 10, 6, false}, {13, 10, 10, true}, {20, 10, 7, false}, {6, 3, 0, true}, {9, 6, 0, false}} {
+		view := listView(t, Games, c.count, false).on(c.at)
+		view.State.Part = c.part
+		if view.NearEnd(view.Place) != c.want {
+			t.Errorf("%+v", c)
+		}
+	}
+}
+
+// The matches on screen stay where they are when others join them, until the
+// selection leaves them.
+func TestMatchesStayWhenOthersArrive(t *testing.T) {
+	first := func(v View) int { at, _ := v.window(); return at }
+	arrive := func(v View, count int, more bool) View {
+		next := listView(t, Matches, count, more)
+		next.Place = next.Hold(next.Follow(v.Place), v.State, v.Place)
+		return next
+	}
+	few := listView(t, Matches, 10, false).on(9)
+	loading := arrive(few, 10, true)
+	more := arrive(loading, 20, false)
+	if first(few) != 3 || first(loading) != 3 || first(more) != 3 {
+		t.Fatal("the matches move:", first(few), first(loading), first(more))
+	}
+	if left := more.on(5); first(left) != 3 {
+		t.Error("moves to", first(left))
+	}
+	if beyond := more.on(10); first(beyond) != 7 {
+		t.Error("shows", first(beyond))
+	}
+	if back := more.on(10).on(9); first(back) != 6 {
+		t.Error("still held at", first(back))
+	}
+	if middle := arrive(listView(t, Matches, 10, false).on(3), 20, false); middle.Place.held != 0 {
+		t.Error("held for nothing")
+	}
+}

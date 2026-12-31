@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"image/color"
 	"io"
 	"slices"
@@ -31,6 +32,7 @@ type listState struct {
 	mu     sync.Mutex
 	names  []string
 	size   int // of a page
+	then   int // of the later ones, when they differ
 	empty  int // pages without games come first
 	err    error
 	hold   map[string]chan struct{} // by query, answers in spite of a cancel
@@ -78,7 +80,11 @@ func (f listFixture) Games(ctx context.Context, system, query, cursor string) (g
 		}
 	}
 	first, _ := strconv.Atoi(cursor)
-	end := min(first+f.size, len(all))
+	size := f.size
+	if first > 0 && f.then > 0 {
+		size = f.then
+	}
+	end := min(first+size, len(all))
 	page := games.Page{Games: all[first:end]}
 	if end < len(all) {
 		page.NextCursor = strconv.Itoa(end)
@@ -673,4 +679,93 @@ func TestOnlyOnePartWaitsAhead(t *testing.T) {
 		t.Error("requests:", got)
 	}
 	r.finish()
+}
+
+// Two games were there all the time, whether the next ones arrive or not.
+func TestArrivingGamesLeaveTheOthersAlone(t *testing.T) {
+	for name, err := range map[string]error{"arrive": nil, "error": errors.New("The games service is busy.")} {
+		t.Run(name, func(t *testing.T) {
+			f := testList(25, 10)
+			hold := make(chan struct{})
+			f.set(func(s *listState) { s.hold["/10"] = hold })
+			r := startConsole(t, f, shelfOptions{})
+			f.requested(t, "/10")
+			r.tap()
+			pressed := time.Now()
+			f.set(func(s *listState) { s.err = err })
+			close(hold)
+			r.quiet()
+			r.sendAt(pressed, input.Right, input.OK)
+			r.expect("open g1")
+		})
+	}
+}
+
+// The answers to two requests overtake an OK that was meant for the tile.
+func TestOldOKAfterTwoParts(t *testing.T) {
+	f := testList(6, 2)
+	first, second := make(chan struct{}), make(chan struct{})
+	f.set(func(s *listState) { s.hold["harbor/2"], s.hold["harbor/4"] = first, second })
+	r := startSearch(t, f)
+	r.write("harbor")
+	f.requested(t, "harbor/")
+	r.tap()
+	r.actions <- input.Action{Kind: input.Right}
+	r.frame()
+	f.requested(t, "harbor/2")
+	r.tap(input.Right, input.Right) // the tile
+	r.turn(input.Up)
+	pressed := time.Now()
+	close(first)
+	r.frame()
+	r.sendAt(pressed, input.Down)
+	f.requested(t, "harbor/4")
+	close(second)
+	r.quiet()
+	r.sendAt(pressed, input.OK)
+	r.quiet()
+	r.selects("g2")
+}
+
+// A part can be too short to fill the line.
+func TestHeldDownPassesShortParts(t *testing.T) {
+	f := testList(40, 10)
+	f.set(func(s *listState) { s.then = 3 })
+	r := startConsole(t, f, shelfOptions{})
+	waitFor(t, "the last game", func() bool {
+		r.actions <- input.Action{Kind: input.Down, Repeat: true}
+		time.Sleep(5 * time.Millisecond)
+		list := f.requests()
+		return list[len(list)-1] == "/37"
+	})
+}
+
+// The match that has the focus stays at its place on screen.
+func TestSearchKeepsItsPlace(t *testing.T) {
+	f := testList(30, 10)
+	hold := make(chan struct{})
+	f.set(func(s *listState) { s.hold["harbor/10"], s.noArt = hold, true }) // art would change the colour of the ring
+	r := startSearch(t, f)
+	r.write("harbor")
+	f.requested(t, "harbor/")
+	r.tap()
+	r.actions <- input.Action{Kind: input.Right}
+	r.frame()
+	f.requested(t, "harbor/10")
+	r.tap(slices.Repeat([]input.Kind{input.Right}, 9)...)
+	left := theme.Left + 5*theme.GameTilePitch - theme.GameRingGap - theme.GameRing/2
+	ring := image.Rect(left, theme.GameTileTop+theme.GameTileSize/2, left+1, theme.GameTileTop+theme.GameTileSize/2+1)
+	var before []uint8
+	waitFor(t, "a page that rests", func() bool {
+		last := r.screen.Snapshot(ring).Pix
+		time.Sleep(100 * time.Millisecond)
+		before = r.screen.Snapshot(ring).Pix
+		return slices.Equal(last, before)
+	})
+	close(hold)
+	r.quiet()
+	if after := r.screen.Snapshot(ring).Pix; !slices.Equal(before, after) {
+		t.Error("the focus moved")
+	}
+	r.selects("g9")
 }

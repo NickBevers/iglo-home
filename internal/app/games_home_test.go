@@ -344,6 +344,7 @@ func TestRecentCoverReachesTheStream(t *testing.T) {
 func TestStartPageMotion(t *testing.T) {
 	for name, options := range map[string]shelfOptions{"moves": {animated: true}, "dark screen": {animated: true, still: true}, "off": {}} {
 		t.Run(name, func(t *testing.T) {
+			skipFullMinute()
 			r := startShelf(t, testShelf(3), options)
 			for i := range 30 {
 				r.at(time.Duration(i) * theme.EventFrame)
@@ -357,8 +358,17 @@ func TestStartPageMotion(t *testing.T) {
 	}
 }
 
+// skipFullMinute is for tests that count frames. The clock on the page draws one
+// of its own at each full minute.
+func skipFullMinute() {
+	if left := untilNextMinute(time.Now()); left < 5*time.Second {
+		time.Sleep(left + 100*time.Millisecond)
+	}
+}
+
 // With animation off the scene follows in one page and then nothing draws.
 func TestStartPageSceneFollowsWithoutAnimation(t *testing.T) {
+	skipFullMinute()
 	r := startShelf(t, testShelf(0), shelfOptions{})
 	r.actions <- input.Action{Kind: input.Right}
 	waitFor(t, "the selection", func() bool { return r.shown.parts.Load() == 1 })
@@ -509,6 +519,9 @@ func TestGameTilesAreBounded(t *testing.T) {
 // takes no key before it ends.
 func (r eventRun) afterPage(then func()) { r.shown.shown.Store(&then) }
 
+// beforePage runs once while the next full page is on its way to the screen.
+func (r eventRun) beforePage(then func()) { r.shown.coming.Store(&then) }
+
 // remove takes the selected game from the list. The labels are held, so the old
 // tiles stay on screen.
 func (r eventRun) remove(calls ...string) {
@@ -586,7 +599,7 @@ func TestOKWhileTheNewTilesAppear(t *testing.T) {
 	r := startShelf(t, f, shelfOptions{})
 	r.remove("open r0", "remove r0 ")
 	waitFor(t, "why the page takes no OK", func() bool { return r.says("Loading") })
-	r.afterPage(func() { r.actions <- input.Action{Kind: input.OK, At: time.Now()} })
+	r.beforePage(func() { r.actions <- input.Action{Kind: input.OK, At: time.Now()} })
 	f.labels <- struct{}{}
 	r.frame()
 	r.quiet()

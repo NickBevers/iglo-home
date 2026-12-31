@@ -35,7 +35,11 @@ func (v *View) window() (first, end int) {
 		shown = theme.GameTilesShown
 	}
 	at := v.Place.at[row]
-	first = viewport.Reveal(at-shown/2, at, at+1, shown, count)
+	first = at - shown/2
+	if row == Matches && v.Place.held > 0 {
+		first = v.Place.held - 1
+	}
+	first = viewport.Reveal(first, at, at+1, shown, count)
 	return first, min(first+shown, count)
 }
 
