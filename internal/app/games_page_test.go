@@ -71,6 +71,7 @@ type visitOptions struct {
 	animated, still, recent bool
 	cover                   bool
 	settings                func(context.Context) (bool, error)
+	games                   *gamesScreen // used by several runs
 }
 
 // startVisit runs the catalogue on a list with one game, and opens nothing.
@@ -78,6 +79,9 @@ func startVisit(t *testing.T, catalog games.Catalog, f extrasFixture, options vi
 	t.Helper()
 	g := testGames(t, f)
 	g.catalog, g.limit = catalog, 10*time.Second
+	if options.games != nil {
+		g = *options.games
+	}
 	screen := &eventDisplay{catalogPaintDisplay: &catalogPaintDisplay{Display: imagedisplay.New(), fullFrames: make(chan struct{}, 200)}}
 	r := eventRun{shown: screen, clock: new(atomic.Int64), home: make(chan bool, 1), extrasRun: extrasRun{t: t,
 		screen: screen.catalogPaintDisplay, actions: make(chan input.Action, 100), done: make(chan error, 1), calls: f.calls}}
@@ -344,11 +348,16 @@ func TestGamePageTakesTheSceneAlong(t *testing.T) {
 			r.clock.Add(int64(theme.EventFrame))
 			time.Sleep(8 * time.Millisecond)
 		}
+		r.rest()
+		same := 0
 		waitFor(t, "the last frame", func() bool {
 			last := r.screen.Snapshot(free)
 			time.Sleep(100 * time.Millisecond)
-			before = r.screen.Snapshot(free)
-			return slices.Equal(last.Pix, before.Pix)
+			if before = r.screen.Snapshot(free); !slices.Equal(last.Pix, before.Pix) {
+				same = -1
+			}
+			same++
+			return same == 4 // a busy Mac draws slowly
 		})
 		r.tap() // forgets the frames so far
 		var opened *image.RGBA

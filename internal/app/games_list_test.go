@@ -31,9 +31,10 @@ type listFixture struct {
 type listState struct {
 	mu     sync.Mutex
 	names  []string
-	size   int // of a page
-	then   int // of the later ones, when they differ
-	empty  int // pages without games come first
+	size   int  // of a page
+	then   int  // of the later ones, when they differ
+	empty  int  // pages without games come first
+	tail   bool // and one comes last
 	err    error
 	hold   map[string]chan struct{} // by query, answers in spite of a cancel
 	asked  []string                 // "query/cursor", in order
@@ -86,6 +87,12 @@ func (f listFixture) Games(ctx context.Context, system, query, cursor string) (g
 	}
 	end := min(first+size, len(all))
 	page := games.Page{Games: all[first:end]}
+	if cursor == "tail" {
+		return games.Page{}, nil
+	}
+	if f.tail && end == len(all) {
+		page.NextCursor = "tail"
+	}
 	if end < len(all) {
 		page.NextCursor = strconv.Itoa(end)
 	}
@@ -203,15 +210,14 @@ func TestListLoadsMore(t *testing.T) {
 	r.tap(input.Down) // three lines are left
 	f.requested(t, "/42")
 	r.tap(input.Down)
-	r.selects("g22") // OK works meanwhile
-	waitFor(t, "a new request after the visit", func() bool { return len(f.requests()) == 3 })
+	r.selects("g22") // OK works meanwhile, and the request goes on
 	close(hold)
 	r.quiet()        // it arrives
 	r.selects("g22") // the focus stayed
 	// Until the selection enters the new part, nothing else is asked for.
 	r.tap(input.Down, input.Down)
 	r.quiet()
-	if got := strings.Join(f.requests(), " "); got != "/ /42 /42" {
+	if got := strings.Join(f.requests(), " "); got != "/ /42" {
 		t.Error("requests:", got)
 	}
 	r.selects("g36")
@@ -485,11 +491,10 @@ func TestSearchFailureAndRetry(t *testing.T) {
 	r.finish()
 }
 
-// A game opens while More is loading, and More works again after it.
-func TestGameDuringMoreAsksAgain(t *testing.T) {
+// A game opens while more matches load, and the answer waits for the return.
+func TestGameDuringMoreKeepsTheRequest(t *testing.T) {
 	f := testList(3, 2)
 	hold := make(chan struct{})
-	defer close(hold)
 	f.set(func(s *listState) { s.hold["harbor/2"] = hold })
 	r := startSearch(t, f)
 	r.write("harbor")
@@ -499,8 +504,16 @@ func TestGameDuringMoreAsksAgain(t *testing.T) {
 	r.frame()
 	f.requested(t, "harbor/2")
 	r.tap(input.Right)
-	r.selects("g1")
-	waitFor(t, "More again", func() bool { return len(f.requests()) == 3 })
+	r.page(input.OK)
+	r.expect("open g1")
+	close(hold) // the answer comes while the game covers the matches
+	time.Sleep(50 * time.Millisecond)
+	r.press(input.Action{Kind: input.Back})
+	r.tap(input.Right)
+	r.selects("g2")
+	if got := strings.Join(f.requests(), " "); got != "harbor/ harbor/2" {
+		t.Error("requests:", got)
+	}
 	r.turn(input.Back)
 	r.finish()
 }

@@ -77,6 +77,7 @@ type catalogEntry struct {
 	scene      *eventscene.State // on screen while open loads
 	opening    *catalogPage      // the same for a page of games
 	key        string            // names an entry across reloads
+	target     string            // what OK acts on, when the key does not tell
 	fresh      bool              // a repeated OK does not run it
 	keepPage   bool
 	drawer     bool
@@ -282,14 +283,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		searchReady = nil
 	}
 	defer stopSearch()
-	// moreReady gives the next games of the list on screen. One request runs.
-	var moreReady <-chan catalogResult
-	var cancelMore context.CancelFunc = func() {}
-	stopMore := func() {
-		cancelMore()
-		moreReady = nil
-	}
-	defer func() { cancelMore() }()
 	requestSearch := func(loader catalogLoader, delay time.Duration) {
 		stopSearch()
 		var searchCtx context.Context
@@ -555,7 +548,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	load := func() {
 		stopSearch()
-		stopMore()
+		current().page.more.end()
 		switchingTab = false
 		schedule(0)
 		refreshing = false
@@ -598,7 +591,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 
 	pop := func() error {
 		stopSearch()
-		stopMore()
+		current().page.more.end()
 		switchingTab = false
 		cancelLoad()
 		pending = nil
@@ -640,16 +633,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	// moreGames asks for the next games when the selection comes near the end.
 	moreGames := func() error {
 		route := current()
-		if moreReady != nil || pending != nil || searchReady != nil || homeScreen == nil || !route.nearEnd() {
+		if route.page.more.answer() != nil || pending != nil || searchReady != nil || homeScreen == nil || !route.nearEnd() {
 			return nil
 		}
 		before := gameView()
 		route.showMore(false)
-		var asking context.Context
-		asking, cancelMore = context.WithCancel(ctx)
-		ready, loader := make(chan catalogResult, 1), route.page.more.load
-		moreReady = ready
-		go func() { page, err := loader(asking); ready <- catalogResult{page, err} }()
+		route.page.more.ask(tileCtx)
 		if damage := homeScreen.Grow(c.frame, before, gameView()); len(damage) > 0 {
 			return present(damage...)
 		}
@@ -658,7 +647,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 
 	navigation := catalogNavigation{source: c.actions, replay: make(chan input.Action, 1)}
 	for {
-		seen.see(len(routes), &current().page, display.ShownAt(c.display))
+		seen.see(len(routes), current(), display.ShownAt(c.display))
 		if err := moreGames(); err != nil {
 			return false, err
 		}
@@ -808,9 +797,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			pending, refreshing = result, true
 			refreshAt = nil
 			go func() { page, err := loader(loading); result <- catalogResult{page, err} }()
-		case result := <-moreReady:
-			stopMore()
+		case result := <-current().page.more.answer():
 			route := current()
+			route.page.more.end()
 			before := gameView()
 			route.addMore(result.page, result.err)
 			tiles.next(tileCtx, route)
@@ -1188,7 +1177,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if seen.early(route, action, pressed, header, woken) {
 				continue
 			}
-			if wait := route.page.wait; wait != waitNone && !route.page.cards() {
+			// The rows of a list can be old after a game. The remote moves over them,
+			// and OK works again with the answer.
+			browses := route.page.game != nil && !route.inDialog() && action.Kind != input.Back && (action.Kind != input.OK || header != headerNone)
+			if wait := route.page.wait; wait != waitNone && !route.page.cards() && !browses {
 				if wait == waitBack && action.Kind == input.Back {
 					if left, err := back(); left || err != nil {
 						return false, err
@@ -1223,7 +1215,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					header, step = navigation.moveSearch(route, action, header, hasSettings, searchReady != nil)
 					if handled = step.handled; step.stop {
 						stopSearch()
-						stopMore()
 					}
 					if step.load != nil {
 						requestSearch(step.load, step.delay)
@@ -1648,7 +1639,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						layout := route.page.gallery
 						if entry.opening != nil && entry.opening.search != nil {
 							// The page is here already, so it takes letters at once.
-							stopMore()
 							cancelLoad()
 							pending, refreshing = nil, false
 							routes = append(routes, catalogRoute{loader: entry.open, page: *entry.opening, search: &catalogSearch{}})
@@ -1762,7 +1752,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 								*route = catalogRoute{loader: next.loader, page: next.page(), top: route.top}
 								load()
 							case next.ready:
-								stopMore()
 								cancelLoad()
 								pending, refreshing = nil, false
 								routes = append(routes, catalogRoute{loader: next.loader, page: next.page(), top: route.top})

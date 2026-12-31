@@ -293,6 +293,7 @@ func (g gamesScreen) pointsPage(game games.Game, save games.Save, points []games
 			item.Name = "Checkpoint"
 		}
 		page.putStart(key, item, g.start(game, save, point.ID))
+		page.entries[len(page.entries)-1].target = point.ID // the latest one can be another
 	}
 	return page
 }
@@ -427,10 +428,11 @@ func (n *catalogNavigation) movePage(route *catalogRoute, action input.Action, h
 		return header, true
 	}
 	if action.Kind == input.Up || action.Kind == input.Down {
-		n.move(route, n.pace(action), func(at int) int {
-			next, _ := route.page.game.Move(at, action.Kind)
-			return next
-		}, 0, len(route.page.entries))
+		// Arrows that wait can be older than the rows, so each takes its own turn.
+		for range max(1, n.pace(action).VerticalSteps) {
+			next, _ := route.page.game.Move(route.focus, action.Kind)
+			route.moveFocus(next)
+		}
 	}
 	return header, true
 }

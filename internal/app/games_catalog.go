@@ -161,6 +161,32 @@ type gameMore struct {
 	title string
 	item  gamehome.Item // its tile
 	waits bool
+	reply <-chan catalogResult // of the request that runs
+	stop  context.CancelFunc
+}
+
+// ask loads the next part. The request belongs to the list, so it goes on while
+// the page of a game covers that.
+func (m *gameMore) ask(ctx context.Context) {
+	ctx, m.stop = context.WithCancel(ctx)
+	reply := make(chan catalogResult, 1)
+	m.reply = reply
+	go func() { page, err := m.load(ctx); reply <- catalogResult{page, err} }()
+}
+
+func (m *gameMore) answer() <-chan catalogResult {
+	if m == nil {
+		return nil
+	}
+	return m.reply
+}
+
+// end drops the request, if one runs.
+func (m *gameMore) end() {
+	if m != nil && m.reply != nil {
+		m.stop()
+		m.reply = nil
+	}
 }
 
 // showMore puts the tile at the end of the list, or changes its words.
@@ -276,12 +302,15 @@ func (t gameTurn) take(ctx context.Context) error {
 	}
 	select {
 	case t <- struct{}{}:
-		if ctx.Err() != nil {
+		// One reading decides, because the cancel can come right after it.
+		err := ctx.Err()
+		if err != nil {
 			t.leave()
 		}
+		return err
 	case <-ctx.Done():
+		return ctx.Err()
 	}
-	return ctx.Err()
 }
 
 func (t gameTurn) leave() {

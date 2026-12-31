@@ -1,10 +1,10 @@
 package app
 
 import (
-	"slices"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 	"github.com/NickBevers/iglo-home/internal/ui/gamepage"
 )
@@ -12,9 +12,9 @@ import (
 // thing is a tile, card, row or button at its place. It stays the same when the
 // page loads again.
 type thing struct {
-	key, action string
-	row         gamehome.Row
-	at          int
+	key, target, action string
+	row                 gamehome.Row
+	at                  int
 }
 
 // gameScreen tells one page from another, however often it loads.
@@ -33,32 +33,36 @@ type sight struct {
 	screen gameScreen
 	home   *gamehome.State
 	game   *gamePage
-	page   time.Time // with the buttons in its header
-	layout time.Time // of what lies below the header
-	things []thing   // in the order of the entries
-	since  map[thing]time.Time
+	page   time.Time           // with the buttons in its header
+	layout time.Time           // since when nothing has gone or moved below the header
+	things []thing             // in the order of the entries
+	since  map[thing]time.Time // when it came, or an answer gave it the focus
+	focus  thing               // what OK acts on when nothing else has the keys
+	typing bool                // the keyboard of the search has them
+	typed  time.Time           // since when, if no key led there
+	keyed  bool                // a key came since the last look
 }
 
 func (p *catalogPage) things() (all []thing) {
 	if p.gameHome == nil {
 		for i, entry := range p.entries {
-			all = append(all, thing{key: entry.key, action: entry.row.Title, at: i})
+			all = append(all, thing{key: entry.key, target: entry.target, action: entry.row.Title, at: i})
 		}
 		return all
 	}
 	all = append(all, thing{}) // Search
 	for row, items := range p.gameHome.Rows {
 		for i := range items {
-			all = append(all, thing{items[i].Key, items[i].Action, gamehome.Row(row), i})
+			all = append(all, thing{key: items[i].Key, action: items[i].Action, row: gamehome.Row(row), at: i})
 		}
 	}
 	return all
 }
 
 // see takes note of a page that came on screen at a time.
-func (s *sight) see(depth int, page *catalogPage, at time.Time) {
-	home, game := page.gameHome, page.game
-	if home == nil && game == nil && !page.confirms {
+func (s *sight) see(depth int, r *catalogRoute, at time.Time) {
+	home, game := r.page.gameHome, r.page.game
+	if home == nil && game == nil && !r.page.confirms {
 		*s = sight{}
 		return
 	}
@@ -68,48 +72,110 @@ func (s *sight) see(depth int, page *catalogPage, at time.Time) {
 	}
 	if screen != s.screen {
 		*s = sight{screen: screen, page: at, layout: at}
-	} else if home == s.home && game == s.game {
-		return
 	}
-	things, since := page.things(), make(map[thing]time.Time)
-	for _, one := range things {
-		since[one] = at
-		if before, ok := s.since[one]; ok {
-			since[one] = before
+	if s.since == nil || home != s.home || game != s.game {
+		things, since := r.page.things(), make(map[thing]time.Time)
+		for _, one := range things {
+			since[one] = at
+			if before, ok := s.since[one]; ok {
+				since[one] = before
+			}
 		}
+		for _, one := range s.things {
+			// Another game can take the place of the tile that loads it.
+			if _, stays := since[one]; !stays && !(home != nil && one.key == gamehome.MoreKey && one.at < len(home.Rows[one.row])) {
+				s.layout = at
+			}
+		}
+		s.home, s.game, s.things, s.since = home, game, things, since
 	}
-	// Tiles only join a list, and an arrow means the same as before.
-	if game != nil && !slices.Equal(things, s.things) {
-		s.layout = at
+	var now thing
+	if r.focus < len(s.things) {
+		now = s.things[r.focus]
 	}
-	s.home, s.game, s.things, s.since = home, game, things, since
+	typing := home != nil && r.search != nil && !r.search.inResults
+	if !s.keyed && now != s.focus {
+		s.since[now] = at
+	}
+	if !s.keyed && typing && !s.typing {
+		s.typed = at
+	}
+	s.focus, s.typing = now, typing
+	s.keyed = false
 }
 
-// early says that a key is older than what it acts on. An arrow acts on the
-// header or on what lies below it, and OK on what has the focus. A question also
-// waits, so that there is time to read it, and takes no held arrow.
+func latest(times ...time.Time) (last time.Time) {
+	for _, one := range times {
+		if one.After(last) {
+			last = one
+		}
+	}
+	return last
+}
+
+// ready is since when OK means what has the focus.
+func (s *sight) ready() time.Time {
+	if s.typing {
+		return latest(s.page, s.typed)
+	}
+	return s.since[s.focus]
+}
+
+// step is since when an arrow leads from the focus to where it leads now.
+func (s *sight) step(r *catalogRoute, key input.Kind, held bool) time.Time {
+	game := r.page.game
+	if game == nil {
+		return latest(s.ready(), s.layout)
+	}
+	to, stays := game.Move(r.focus, key)
+	if !stays {
+		return s.ready() // to the header
+	}
+	// At the end it depends on the number of cards where these two lead. A held
+	// arrow can take more than one step.
+	next := r.focus + 1
+	if key == input.Down && game.List == "" && game.Dialog == nil {
+		next = r.focus + theme.GamePageColumns
+	}
+	ready := s.ready()
+	if held || (key == input.Right || key == input.Down) && to != next {
+		ready = latest(ready, s.layout)
+	}
+	if to < len(s.things) {
+		ready = latest(ready, s.since[s.things[to]])
+	}
+	return ready
+}
+
+// early says that a key is older than what it acts on. For OK that is what has
+// the focus, and for an arrow the step that it makes. A question also waits, so
+// that there is time to read it, and takes no held arrow.
 func (s *sight) early(r *catalogRoute, action input.Action, pressed time.Time, header headerControl, woken time.Time) bool {
-	if r.focus >= len(s.things) {
+	s.keyed = true
+	if s.since == nil {
 		return false
 	}
-	focus, layout := s.things[r.focus], s.layout
-	ready := s.since[focus]
-	if header != headerNone || r.page.gameHome != nil && r.typing() != nil {
-		layout, ready = s.page, s.page
-	}
+	ready := s.page
 	switch action.Kind {
 	case input.Up, input.Down, input.Left, input.Right:
-		if r.page.scene != nil || !pressed.Before(layout) {
-			return action.Repeat && r.page.game.inDialog()
+		if r.page.scene != nil {
+			return false
 		}
-		s.since[focus] = layout // an OK that followed meant another one
-		return true
+		if header == headerNone {
+			ready = s.step(r, action.Kind, action.Repeat)
+		}
+		if pressed.Before(ready) {
+			// An OK that followed meant another one.
+			s.since[s.focus], s.typed = latest(s.since[s.focus], ready), latest(s.typed, ready)
+			return true
+		}
+		return action.Repeat && r.page.game.inDialog()
 	case input.OK:
+		if header == headerNone {
+			ready = s.ready()
+		}
 		if r.page.confirms {
-			if woken.After(ready) {
-				ready = woken
-			}
-			ready = ready.Add(confirmDelay)
+			ready = latest(ready, woken).Add(confirmDelay)
 		}
 		return pressed.Before(ready)
 	}

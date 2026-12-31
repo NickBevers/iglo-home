@@ -725,17 +725,15 @@ func TestGameBackWhilePreparing(t *testing.T) {
 					for range 10_000 {
 						actions <- input.Action{Kind: input.OK}
 					}
-					actions <- input.Action{Kind: test.key}
-					close(f.gate)
 				}
 				go func() { done <- g.launch(t.Context(), actions, games.Game{ID: "g"}, nil, games.LaunchOptions{}) }()
 				r := extrasRun{t: t, calls: f.calls}
 				r.expect("launch g plain ")
+				actions <- input.Action{Kind: test.key}
 				if !test.queued {
-					actions <- input.Action{Kind: test.key}
 					waitFor(t, "the key to be read", func() bool { return len(actions) == 0 })
-					close(f.gate)
 				}
+				close(f.gate)
 				select {
 				case err := <-done:
 					if !errors.Is(err, test.want) {

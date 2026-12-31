@@ -25,6 +25,7 @@ func (r *catalogRoute) typing() *gamehome.Typing {
 // clearGames drops the matches, so that no key can open one of an older query.
 func (r *catalogRoute) clearGames() {
 	r.clearSearch()
+	r.page.more.end()
 	r.place, r.page.gameHome, r.page.more = gamehome.Place{}, &gamehome.State{}, nil
 	r.search.notice = r.scopeNote()
 }
