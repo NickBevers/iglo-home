@@ -141,6 +141,16 @@ func (r eventRun) rest() {
 	r.tap()
 }
 
+// rowsBack waits until the checkpoints replace "Welcome back", which has a row in
+// focus too but takes no OK.
+func (r eventRun) rowsBack() {
+	r.t.Helper()
+	waitFor(r.t, "the end of the return", func() bool {
+		return !r.writtenAt(theme.GameListTop, theme.Height, theme.Left+theme.GameListTextLeft, theme.EventMuted, "Welcome back")
+	})
+	r.rest()
+}
+
 // A key can come before an answer, while that is on its way to the screen, or
 // after it. An OK only ever means what the player saw.
 func TestKeysAroundAnAnswer(t *testing.T) {
@@ -214,10 +224,7 @@ func TestKeysAroundAnAnswer(t *testing.T) {
 				case 2:
 					answer()
 					r.frame()
-					waitFor(t, "the end of the return", func() bool {
-						return !r.writtenAt(theme.GameListTop, theme.Height, theme.Left+theme.GameListTextLeft, theme.EventMuted, "Welcome back")
-					})
-					r.rest()
+					r.rowsBack()
 					send()
 				}
 				switch want {
