@@ -207,6 +207,12 @@ var (
 		Inks: GamePalette{GameAccent: hex(0xa9dcff), GameSkyTop: hex(0x060f28), GameSkyHigh: hex(0x0f2f58), GameSkyLow: hex(0x1d5b7c), GameSkyEdge: hex(0x7fb8c0),
 			GameFar: hex(0x1c3f63), GameDark: hex(0x0a1c38), GameMid: hex(0x3d6d92), GameLit: hex(0xa8d3e6), GameDepth: hex(0x0a1c38),
 			GameOwn: hex(0x5ff0c0), GameOwn + 1: hex(0x4fa8e8), GameOwn + 2: hex(0x1b3a5c), GameOwn + 3: hex(0x274f74), GameOwn + 4: hex(0xffc98a), GameOwn + 5: hex(0xf08a4b)}}
+	// Dark and mid are the wolf and the trees, lit is moonlight on an edge. Own
+	// slots: mist, two of rock, the ring around the moon, lit windows.
+	GameRidge = GameScene{Main: GameSkyHigh, Second: GameSun, Light: slots(GameAccent, GameSun, GameOwn+4),
+		Inks: GamePalette{GameAccent: hex(0xd9c8ff), GameSkyTop: hex(0x080d2a), GameSkyHigh: hex(0x1b2560), GameSkyLow: hex(0x41408c), GameSkyEdge: hex(0xa878a6),
+			GameSun: hex(0xf6e3bd), GameFar: hex(0x4a4a8c), GameNear: hex(0x33396f), GameDark: hex(0x0a1233), GameMid: hex(0x111b45), GameLit: hex(0xc8b4e0),
+			GameGround: hex(0x070f26), GameDepth: hex(0x070f26), GameOwn: hex(0x8f8ec4), GameOwn + 1: hex(0x1a2350), GameOwn + 2: hex(0x2f3b78), GameOwn + 3: hex(0xd9b8e8), GameOwn + 4: hex(0xffc37a)}}
 )
 
 // GameVeil is the EventVeil with more shade where a line of text ends, since

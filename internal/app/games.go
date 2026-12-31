@@ -31,36 +31,6 @@ var (
 	errToGame = errors.New("return to the game")
 )
 
-func (g gamesScreen) root(ctx context.Context) (catalogPage, error) {
-	apps, err := g.client.Apps(ctx)
-	page := catalogPage{title: "Games"}
-	if errors.Is(err, games.ErrNotPaired) {
-		page.notice = "Start pairing here, then enter the PIN in Iglo-OS Gaming."
-		page.entries = []catalogEntry{command("Pair Moonlight", func(ctx context.Context, actions <-chan input.Action) error {
-			return tell(withMoonlight(ctx, actions, true, g.client.Pair), pairProblems, pairRefused)
-		})}
-		return page, nil
-	}
-	if err != nil {
-		return page, tell(err, appProblems, strangeList)
-	}
-	if len(apps) == 0 {
-		page.notice = "Wolf has no apps to stream."
-		page.entries = []catalogEntry{{reload: true}}
-		page.entries[0].row.Title = "Refresh"
-		return page, nil
-	}
-	page.notice = "Choose an app to stream from Wolf."
-	for _, remote := range apps {
-		page.entries = append(page.entries, command(remote.Name, func(ctx context.Context, actions <-chan input.Action) error {
-			return tell(withMoonlight(ctx, actions, false, func(ctx context.Context) error {
-				return g.client.Play(ctx, remote)
-			}), appProblems, appProblem(games.ErrStreamStopped))
-		}))
-	}
-	return page, nil
-}
-
 func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing bool, run func(context.Context) error) error {
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()

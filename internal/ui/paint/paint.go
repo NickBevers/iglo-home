@@ -36,6 +36,21 @@ func rounded(dst *image.RGBA, rect image.Rectangle, radius int, ink *image.Unifo
 	}
 }
 
+// Shaded is Rounded with a colour that goes from the top to the bottom.
+func Shaded(dst *image.RGBA, rect image.Rectangle, radius int, top, bottom color.RGBA) {
+	between := func(a, b uint8, row int) uint8 { return uint8(int(a) + (int(b)-int(a))*row/max(1, rect.Dy()-1)) }
+	for row := range rect.Dy() {
+		inset := 0
+		if y := max(radius-row, row-(rect.Dy()-1-radius)); y > 0 {
+			for (radius-inset)*(radius-inset)+y*y > radius*radius {
+				inset++
+			}
+		}
+		Fill(dst, image.Rect(rect.Min.X+inset, rect.Min.Y+row, rect.Max.X-inset, rect.Min.Y+row+1),
+			color.RGBA{R: between(top.R, bottom.R, row), G: between(top.G, bottom.G, row), B: between(top.B, bottom.B, row), A: 255})
+	}
+}
+
 func Stroke(dst *image.RGBA, a, b image.Point, thickness int, ink color.RGBA) {
 	dx, dy := b.X-a.X, b.Y-a.Y
 	steps := max(abs(dx), abs(dy), 1)

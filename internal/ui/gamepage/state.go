@@ -44,6 +44,16 @@ type Problem struct {
 	Back           string // where Back leads, in the hint
 }
 
+// Words is a page of text, such as the steps to pair.
+type Words struct {
+	Meta, Heading, Text string
+	More                string // in small letters
+	Steps               []string
+	Dots                bool   // the steps are choices, in no order
+	Waits               bool   // for the Wolf apps, and Text comes when that takes long
+	Back                string // what Back does, when that is not Return
+}
+
 type State struct {
 	*Subject
 	EventSave bool   // the page is about the event save
@@ -52,6 +62,8 @@ type State struct {
 	Items     []Item
 	Dialog    *Dialog
 	Problem   *Problem // in place of what else the page says
+	Apps      bool     // the items are Wolf apps, in one row or a grid
+	Words     *Words   // a page that tells something, with a button at most
 	At        int      // the item under a dialog, or the one that is opening
 	// Version names the file on the page of the game, and Versions counts them.
 	// Both make a button below the title, which comes after the items.
@@ -80,6 +92,7 @@ type View struct {
 	First    int  // the first row of a list on screen
 	Opening  bool // At opens, and only Back works
 	Starting Start
+	Waited   int    // 1 when a load takes a moment, 2 when it takes long
 	Step     int    // how far the other items have left, up to theme.GameStartSteps
 	Said     string // what just happened, in place of the detail
 	Section  string
@@ -172,6 +185,11 @@ func (v *View) accent() color.RGBA { return color.RGBA(v.Look.Palette[theme.Game
 
 // Reveal scrolls a list as far as the selection needs.
 func (v *View) Reveal() {
+	if v.Apps {
+		line := v.selected() / theme.GameTilesShown
+		v.First = viewport.Reveal(v.First, line, line+1, theme.GameGridRows, v.lines())
+		return
+	}
 	if at := v.selected(); v.List != "" {
 		v.First = viewport.Reveal(v.First, at, at+1, v.rows(), len(v.Items))
 	}
@@ -187,6 +205,10 @@ func (v *View) rows() int {
 
 // Shown is the part of the items on screen. Only a list can have more than fit.
 func (v *View) Shown() (first, end int) {
+	if v.Apps {
+		first = v.First * theme.GameTilesShown
+		return first, first + theme.GameGridRows*theme.GameTilesShown
+	}
 	if v.List == "" || v.Dialog != nil {
 		return 0, math.MaxInt
 	}
@@ -194,6 +216,14 @@ func (v *View) Shown() (first, end int) {
 }
 
 func (v *View) end() int { return min(v.First+v.rows(), len(v.Items)) }
+
+// Columns is how many items stand beside each other.
+func (s *State) Columns() int {
+	if s.Apps {
+		return theme.GameTilesShown
+	}
+	return theme.GamePageColumns
+}
 
 // Move gives the next position for an arrow. When it is false the arrow leads
 // up to the header.
@@ -220,22 +250,23 @@ func (s *State) Move(at int, key input.Kind) (int, bool) {
 		}
 		return at, key != input.Up
 	}
-	column, row := at%theme.GamePageColumns, at/theme.GamePageColumns
+	columns := s.Columns()
+	column, row := at%columns, at/columns
 	switch key {
 	case input.Left:
 		return at - min(1, column), true
 	case input.Right:
-		if column < theme.GamePageColumns-1 {
+		if column < columns-1 {
 			at = min(last, at+1)
 		}
 	case input.Up:
 		if row == 0 && s.HasVersions() {
 			return len(s.Items), true
 		}
-		return at - min(1, row)*theme.GamePageColumns, row > 0
+		return at - min(1, row)*columns, row > 0
 	case input.Down:
-		if row < last/theme.GamePageColumns {
-			at = min(last, at+theme.GamePageColumns)
+		if row < last/columns {
+			at = min(last, at+columns)
 		}
 	}
 	return at, true

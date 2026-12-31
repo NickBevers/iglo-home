@@ -87,7 +87,7 @@ func Run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		media[home.Games] = screenGames.consoles
 		enableSection(sections, home.Games, "Games", "Choose a console or search for a game.")
 	} else if options.Games.HasWolfApps() {
-		media[home.Games] = screenGames.root
+		media[home.Games], sources.gamesOpening = screenGames.wolfApps, screenGames.wolfWaits
 		enableSection(sections, home.Games, "Wolf", "Pair Moonlight and launch games offered by Wolf.")
 	}
 	setup := [home.SectionCount]*setupcard.State{
@@ -389,7 +389,11 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				if section == home.Music && view.Section == homecards.NowPlaying && sources.music != nil {
 					loader = (musicScreen{sources.music}).nowPlaying
 				}
-				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, artCache: artCache, musicVideo: ambient, musicBackdrop: func() bool {
+				var opening *catalogPage
+				if section == home.Games && sources.gamesOpening != nil {
+					opening = sources.gamesOpening()
+				}
+				toHome, err := (catalogContext{display: screen, frame: frame, actions: actions, control: control, artCache: artCache, musicVideo: ambient, opening: opening, musicBackdrop: func() bool {
 					return look.animated
 				}, allowBackdropMotion: func() bool {
 					return idle == nil || idle.AllowMotion()

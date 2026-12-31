@@ -15,6 +15,7 @@ import (
 // gameStart is a card or a row that plays a game.
 type gameStart struct {
 	g       gamesScreen
+	app     *games.App // a Wolf app, which needs no reservation
 	game    games.Game
 	options func() games.LaunchOptions // read when it starts
 }
@@ -43,6 +44,11 @@ func (s *gameStart) reserve(ctx context.Context) *reservation {
 		r.done <- prepared{err: errNoStreamHost}
 		return r
 	}
+	if s.app != nil {
+		close(r.turned)
+		r.done <- prepared{}
+		return r
+	}
 	options := s.options()
 	// A cancelled request can still reserve the session, and its ID would be
 	// lost. So the request outlives the page, and only the wait for it ends.
@@ -67,7 +73,7 @@ func (s *gameStart) reserve(ctx context.Context) *reservation {
 func (r *reservation) abandon() {
 	r.stop()
 	go func() {
-		if reply := <-r.done; reply.err == nil {
+		if reply := <-r.done; reply.err == nil && reply.launch.ID != "" {
 			r.g.release(r.ctx, reply.launch.ID)
 		}
 	}()
@@ -77,10 +83,23 @@ func (r *reservation) abandon() {
 // unused requests and leaves claimed sessions alone. The page must not wait for
 // that. The next start does.
 func (s *gameStart) play(ctx context.Context, actions <-chan input.Action, launch games.Launch, picture display.Picture) error {
+	if s.app != nil {
+		return withMoonlight(ctx, actions, false, func(session context.Context) error {
+			return s.g.client.Play(session, *s.app, picture)
+		})
+	}
 	defer func() { go s.g.release(ctx, launch.ID) }()
 	return withMoonlight(ctx, actions, false, func(session context.Context) error {
 		return s.g.client.PlayGame(session, games.App{Name: launch.App}, picture)
 	})
+}
+
+// tell puts the end of this start in words.
+func (s *gameStart) tell(err error) error {
+	if s.app != nil {
+		return tell(err, appProblems, appProblem(games.ErrStreamStopped))
+	}
+	return tell(err, startProblems, strangeAnswer)
 }
 
 // endsStart says that a key gives up a game before Moonlight has the screen.

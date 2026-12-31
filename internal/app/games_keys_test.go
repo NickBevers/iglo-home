@@ -345,7 +345,7 @@ func anyOrder(t *testing.T, seed uint64, steps int) (launches int) {
 		return r
 	}
 	r, last := begin(), 100
-	var log []string // for a failure
+	var log []string  // for a failure
 	var before string // the launch before
 	var pressed []okPress
 	var waiting []input.Action

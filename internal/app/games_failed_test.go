@@ -17,6 +17,7 @@ func TestFailedStartShowsTheWayOut(t *testing.T) {
 	const start, point = "launch g auto ", "launch g auto p1"
 	for name, tc := range map[string]struct {
 		points   bool // from the list of checkpoints
+		row      int  // of that list
 		event    bool
 		cause    error
 		headline string
@@ -27,7 +28,8 @@ func TestFailedStartShowsTheWayOut(t *testing.T) {
 	}{
 		"again":                  {cause: games.ErrSessionBusy, headline: "Another game is still open", keys: []input.Kind{input.OK}, sends: start},
 		"again, event save":      {event: true, cause: games.ErrSessionBusy, headline: "Another game is still open", keys: []input.Kind{input.OK}, sends: start + " event"},
-		"again, checkpoint":      {points: true, cause: games.ErrCatalogOffline, headline: "The games service does not answer", keys: []input.Kind{input.OK}, sends: point, rows: true},
+		"again, latest":          {points: true, cause: games.ErrCatalogOffline, headline: "The games service does not answer", keys: []input.Kind{input.OK}, sends: point, rows: true},
+		"again, checkpoint":      {points: true, row: 1, cause: games.ErrCatalogOffline, headline: "The games service does not answer", keys: []input.Kind{input.OK}, sends: "launch g auto p2", rows: true},
 		"to the game":            {cause: games.ErrSessionBusy, headline: "Another game is still open", keys: []input.Kind{input.Right, input.OK}},
 		"checkpoint to the game": {points: true, cause: games.ErrSessionBusy, headline: "Another game is still open", keys: []input.Kind{input.Right, input.OK}},
 		"back":                   {cause: games.ErrSessionBusy, headline: "Another game is still open", keys: []input.Kind{input.Back}},
@@ -61,7 +63,11 @@ func TestFailedStartShowsTheWayOut(t *testing.T) {
 				r.turn(input.OK)
 				r.rest()
 				r.focusOnRow(0)
-				sent = point
+				if sent = point; tc.row > 0 {
+					r.tap(input.Down)
+					r.focusOnRow(1)
+					sent = "launch g auto p2"
+				}
 			}
 			r.ok()
 			early := time.Now()
@@ -84,7 +90,7 @@ func TestFailedStartShowsTheWayOut(t *testing.T) {
 			}
 			switch {
 			case tc.rows:
-				r.focusOnRow(0)
+				r.focusOnRow(tc.row)
 			case tc.list:
 				r.rest()
 				r.actions <- input.Action{Kind: input.Back}

@@ -69,6 +69,8 @@ type catalogPage struct {
 	// outdate gives the page of a game with the same entries, but without what a
 	// game or a change can have made old.
 	outdate func() catalogPage
+	// waiting takes the place of this page while it loads once more.
+	waiting *catalogPage
 	// retry marks the page of a failed load. The next one starts afresh.
 	retry bool
 	// confirms marks a page that changes a save. It ignores OK for a moment,
@@ -180,6 +182,7 @@ type catalogContext struct {
 	allowBackdropMotion func() bool
 	now                 func() time.Time // for event scenes, nil means the wall clock
 	woken               func() time.Time // when the screen saver last left, may be nil
+	opening             *catalogPage     // on screen while the first page loads, may be nil
 }
 
 func (c catalogContext) run(ctx context.Context, section string, root catalogLoader) (bool, error) {
@@ -284,6 +287,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	letterTimer.Stop()
 	defer letterTimer.Stop()
 	var slow bool
+	var waited int // the same for Wolf apps, which also say when it takes long
 	var seen sight
 	var launching *starting
 	defer func() { launching.giveUp() }()
@@ -416,7 +420,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	gamePageView := func() gamepage.View {
 		view := current().gameView()
 		view.Section, view.Header, view.Settings, view.Chrome = section, gamepage.Header(header), c.settings != nil, drawChrome
-		view.Now, view.Animated = now(), animationEnabled()
+		view.Now, view.Animated, view.Waited = now(), animationEnabled(), waited
 		if launching != nil {
 			view.Starting, view.Step = launching.words, launching.step
 		} else if current().returned {
@@ -590,11 +594,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		loading, cancel := context.WithCancel(ctx)
 		cancelLoad = cancel
 		result := make(chan catalogResult, 1)
-		pending, slow = result, false
+		pending, slow, waited = result, false, 0
 		loadTimer.Reset(theme.GameLoadingAfter)
 		first := homeScreen == nil
 		go func() {
 			page, err := loader(loading)
+			if page.game != nil && page.game.Look.Place == gamescene.Ridge && loading.Err() == nil {
+				stills.Get(page.game.Look)
+			}
 			if page.gameHome != nil && (first || page.gameHome.Name != "") && loading.Err() == nil {
 				stills.Get(gamehome.FirstLook(page.gameHome))
 			}
@@ -679,6 +686,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 
 	routes[0].page.title = section
+	if c.opening != nil {
+		routes[0].page = *c.opening
+	}
 	load()
 	if err := paint(); err != nil {
 		return false, err
@@ -707,6 +717,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	// startGame keeps the page on screen while the service prepares the session.
 	startGame := func(start *gameStart) error {
 		route := current()
+		if start.app != nil {
+			// Nothing comes before its picture, so the next paint is the last one.
+			route.page.game.Problem = nil
+			launching = begin(ctx, start, false)
+			return nil
+		}
 		before, told := gamePageView(), route.failed != "" || route.said != ""
 		route.failed, route.said = "", ""
 		launching = begin(ctx, start, animationEnabled())
@@ -801,6 +817,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			return false, false, nil
 		}
 		var told *problem
+		if entry.start != nil && entry.start.app != nil {
+			if errors.As(err, &told) {
+				route.page.game.Problem = &gamepage.Problem{Headline: told.headline, Text: told.text}
+			}
+			header = headerNone
+			return false, false, uncover() // the list is the same as before
+		}
 		if entry.start != nil && errors.As(err, &told) && ctx.Err() == nil {
 			cancelLoad()
 			pending, refreshing, header = nil, false, headerNone
@@ -913,7 +936,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			var err error
 			if game == nil {
-				current().said = startCancelled
+				if start.app == nil {
+					current().said = startCancelled
+				}
 			} else if err = reply.err; err == nil {
 				// The scene stops here. Nothing draws once the screen is given away.
 				launching.words, launching.step = gamepage.Handover, theme.GameStartSteps
@@ -925,13 +950,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					if again {
 						return decorate([]image.Rectangle{pageScreen.DrawTime(c.frame, now())})
 					}
-					launching.words = gamepage.Returned
+					if launching.words = gamepage.Returned; start.app != nil {
+						launching.words = gamepage.NotStarting
+					}
 					return decorate([]image.Rectangle{pageScreen.Draw(c.frame, current().page.game.visit.stage, gamePageView())})
 				}})
-				current().returned = err == nil || errors.Is(err, errToGame)
+				current().returned = start.app == nil && (err == nil || errors.Is(err, errToGame))
 			}
 			launching = nil
-			if left, home, err := ended(catalogEntry{start: start}, tell(err, startProblems, strangeAnswer)); left || err != nil {
+			if left, home, err := ended(catalogEntry{start: start}, start.tell(err)); left || err != nil {
 				return home, err
 			}
 		case <-backdropAt:
@@ -999,6 +1026,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 			}
 		case <-loadTimer.C:
+			if page := current().page.game; pending != nil && page != nil && page.Words != nil && page.Words.Waits {
+				if waited++; waited == 1 {
+					loadTimer.Reset(theme.GameLoadingLong - theme.GameLoadingAfter)
+				}
+				if err := paint(); err != nil {
+					return false, err
+				}
+				continue
+			}
 			if pending != nil && !refreshing && current().page.gameHome != nil && homeScreen != nil {
 				before := gameView()
 				slow = true
@@ -1493,12 +1529,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if !endsStart(action) {
 					continue
 				}
+				start := launching.gameStart
 				launching.giveUp()
 				if launching = nil; action.Kind == input.Home {
 					return true, nil
 				}
-				route.said = startCancelled
-				if left, home, err := ended(catalogEntry{start: &gameStart{}}, nil); left || err != nil {
+				if start.app == nil {
+					route.said = startCancelled
+				}
+				if left, home, err := ended(catalogEntry{start: start}, nil); left || err != nil {
 					return home, err
 				}
 				continue
@@ -1637,6 +1676,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				before, was := gamePageView(), header
 				var handled bool
 				header, handled = navigation.movePage(route, action, header, hasSettings)
+				if route.page.game.Apps && route.focus != before.Focus {
+					route.page.game.Problem = nil // that was about another app
+				}
 				if after := gamePageView(); handled && (after.Focus != before.Focus || header != was) {
 					damage := pageScreen.DrawChange(c.frame, before, after)
 					if header != was {
@@ -2005,6 +2047,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						}
 						continue
 					} else if entry.reload {
+						if waiting := route.page.waiting; waiting != nil {
+							route.page, route.focus = *waiting, 0
+						}
 						load()
 					} else if entry.open != nil {
 						layout := route.page.gallery

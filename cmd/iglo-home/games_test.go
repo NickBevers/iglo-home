@@ -55,7 +55,7 @@ esac
 		if err := options.Games.Pair(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if err := options.Games.Play(t.Context(), games.App{Name: "Steam"}); err != nil {
+		if err := options.Games.Play(t.Context(), games.App{Name: "Steam"}, display.Picture{}); err != nil {
 			t.Fatal(err)
 		}
 		if err := options.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, display.Picture{}); err != nil {

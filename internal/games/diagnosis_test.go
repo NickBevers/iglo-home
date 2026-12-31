@@ -102,7 +102,7 @@ func TestPlayerWhoStopsSeesNoError(t *testing.T) {
 		time.AfterFunc(200*time.Millisecond, cancel)
 		return run()
 	})
-	if err := client.Play(ctx, App{Name: "Steam"}); err != context.Canceled {
+	if err := client.Play(ctx, App{Name: "Steam"}, display.Picture{}); err != context.Canceled {
 		t.Fatalf("Play = %v", err)
 	}
 }

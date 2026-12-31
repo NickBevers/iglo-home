@@ -44,7 +44,12 @@ func (s *Screen) Draw(dst *image.RGBA, stage *gamescene.Stage, view View) image.
 	}
 	stage.Paint(dst, dst.Rect)
 	s.drawHeader(dst, &view)
-	if view.List == "" {
+	if view.Words != nil {
+		s.drawWords(dst, &view)
+	} else if view.Apps {
+		s.drawAppsHead(dst, &view)
+		s.drawApps(dst, &view)
+	} else if view.List == "" {
 		s.drawGame(dst, &view)
 		s.drawCards(dst, &view)
 	} else {
@@ -69,7 +74,13 @@ func (s *Screen) Draw(dst *image.RGBA, stage *gamescene.Stage, view View) image.
 // layout tells the stage where text and cards are.
 func (s *Screen) layout(view *View) {
 	shelf := theme.Height
-	if view.List == "" && len(view.Items) > 0 && !view.alone() {
+	if view.Apps || view.Words != nil && view.Words.Waits {
+		if view.Starting == NotStarting {
+			shelf = view.tiles().Min.Y
+		}
+	} else if view.Words != nil {
+		// Only text, and that ends where the scene begins.
+	} else if view.List == "" && len(view.Items) > 0 && !view.alone() {
 		shelf = view.place(0).Min.Y
 	}
 	header := topbar.SectionTimeBounds()
@@ -77,6 +88,9 @@ func (s *Screen) layout(view *View) {
 	s.covered = append(s.covered[:0], image.Rect(0, 0, theme.GameTextEnd*theme.EventScale, theme.Height), header)
 	if view.List == "" && view.Art != nil {
 		s.covered = append(s.covered, view.artArea())
+	}
+	if view.Apps && view.Starting != NotStarting {
+		s.covered = append(s.covered, view.app(view.selected()))
 	}
 	s.stage.Layout(shelf, s.covered)
 }
@@ -95,6 +109,12 @@ func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectang
 	s.damage = s.damage[:0]
 	if after.Dialog != nil {
 		return append(s.damage, s.drawButtons(dst, &after, s.plan(&after).Box))
+	}
+	if after.Apps {
+		return s.changeApps(dst, &before, &after)
+	}
+	if after.Words != nil {
+		return append(s.damage, s.drawWordsButton(dst, &after), s.drawHints(dst, &after))
 	}
 	if after.List == "" && before.Step != after.Step {
 		area := after.cards()
@@ -517,9 +537,16 @@ func (s *Screen) drawHints(dst *image.RGBA, view *View) image.Rectangle {
 
 func keys(view *View) []hints.Hint {
 	back := hints.Hint{Key: "Back", Action: "Return"}
+	if view.Words != nil && view.Words.Back != "" {
+		back.Action = view.Words.Back
+	}
 	below := hints.Hint{Key: "Down", Action: "Choices"}
 	if view.List != "" {
 		below.Action = view.List
+	} else if view.Apps {
+		below.Action = view.Title
+	} else if view.Words != nil && len(view.Items) > 0 {
+		below.Action = view.Items[0].Name
 	}
 	switch {
 	case view.Header == AtSettings:
@@ -528,6 +555,8 @@ func keys(view *View) []hints.Hint {
 		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Settings"}, below, back}
 	case view.Header == AtHome:
 		return []hints.Hint{{Key: "OK", Action: "Home"}, below, back}
+	case view.Starting != NotStarting && view.Apps:
+		return []hints.Hint{{Key: "Home on the remote", Action: "Stop the app"}}
 	case view.Starting == Handover:
 		return []hints.Hint{{Key: "Home on the remote", Action: "Stop the game"}}
 	case view.Starting == Returned:
@@ -537,7 +566,7 @@ func keys(view *View) []hints.Hint {
 	case len(view.Items) == 0 || view.Opening:
 		return []hints.Hint{back}
 	}
-	if view.Problem != nil && len(view.Items) > 1 {
+	if view.Problem != nil && len(view.Items) > 1 && !view.Apps {
 		back.Action = view.Problem.Back
 	}
 	if view.onVersions() {
@@ -546,17 +575,24 @@ func keys(view *View) []hints.Hint {
 	var all []hints.Hint
 	if len(view.Items) > 1 {
 		move := hints.Hint{Key: "Arrows", Action: "Move"}
-		if view.List != "" {
+		switch {
+		case view.List != "":
 			move.Key = "Up and Down"
-		} else if view.Problem != nil {
+		case view.Problem != nil, view.Apps && view.lines() == 1:
 			move.Key = "Left and Right"
+		}
+		if view.Apps {
+			move = hints.Hint{Key: move.Key, Action: "Browse"}
+			if view.lines() > 1 {
+				move.Key = "Arrows"
+			}
 		}
 		all = append(all, move)
 	}
 	if view.HasVersions() && view.selected() < theme.GamePageColumns {
 		all = append(all, hints.Hint{Key: "Up", Action: "Versions"})
 	}
-	if action := view.Items[view.selected()].Action; action != "" {
+	if action := view.action(); action != "" {
 		all = append(all, hints.Hint{Key: "OK", Action: action})
 	}
 	return append(all, back)

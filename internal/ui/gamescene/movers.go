@@ -26,6 +26,10 @@ const (
 	ring
 	shimmer
 	door
+	breath
+	eyes
+	cabin
+	drift
 )
 
 // mover is one small moving part, in canvas pixels. It never changes, so
@@ -141,6 +145,24 @@ func (m *mover) at(ms float64) pose {
 		return pose{box: box(x-r, y-h, 2*r+1, 2*h+1), x: x, y: y, n: r, level: level(.6 * (1 - k))}
 	case shimmer:
 		return pose{box: box(m.x, m.y-36, 3, 36), n: round(24 * (.17 + .17*math.Sin(ms*.0011+i*1.9)))}
+	case breath:
+		k := math.Mod(ms+i*160, 5200) / 1500
+		if k >= 1 {
+			return pose{box: box(m.x, m.y, 2, 2)}
+		}
+		x, y := round(float64(m.x)-k*12-i*.6), round(float64(m.y)-k*9)+m.i%2
+		return pose{box: box(x, y, 2, 2), x: x, y: y, level: level(.62 * (1 - k))}
+	case eyes:
+		p := pose{box: box(m.x, m.y, 4, 1)}
+		if k := math.Mod(ms+m.phase, 7600); k < 2600 && (k <= 1200 || k >= 1360) {
+			p.level = 15
+		}
+		return p
+	case cabin:
+		return pose{box: box(273, 165, 9, 4), level: level(.3 + .2*math.Sin(ms*.003) + .1*math.Sin(ms*.0083))}
+	case drift:
+		x := round(200 + math.Mod(i*53+ms*.0035*(1+float64(m.i%3)*.4), 150))
+		return pose{box: box(x, m.y, 26, 1), x: x, y: m.y, level: 5}
 	default: // door
 		return pose{box: box(325, 161, 14, 13), level: level(.18 + .14*math.Sin(ms*.004) + .1*math.Sin(ms*.0071))}
 	}
@@ -180,8 +202,16 @@ func (m *mover) draw(p *pen, at pose) {
 			sway := round(1.4 * math.Sin(float64(at.n)*.12+float64(k*2)))
 			p.rect(x+k*13%29+sway, y+(k*7+m.i*3)%17, size, size, ink, strength)
 		}
-	case smoke:
+	case smoke, breath:
 		p.rect(x, y, 2, 2, ink, at.level)
+	case eyes:
+		p.rect(m.x, m.y, 1, 1, ink, at.level)
+		p.rect(m.x+3, m.y, 1, 1, ink, at.level)
+	case cabin:
+		p.rect(273, 165, 4, 4, ink, at.level)
+		p.rect(279, 165, 3, 4, ink, at.level)
+	case drift:
+		p.rect(x, y, 26, 1, ink, at.level)
 	case window:
 		p.rect(m.x, m.y, 2, 3, m.inks[1-at.n], full)
 	case boat:

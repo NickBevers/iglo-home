@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/NickBevers/iglo-home/internal/display"
 )
 
 func fakeClient(t *testing.T, script string, handoff func(func() error) error) *Client {
@@ -131,7 +133,7 @@ exit 29
 		defer func() { events = append(events, "acquire") }()
 		return run()
 	})
-	err := client.Play(t.Context(), App{Name: "--game; $literal"})
+	err := client.Play(t.Context(), App{Name: "--game; $literal"}, display.Picture{})
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 29 {
 		t.Fatalf("Play = %v. Want exit status 29", err)
@@ -157,7 +159,7 @@ func TestMissingMoonlightKeepsDisplay(t *testing.T) {
 	if _, err := client.Apps(t.Context()); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("Apps = %v. Want ErrUnavailable", err)
 	}
-	if err := client.Play(t.Context(), App{Name: "Steam"}); !errors.Is(err, ErrUnavailable) {
+	if err := client.Play(t.Context(), App{Name: "Steam"}, display.Picture{}); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("Play = %v. Want ErrUnavailable", err)
 	}
 }
@@ -173,7 +175,7 @@ func TestPlayCancellationReacquires(t *testing.T) {
 		return run()
 	})
 	done := make(chan error, 1)
-	go func() { done <- client.Play(ctx, App{Name: "Steam"}) }()
+	go func() { done <- client.Play(ctx, App{Name: "Steam"}, display.Picture{}) }()
 	<-released
 	if _, err := client.Apps(t.Context()); !errors.Is(err, ErrBusy) {
 		t.Fatalf("overlapping Apps = %v. Want ErrBusy", err)

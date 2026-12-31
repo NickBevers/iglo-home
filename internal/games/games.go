@@ -201,8 +201,8 @@ func (c *Client) Pair(ctx context.Context) error {
 
 // Play gives the selected game the screen until Moonlight exits. The native
 // client displays connection and stream errors on the TV.
-func (c *Client) Play(ctx context.Context, app App) error {
-	return c.stream(ctx, c.options.Host, app, display.Picture{})
+func (c *Client) Play(ctx context.Context, app App, picture display.Picture) error {
+	return c.stream(ctx, c.options.Host, app, picture)
 }
 
 // PlayGame is Play for a game that the catalog has prepared.

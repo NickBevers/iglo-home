@@ -65,6 +65,25 @@ func failed(t testing.TB) View {
 	return view
 }
 
+func wolfApps(count int) View {
+	frame := gamescene.Page
+	if count > theme.GameTilesShown {
+		frame = gamescene.Grid
+	}
+	view := View{State: &State{Subject: &Subject{Title: "Wolf apps", Console: "Wolf apps", Look: gamescene.LookOf(gamescene.Ridge, frame)}, Apps: true}, Section: "Games", Settings: true, Now: evening, Animated: true}
+	for i := range count {
+		view.Items = append(view.Items, Item{Name: fmt.Sprint([]string{"Steam ", "Living room computer with a keyboard ", "EmulationStation", "Kodi"}[i%4], i), Action: "Start"})
+	}
+	return view
+}
+
+func words(steps ...string) View {
+	view := wolfApps(1)
+	view.State = &State{Subject: view.Subject, Words: &Words{Meta: "Wolf apps", Heading: "Pair this TV with Wolf", Text: "You do this once.", Steps: steps},
+		Items: []Item{{gamescene.ArrowIcon, "Show the PIN", "", "Show the PIN", ""}}}
+	return view
+}
+
 func question(t testing.TB) View {
 	view := points(t, 8)
 	view.At, view.Notice = 6, ""
@@ -154,10 +173,13 @@ func TestChangesMatchAFullPage(t *testing.T) {
 		"last":     leaving(last, theme.GameStartSteps),
 		"cards":    {page, page.on(1), page.on(2), page.on(5), page.on(4), page.on(3), page.on(0), header(page, AtSettings), header(page, AtHome), page},
 		"event":    {event, event.on(1), event.on(0)},
+		"words":    {words("One", "Two"), header(words("One", "Two"), AtHome), words("One", "Two")},
 		"problem":  {problem, problem.on(1), header(problem, AtHome), problem},
 		"dialog":   {question(t).on(0), question(t).on(1), question(t).on(0)},
 	}
-	for name, from := range map[string]View{"list": list, "failed list": failed} {
+	stopped := wolfApps(20)
+	stopped.Problem = &Problem{Headline: "The app stopped by itself", Text: "Moonlight ended with an error."}
+	for name, from := range map[string]View{"list": list, "failed list": failed, "apps": wolfApps(5), "one app": wolfApps(1), "grid of apps": wolfApps(23), "apps, stopped": stopped} {
 		for i := range from.Items {
 			from = from.on(i)
 			flows[name] = append(flows[name], from)
@@ -463,6 +485,9 @@ func TestHints(t *testing.T) {
 		"card":     {page.on(3), "Arrows Move, OK Open, Back Return"},
 		"opening":  {opening, "Back Return"},
 		"starting": {starting, "Back Cancel"},
+		"apps":     {wolfApps(5), "Left and Right Browse, OK Start, Back Return"},
+		"grid":     {wolfApps(8), "Arrows Browse, OK Start, Back Return"},
+		"words":    {words(), "OK Show the PIN, Back Return"},
 		"problem":  {failed(t), "Left and Right Move, OK Try again, Back To the game"},
 		"way out":  {onlyOne, "OK Back to the game, Back Return"},
 		"list":     {list, "Up and Down Move, OK Continue, Back Return"},
@@ -495,7 +520,7 @@ func TestStartNeverJumps(t *testing.T) {
 }
 
 func TestIdleFramesNeedNoMemory(t *testing.T) {
-	for name, view := range map[string]View{"cards": cards(t), "list": points(t, 8)} {
+	for name, view := range map[string]View{"cards": cards(t), "list": points(t, 8), "apps": wolfApps(5), "grid": wolfApps(20), "words": words("One")} {
 		s, stage, dst := newScreen(t)
 		s.Draw(dst, stage, view)
 		if n := testing.AllocsPerRun(60, func() {

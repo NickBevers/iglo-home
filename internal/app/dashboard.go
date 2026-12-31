@@ -22,6 +22,7 @@ type dashboardSources struct {
 	films        *films
 	music        *music.Client
 	musicVideo   musicVideoPlayer
+	gamesOpening func() *catalogPage // without a library
 }
 
 type dashboardFilms struct {
