@@ -58,6 +58,13 @@ func points(t testing.TB, count int) View {
 	return view
 }
 
+func failed(t testing.TB) View {
+	view := cards(t)
+	view.State = &State{Subject: view.Subject, Problem: &Problem{Headline: "The games service does not answer", Text: "Check that gaming is on in Iglo-OS. Then try again.", Back: "To the game"},
+		Items: []Item{{gamescene.RefreshIcon, "Try again", "Start it once more", "Try again", ""}, {gamescene.StartIcon, "Back to the game", "Choose another start", "Back to the game", ""}}}
+	return view
+}
+
 func question(t testing.TB) View {
 	view := points(t, 8)
 	view.At, view.Notice = 6, ""
@@ -123,7 +130,7 @@ func leaving(view View, steps int) (all []View) {
 // A move must end up the same as a full page and report all that it touched.
 func TestChangesMatchAFullPage(t *testing.T) {
 	header := func(v View, h Header) View { v.Header = h; return v }
-	page, list := cards(t), points(t, 9)
+	page, list, problem := cards(t), points(t, 9), failed(t)
 	failed := list
 	failed.Notice = strings.Repeat("The save could not be used. ", 4)
 	event := page
@@ -147,6 +154,7 @@ func TestChangesMatchAFullPage(t *testing.T) {
 		"last":     leaving(last, theme.GameStartSteps),
 		"cards":    {page, page.on(1), page.on(2), page.on(5), page.on(4), page.on(3), page.on(0), header(page, AtSettings), header(page, AtHome), page},
 		"event":    {event, event.on(1), event.on(0)},
+		"problem":  {problem, problem.on(1), header(problem, AtHome), problem},
 		"dialog":   {question(t).on(0), question(t).on(1), question(t).on(0)},
 	}
 	for name, from := range map[string]View{"list": list, "failed list": failed} {
@@ -367,6 +375,25 @@ func TestLongTextsStayInTheirArea(t *testing.T) {
 	}
 }
 
+// A long title leaves room for the longest problem above its cards.
+func TestProblemFitsAboveTheCards(t *testing.T) {
+	view := failed(t)
+	subject, state := *view.Subject, *view.State
+	subject.Title = strings.Repeat("Lighthouse keepers ", 9)
+	state.Subject = &subject
+	state.Problem = &Problem{}
+	view.State = &state
+	s, stage, dst := newScreen(t)
+	s.Draw(dst, stage, view)
+	state.Problem = &Problem{Headline: strings.Repeat("Jungle problem ", 9), Text: strings.Repeat("quite long advice ", 20)}
+	full := image.NewRGBA(tv)
+	s.Draw(full, stage, view)
+	area := image.Rect(theme.Left-theme.GameTilePad, theme.EventMetaY, theme.Left+theme.EventTextWidth, view.place(0).Min.Y)
+	if n := strays(dst, full, []image.Rectangle{area}); n > 0 {
+		t.Errorf("%d pixels outside", n)
+	}
+}
+
 // Every answer of the service has to be readable in full.
 func TestLongErrorsFitTheDialog(t *testing.T) {
 	s, _, _ := newScreen(t)
@@ -424,7 +451,10 @@ func TestHints(t *testing.T) {
 	settings.Header, home.Header = AtSettings, AtHome
 	starting := page
 	starting.Starting = Pressed
-	one := points(t, 1)
+	one, onlyOne := points(t, 1), failed(t)
+	alone := *onlyOne.State
+	alone.Items = alone.Items[1:]
+	onlyOne.State = &alone
 	for name, test := range map[string]struct {
 		view View
 		want string
@@ -433,6 +463,8 @@ func TestHints(t *testing.T) {
 		"card":     {page.on(3), "Arrows Move, OK Open, Back Return"},
 		"opening":  {opening, "Back Return"},
 		"starting": {starting, "Back Cancel"},
+		"problem":  {failed(t), "Left and Right Move, OK Try again, Back To the game"},
+		"way out":  {onlyOne, "OK Back to the game, Back Return"},
 		"list":     {list, "Up and Down Move, OK Continue, Back Return"},
 		"one row":  {one, "OK Continue, Back Return"},
 		"none":     {points(t, 0), "Back Return"},

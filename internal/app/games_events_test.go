@@ -467,18 +467,24 @@ func (r extrasRun) finish() {
 func TestGameCheckpointLaunch(t *testing.T) {
 	f := testExtras()
 	f.checkpoints = []games.Checkpoint{{ID: "c", Kind: "auto", Created: testNow, Compatible: true}}
-	r := startExtras(t, f)
+	r := startVisit(t, f, f, visitOptions{})
+	r.rest()
 	r.page(input.OK)
 	r.expect("checkpoints")
 	// Start has the focus. The page loads again after each launch.
 	r.page(input.OK)
 	r.expect("launch g auto ", "checkpoints")
-	r.move(input.Right)
+	r.startCard(inGame)
+	r.rest()
+	r.tap(input.Right)
 	r.page(input.OK) // the checkpoints
 	r.expect("checkpoints")
+	r.rest()
 	for range 2 {
 		r.page(input.OK)
 		r.expect("launch g auto c", "checkpoints")
+		r.focusOnRow(0)
+		r.rest()
 	}
 	r.page(input.Back)
 	r.expect("checkpoints")
@@ -826,31 +832,6 @@ func TestGameTileNeedsFreshOK(t *testing.T) {
 	}
 }
 
-func TestGameLaunchErrorSurvivesReload(t *testing.T) {
-	f := testExtras()
-	f.busy = new(atomic.Bool)
-	f.busy.Store(true)
-	r := startExtras(t, f)
-	r.page(input.OK)
-	r.expect("checkpoints")
-	notice := func() []byte {
-		return r.screen.Snapshot(image.Rect(theme.Left, theme.EventMetaY, theme.Left+theme.EventTextWidth, theme.GamePageCards)).Pix
-	}
-	plain := notice()
-	r.page(input.OK) // the launch, and then the page loads again
-	r.expect("launch g auto ", "checkpoints")
-	if bytes.Equal(notice(), plain) {
-		t.Fatal("the launch error is gone")
-	}
-	f.busy.Store(false)
-	r.page(input.OK) // Starting takes the place of the error
-	r.frame()
-	r.expect("launch g auto ", "checkpoints")
-	if !bytes.Equal(notice(), plain) {
-		t.Fatal("the old launch error stays")
-	}
-}
-
 func TestGameRestoreHoldsBack(t *testing.T) {
 	f := testExtras()
 	f.backups = []games.SaveBackup{{ID: "b", Created: testNow, Reason: "event"}}
@@ -1083,8 +1064,15 @@ func TestGameListShowsNoOldLaunchError(t *testing.T) {
 	plain := notice()
 	r.page(input.OK)
 	r.expect("checkpoints")
-	r.page(input.OK) // Start fails
-	r.expect("launch g auto ", "checkpoints")
+	r.actions <- input.Action{Kind: input.OK} // Start fails
+	r.expect("launch g auto ")
+	r.quiet()
+	r.actions <- input.Action{Kind: input.Back}
+	r.expect("checkpoints")
+	r.quiet()
+	for len(r.screen.fullFrames) > 0 {
+		<-r.screen.fullFrames
+	}
 	r.press(input.Action{Kind: input.Back})
 	if !bytes.Equal(notice(), plain) {
 		t.Fatal("the launch error follows to the list")
@@ -1095,6 +1083,10 @@ func TestGameListShowsNoOldLaunchError(t *testing.T) {
 	r.expect("checkpoints")
 	r.page(input.OK) // Start
 	r.expect("launch g auto ", "checkpoints")
+	r.quiet()
+	for len(r.screen.fullFrames) > 0 {
+		<-r.screen.fullFrames
+	}
 	r.back(1)
 	if !bytes.Equal(notice(), plain) {
 		t.Fatal("the old launch error stays")

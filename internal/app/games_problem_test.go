@@ -12,7 +12,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
-	"github.com/NickBevers/iglo-home/internal/theme"
 )
 
 // raw is what no page may show.
@@ -71,8 +70,8 @@ func moonlight(t *testing.T, script string) *games.Client {
 
 func TestStreamWithoutPictureSaysSo(t *testing.T) {
 	for name, tc := range map[string]struct{ script, says string }{
-		"refused": {"echo 'Host returned error: secret' >&2\n", "The picture did not come."},
-		"crash":   {"exit 3\n", "The game stopped by itself."},
+		"refused": {"echo 'Host returned error: secret' >&2\n", "The picture did not come"},
+		"crash":   {"exit 3\n", "The game stopped by itself"},
 		"fine":    {"echo 'Quit event received' >&2\n", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -83,13 +82,14 @@ func TestStreamWithoutPictureSaysSo(t *testing.T) {
 			r.page(input.OK)
 			r.expect("checkpoints")
 			r.page(input.OK)
-			r.expect("launch g auto ", "checkpoints")
+			r.expect("launch g auto ")
 			r.rest()
-			for _, headline := range []string{"The picture did not come.", "The game stopped by itself."} {
-				if got := r.writtenAt(theme.EventMetaY, theme.GamePageCards, theme.Left, theme.Pending, headline); got != (tc.says == headline) {
+			for _, headline := range []string{"The picture did not come", "The game stopped by itself"} {
+				if got := r.problem(headline); got != (tc.says == headline) {
 					t.Errorf("%q on the page is %v", headline, got)
 				}
 			}
+			r.actions <- input.Action{Kind: input.Back}
 			r.finishAll()
 		})
 	}

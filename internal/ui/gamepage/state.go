@@ -38,6 +38,12 @@ type Dialog struct {
 	Buttons             []string // empty while a change is on its way
 }
 
+// Problem says why a game did not start. The items are what to do about it.
+type Problem struct {
+	Headline, Text string
+	Back           string // where Back leads, in the hint
+}
+
 type State struct {
 	*Subject
 	EventSave bool   // the page is about the event save
@@ -45,7 +51,8 @@ type State struct {
 	Detail    string
 	Items     []Item
 	Dialog    *Dialog
-	At        int // the item under a dialog, or the one that is opening
+	Problem   *Problem // in place of what else the page says
+	At        int      // the item under a dialog, or the one that is opening
 	// Version names the file on the page of the game, and Versions counts them.
 	// Both make a button below the title, which comes after the items.
 	Version, Versions string

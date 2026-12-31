@@ -6,13 +6,16 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/games"
+	"github.com/NickBevers/iglo-home/internal/ui/gamepage"
+	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 )
 
 // remedy is what the player can do about a problem.
 type remedy int
 
 const (
-	tryAgain remedy = iota
+	noRemedy remedy = iota
+	tryAgain
 	toGame
 	toGames
 	fromSave
@@ -107,4 +110,38 @@ func tell(err error, known []knownProblem, other problem) error {
 	}
 	other.cause = err
 	return &other
+}
+
+var remedyItems = map[remedy]gamepage.Item{
+	tryAgain:    {Icon: gamescene.RefreshIcon, Name: "Try again", Detail: "Start it once more"},
+	toGame:      {Icon: gamescene.StartIcon, Name: "Back to the game", Detail: "Choose another start"},
+	toGames:     {Name: "Other games", Detail: "Back to the list"}, // with the icon of the console
+	fromSave:    {Icon: gamescene.StartIcon, Name: "Start from your save", Detail: "Your in-game save"},
+	otherPoints: {Icon: gamescene.CheckpointsIcon, Name: "Other checkpoints", Detail: "Back to the list"},
+}
+
+// problemPage tells why a game did not start. It stands over the page of that
+// start, which is the one that Back returns to.
+func (p *gamePage) problemPage(told *problem, start *gameStart) catalogPage {
+	state := gamepage.State{Subject: p.Subject, EventSave: p.EventSave, Problem: &gamepage.Problem{Headline: told.headline, Text: told.text, Back: "To the game"}}
+	if p.listed() {
+		state.Problem.Back = "To the checkpoints"
+	}
+	page := catalogPage{game: &gamePage{State: state, visit: p.visit}}
+	for _, fix := range told.remedies {
+		item, known := remedyItems[fix]
+		if !known {
+			continue
+		}
+		switch {
+		case fix == toGames:
+			item.Icon = p.Look.Place.Icon()
+		case fix == fromSave && p.EventSave:
+			item.Detail = "The event save"
+		}
+		item.Action = item.Name
+		page.putStart(item.Name, item, start)
+		page.entries[len(page.entries)-1].remedy = fix
+	}
+	return page
 }

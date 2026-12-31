@@ -273,19 +273,24 @@ func TestFailedEventLaunchNeverStartsMainSave(t *testing.T) {
 			down.Store(true)
 			r.page(input.OK) // the page of the event save
 			r.expect("checkpoints event")
-			for range 2 {
-				r.page(input.OK) // fails, and the page loads again
-				r.expect("launch g auto  event", "checkpoints event")
+			key := func(kind input.Kind, calls ...string) {
+				r.quiet()
+				r.actions <- input.Action{Kind: kind}
+				r.expect(calls...)
 			}
-			r.page(input.Back)
-			r.expect("checkpoints")
-			r.page(input.OK) // Event save kept the focus
-			r.expect("checkpoints event")
-			r.page(input.OK)
-			r.expect("launch g auto  event", "checkpoints event")
-			r.page(input.Back)
-			r.expect("checkpoints")
-			r.back(1)
+			for range 2 {
+				key(input.OK, "launch g auto  event") // fails, and Try again gets the focus
+			}
+			key(input.Back, "checkpoints event")
+			key(input.OK, "launch g auto  event")
+			key(input.Back, "checkpoints event")
+			key(input.Back, "checkpoints")
+			key(input.OK, "checkpoints event") // Event save kept the focus
+			key(input.OK, "launch g auto  event")
+			key(input.Back, "checkpoints event")
+			key(input.Back, "checkpoints")
+			key(input.Back)
+			r.quiet()
 			r.finish()
 		})
 	}
@@ -546,8 +551,12 @@ func TestFailedGameLoadsTheLatestCheckpoint(t *testing.T) {
 	r.move(input.Right)
 	r.page(input.OK) // the checkpoints
 	r.expect("checkpoints")
-	r.page(input.OK) // Latest checkpoint
-	r.expect("launch g auto old", "checkpoints")
+	r.actions <- input.Action{Kind: input.OK} // Latest checkpoint
+	r.expect("launch g auto old")
+	r.quiet()
+	r.actions <- input.Action{Kind: input.Back} // from the error
+	r.expect("checkpoints")
+	r.quiet()
 	r.actions <- input.Action{Kind: input.OK}
-	r.expect("launch g auto new", "checkpoints")
+	r.expect("launch g auto new")
 }

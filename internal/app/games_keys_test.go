@@ -167,7 +167,7 @@ func TestKeysAroundAnAnswer(t *testing.T) {
 		"checkpoints, other row":  {func(r eventRun) { r.page(ok); r.rest() }, []input.Kind{right, ok}, newer, []input.Kind{down, ok}, "", "", "launch g auto p2"},
 		"checkpoints, row gone":   {func(r eventRun) { r.page(ok); r.rest() }, []input.Kind{right, ok}, gone, []input.Kind{down, ok}, "", "", "launch g auto p1"},
 		"checkpoints, no answer":  {func(r eventRun) { r.page(ok); r.rest() }, []input.Kind{right, ok}, fails, []input.Kind{ok}, "", "", ""},
-		"after a game, same":      {func(r eventRun) { r.page(ok); r.rest(); toPoints(r) }, []input.Kind{ok}, nil, []input.Kind{down, ok}, "", "launch g auto p2", "launch g auto p2"},
+		"after a game, same":      {func(r eventRun) { r.page(ok); r.rest(); toPoints(r) }, []input.Kind{ok}, nil, []input.Kind{down, ok}, "", "", "launch g auto p2"}, // the first picture has no rows
 		"after a game, newer":     {func(r eventRun) { r.page(ok); r.rest(); toPoints(r) }, []input.Kind{ok}, newer, []input.Kind{ok}, "", "", "launch g auto p0"},
 		"focus falls to Start":    {func(r eventRun) { r.page(ok); r.rest(); toPoints(r) }, []input.Kind{input.Back}, fails, []input.Kind{ok}, "", "", start},
 		"backups, same":           {func(r eventRun) { r.page(ok); r.rest(); r.tap(down, right) }, []input.Kind{ok}, nil, []input.Kind{ok}, "", "asks", "asks"},
@@ -598,18 +598,15 @@ func TestUpToTheHeaderPassesNewCards(t *testing.T) {
 	assertReceived(t, opened, "settings")
 }
 
-// reloads returns to the checkpoints after a game, while they load again. The
+// reloads opens the checkpoints that the page knew, while they load again. The
 // answer comes with the function that it gives back.
 func (r eventRun) reloads(f liveGame, points ...games.Checkpoint) (answer func()) {
 	r.page(input.OK)
 	r.rest()
 	r.tap(input.Right)
-	r.turn(input.OK)
-	r.rest()
 	hold := make(chan struct{})
 	f.set(func(s *liveState) { s.hold = hold })
 	r.turn(input.OK)
-	r.expect("launch g auto p1")
 	r.rest()
 	return func() {
 		f.set(func(s *liveState) { s.points, s.hold = points, nil })
@@ -632,7 +629,7 @@ func startWithSettings(t *testing.T, f liveGame) (eventRun, chan string) {
 	}}), opened
 }
 
-// The old rows can be browsed after a game. A start waits for the new ones.
+// The old rows can be browsed. A start waits for the new ones.
 func TestBrowseWhileCheckpointsReload(t *testing.T) {
 	f := testLive()
 	r, opened := startWithSettings(t, f)

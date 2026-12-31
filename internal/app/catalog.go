@@ -88,6 +88,7 @@ type catalogEntry struct {
 	keepPage   bool
 	drawer     bool
 	start      *gameStart // instead of run, so that the page stays
+	remedy     remedy     // for the start that failed
 	reload     bool
 	tab        bool
 	replace    bool
@@ -706,13 +707,45 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	// startGame keeps the page on screen while the service prepares the session.
 	startGame := func(start *gameStart) error {
 		route := current()
-		before, told := gamePageView(), route.failed != ""
-		route.failed = ""
+		before, told := gamePageView(), route.failed != "" || route.said != ""
+		route.failed, route.said = "", ""
 		launching = begin(ctx, start, animationEnabled())
 		if told {
 			return paint()
 		}
 		return present(pageScreen.DrawChange(c.frame, before, gamePageView())...)
+	}
+
+	// solve does what the player chose about a start that failed.
+	solve := func(fix remedy, start *gameStart) error {
+		if fix == otherPoints {
+			return pop()
+		}
+		// Under the problem is the page of the start, and that can be a list.
+		at := len(routes) - 1
+		if fix != tryAgain {
+			for at > 1 && !routes[at-1].page.cards() {
+				at--
+			}
+		}
+		switch fix {
+		case toGame:
+			routes = routes[:at+1]
+			return pop()
+		case toGames:
+			for at > 1 && routes[at-1].page.game != nil {
+				at--
+			}
+			routes = routes[:at+1]
+			return pop()
+		case fromSave:
+			routes[at-1].focus = 0
+			start = routes[at-1].page.entries[0].start
+		}
+		routes, header = routes[:at], headerNone
+		// The other cards were not on screen, so they do not leave now.
+		launching = begin(ctx, start, false)
+		return paint()
 	}
 
 	// ended goes on after a command. left says that the catalogue closes.
@@ -766,6 +799,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return false, false, err
 			}
 			return false, false, nil
+		}
+		var told *problem
+		if entry.start != nil && errors.As(err, &told) && ctx.Err() == nil {
+			cancelLoad()
+			pending, refreshing, header = nil, false, headerNone
+			routes = append(routes, catalogRoute{page: route.page.game.problemPage(told, entry.start)})
+			return false, false, uncover()
 		}
 		route.failed = ""
 		if err == nil && entry.start != nil {
@@ -857,7 +897,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return false, err
 			}
 		case reply := <-launching.reply():
-			game := launching
+			game, start := launching, launching.gameStart
 			game.timer.Stop()
 			// A key pressed before the reply still counts.
 			for len(c.actions) > 0 && reply.err == nil {
@@ -891,7 +931,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				current().returned = err == nil || errors.Is(err, errToGame)
 			}
 			launching = nil
-			if left, home, err := ended(catalogEntry{start: &gameStart{}}, tell(err, startProblems, strangeAnswer)); left || err != nil {
+			if left, home, err := ended(catalogEntry{start: start}, tell(err, startProblems, strangeAnswer)); left || err != nil {
 				return home, err
 			}
 		case <-backdropAt:
@@ -2034,6 +2074,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							}
 						}
 					} else if action.Kind == input.OK && !(entry.fresh && action.Repeat) && (entry.run != nil || entry.play != nil || entry.start != nil) {
+						if entry.remedy != noRemedy {
+							if err := solve(entry.remedy, entry.start); err != nil {
+								return false, err
+							}
+							continue
+						}
 						if entry.start != nil {
 							if err := startGame(entry.start); err != nil {
 								return false, err

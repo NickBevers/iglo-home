@@ -20,6 +20,22 @@ func (r eventRun) headed(name string) bool {
 		theme.GamePageCards, theme.GamePageCards+theme.EventCardHeight, theme.Left+theme.EventCardTextLeft, theme.Text, name)
 }
 
+// problem looks for the headline on the page of a start that failed.
+func (r eventRun) problem(headline string) bool {
+	bold, err := text.NewBold()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return written(bold, theme.GameProblemSize, r.screen.Snapshot(image.Rect(0, 0, theme.Width, theme.Height)),
+		theme.EventMetaY, theme.GamePageCards+theme.GamePageRow, theme.Left, theme.Pending, headline)
+}
+
+func (r eventRun) waitProblem(headline string) {
+	r.t.Helper()
+	waitFor(r.t, headline, func() bool { return r.problem(headline) })
+	r.tap()
+}
+
 func (r eventRun) detailed(detail string) bool {
 	return r.writtenAt(theme.GamePageCards, theme.GamePageCards+theme.EventCardHeight, theme.Left+theme.EventCardTextLeft, theme.EventMuted, detail)
 }

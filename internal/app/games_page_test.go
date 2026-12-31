@@ -492,33 +492,6 @@ func (r eventRun) finishAll() {
 	r.left(true)
 }
 
-func TestCheckpointClearsTheErrorOfStart(t *testing.T) {
-	f := fullExtras()
-	f.busy = new(atomic.Bool)
-	r := startVisit(t, f, f, visitOptions{})
-	r.page(input.OK)
-	r.expect("checkpoints")
-	text := image.Rect(theme.Left, theme.EventMetaY, theme.Left+theme.EventTextWidth, theme.GamePageCards)
-	plain := r.screen.Snapshot(text)
-	f.busy.Store(true)
-	r.page(input.OK)
-	r.expect("launch g auto ", "checkpoints")
-	if slices.Equal(r.screen.Snapshot(text).Pix, plain.Pix) {
-		t.Fatal("no error")
-	}
-	f.busy.Store(false)
-	r.tap(input.Right)
-	r.page(input.OK)
-	r.expect("checkpoints")
-	r.page(input.OK)
-	r.expect("launch g auto a", "checkpoints")
-	r.page(input.Back)
-	r.expect("checkpoints")
-	if !slices.Equal(r.screen.Snapshot(text).Pix, plain.Pix) {
-		t.Error("the old error came back")
-	}
-}
-
 // The page says that the game starts before the service answers. A second OK
 // asks for nothing, and Back still cancels.
 func TestStartingShowsAtOnce(t *testing.T) {
@@ -663,6 +636,7 @@ func TestNextStartFollowsTheLast(t *testing.T) {
 	if took := time.Since(began); took > releaseLimit/2 {
 		t.Error("the page came back after", took)
 	}
+	r.startCard(inGame)
 	r.ok()
 	r.quiet() // it says Starting
 	r.page(input.Back)

@@ -37,6 +37,13 @@ const (
 	GameStartSteps = 4    // in which the other cards leave the one that starts
 	GameCardHeld   = 0.45 // of the accent, on the edge of a card that needs no key
 
+	GameProblemGap      = 78 // from the title to why the game did not start
+	GameProblemSize     = 42
+	GameProblemLead     = 50
+	GameProblemText     = 54
+	GameProblemTextSize = 32
+	GameProblemTextLead = 42
+
 	GameQuietHeight = 64
 	GameQuietRadius = 18
 	GameQuietIcon   = 34

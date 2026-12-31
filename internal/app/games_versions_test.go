@@ -168,10 +168,15 @@ func TestSavesAfterAGameAreNotKnown(t *testing.T) {
 	r.card(noSave)
 	r.rest()
 	hold := make(chan struct{})
-	f.change(func(s *groupState) { s.holdFile = hold })
+	f.change(func(s *groupState) { s.holdFile, s.failFile = hold, errOffline })
 	r.ok()
 	r.expect("launch all0 auto ")
-	r.card("Looking for your save")
+	r.card("Looking at your saves")
+	r.tap(input.Up, input.OK) // nothing of that is on screen
+	close(hold)
+	r.card("Your saves could not be read")
+	hold = make(chan struct{})
+	f.change(func(s *groupState) { s.holdFile, s.failFile = hold, nil })
 	r.tap(input.Up)
 	r.turn(input.OK)
 	r.rest()
@@ -195,17 +200,19 @@ func TestSavesAfterAGameAreNotKnown(t *testing.T) {
 	r.left(true)
 }
 
-// The lookup after a game ends early, and must take no cards from the page.
-func TestBackFromVersionsAfterAGame(t *testing.T) {
+// The lookup on the way back from a list ends early, and must take no cards from the page.
+func TestBackFromVersionsDuringALookup(t *testing.T) {
 	f := versionsFixture(fileVersions("USA", "Europe"))
 	f.checkpoints = fullExtras().checkpoints
 	r := startVersions(t, f)
 	r.card(noSave)
 	r.rest()
+	r.tap(input.Right)
+	r.turn(input.OK) // the checkpoints
+	r.rest()
 	hold := make(chan struct{})
 	f.change(func(s *groupState) { s.holdPoints = hold })
-	r.ok()
-	r.expect("launch all0 auto ")
+	r.turn(input.Back)
 	r.rest()
 	r.tap(input.Up)
 	for range 2 {

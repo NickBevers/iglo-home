@@ -182,7 +182,7 @@ func (v *View) place(index int) image.Rectangle {
 	// The main save can get a second row with the answer of the service. Start
 	// has its place for that from the beginning, so it never jumps.
 	top := theme.GamePageCards + index/theme.GamePageColumns*theme.GamePageRow
-	if v.EventSave {
+	if v.EventSave || v.Problem != nil {
 		top += theme.GamePageRow
 	}
 	at := image.Pt(theme.Left+index%theme.GamePageColumns*(theme.EventCardWidth+theme.EventCardGap), top)
@@ -218,6 +218,11 @@ func (s *Screen) drawGame(dst *image.RGBA, view *View) {
 		s.hero.Bold.Draw(dst, image.Pt(theme.Left, y+i*lead), size, theme.Text, line)
 	}
 	y += (len(lines) - 1) * lead
+	if view.Problem != nil {
+		s.drawProblem(dst, y+theme.GameProblemGap, view.Problem)
+		s.drawArt(dst, view)
+		return
+	}
 	y += detailGap(view, len(lines))
 	if view.HasVersions() {
 		s.drawVersion(dst, view)
@@ -240,6 +245,19 @@ func (s *Screen) drawGame(dst *image.RGBA, view *View) {
 		}
 	}
 	s.drawArt(dst, view)
+}
+
+func (s *Screen) drawProblem(dst *image.RGBA, y int, problem *Problem) {
+	for i, line := range hero.Wrap(s.hero.Bold, theme.GameProblemSize, theme.EventTextWidth, 2, problem.Headline) {
+		if i > 0 {
+			y += theme.GameProblemLead
+		}
+		s.hero.Bold.Draw(dst, image.Pt(theme.Left, y), theme.GameProblemSize, theme.Pending, line)
+	}
+	y += theme.GameProblemText
+	for i, line := range hero.Wrap(s.hero.Regular, theme.GameProblemTextSize, theme.EventTextWidth, 2, problem.Text) {
+		s.hero.Regular.Draw(dst, image.Pt(theme.Left, y+i*theme.GameProblemTextLead), theme.GameProblemTextSize, theme.EventNote, line)
+	}
 }
 
 // detailGap is from the last line of the title to the line under it.
@@ -519,6 +537,9 @@ func keys(view *View) []hints.Hint {
 	case len(view.Items) == 0 || view.Opening:
 		return []hints.Hint{back}
 	}
+	if view.Problem != nil && len(view.Items) > 1 {
+		back.Action = view.Problem.Back
+	}
 	if view.onVersions() {
 		return []hints.Hint{{Key: "OK", Action: "Choose a version"}, {Key: "Down", Action: view.Items[0].Name}, back}
 	}
@@ -527,6 +548,8 @@ func keys(view *View) []hints.Hint {
 		move := hints.Hint{Key: "Arrows", Action: "Move"}
 		if view.List != "" {
 			move.Key = "Up and Down"
+		} else if view.Problem != nil {
+			move.Key = "Left and Right"
 		}
 		all = append(all, move)
 	}
