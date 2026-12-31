@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"image"
 	"io"
 	"slices"
@@ -31,10 +32,24 @@ func (g gameLibrary) search(system string) catalogEntry {
 		scope = allConsoles
 	}
 	page := catalogPage{title: "Search", gameScope: scope, gameHome: &gamehome.State{},
-		search: func(query string) catalogLoader { return g.list(system, query, "") }}
+		search: func(query string) catalogLoader { return g.find(system, query) }}
 	entry := link("Search", "", func(context.Context) (catalogPage, error) { return page, nil })
 	entry.opening = &page
 	return entry
+}
+
+// find looks in all categories, and in the other names that the service knows.
+// An older service finds files by their name.
+func (g gameLibrary) find(system, query string) catalogLoader {
+	return func(ctx context.Context) (catalogPage, error) {
+		if _, ok := g.catalog.(games.VersionCatalog); ok {
+			page, err := g.games(gameList{system: system, query: query})(ctx)
+			if !errors.Is(err, games.ErrNoRoute) {
+				return page, err
+			}
+		}
+		return g.list(system, query, "")(ctx)
+	}
 }
 
 // console opens the list of a console, and shows its name and scene meanwhile.
@@ -61,7 +76,7 @@ func (g gameLibrary) addGames(page *catalogPage, matches []games.Game, row gameh
 	}
 	for _, game := range matches {
 		title := game.Title
-		if row == gamehome.Matches && game.FullTitle != "" {
+		if row == gamehome.Matches && game.FullTitle != "" && game.Versions == 0 {
 			title = game.FullTitle
 		}
 		detail := g.labels[game.SystemID]
@@ -135,8 +150,12 @@ func (g gameLibrary) games(l gameList) catalogLoader {
 		}
 		g.addGames(&page, results.Games, row, nil)
 		if l.query != "" {
-			for i := range page.gameHome.Rows[row] {
-				page.gameHome.Rows[row][i].Note = "Search: " + l.query
+			for i, game := range results.Games {
+				note := "Search: " + l.query
+				if game.Versions > 1 {
+					note = fmt.Sprintf("%d versions", game.Versions)
+				}
+				page.gameHome.Rows[row][i].Note = note
 			}
 		}
 		if page.restart = restart; restart {
