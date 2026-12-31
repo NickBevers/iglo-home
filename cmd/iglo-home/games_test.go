@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net/http/httptest"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/NickBevers/iglo-home/internal/config"
+	"github.com/NickBevers/iglo-home/internal/display"
 	imagedisplay "github.com/NickBevers/iglo-home/internal/display/image"
 	"github.com/NickBevers/iglo-home/internal/games"
 )
@@ -51,13 +53,16 @@ esac
 			direct = "wolf:47989"
 		}
 		t.Setenv("CATALOG_HOST", direct)
-		if err := options.Games.Pair(t.Context()); err != nil {
+		if err := options.Games.Pair(t.Context(), games.WolfHost); err != nil {
 			t.Fatal(err)
 		}
-		if err := options.Games.Play(t.Context(), games.App{Name: "Steam"}); err != nil {
+		if _, err := options.Games.Paired(t.Context(), games.WolfHost); err != nil {
 			t.Fatal(err)
 		}
-		if err := options.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, "Game", nil); err != nil {
+		if err := options.Games.Play(t.Context(), games.App{Name: "Steam"}, display.Picture{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := options.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, display.Picture{}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -105,13 +110,31 @@ func TestOptionalGameCatalog(t *testing.T) {
 	if err != nil || direct.Games == nil || direct.Games.HasWolfApps() || direct.GameCatalog == nil {
 		t.Fatalf("direct games setup failed: %v", err)
 	}
-	if err := direct.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, "Game", nil); err != nil {
+	if err := direct.Games.PlayGame(t.Context(), games.App{Name: "Game session"}, display.Picture{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(token, 0644); err != nil {
-		t.Fatal(err)
+	// A token file that others can read is never used, and one that is not there
+	// leaves the rest of the TV alone.
+	for name, spoil := range map[string]func() error{
+		"public":  func() error { return os.Chmod(token, 0644) },
+		"empty":   func() error { return errors.Join(os.WriteFile(token, nil, 0600), os.Chmod(token, 0600)) },
+		"missing": func() error { return os.Remove(token) },
+		"unset":   func() error { cfg.Games.TokenFile = ""; return nil },
+	} {
+		if err := errors.Join(os.WriteFile(token, []byte("tv-secret\n"), 0600), os.Chmod(token, 0600), spoil()); err != nil {
+			t.Fatal(err)
+		}
+		locked, err := appOptions(imagedisplay.New(), cfg, "", "web", false)
+		if err != nil || locked.GameCatalog != (games.Locked{}) {
+			t.Fatalf("%s token: %v, %T", name, err, locked.GameCatalog)
+		}
+		if _, err := locked.GameCatalog.Systems(t.Context()); !errors.Is(err, games.ErrTVToken) || !errors.Is(err, games.ErrNoToken) {
+			t.Errorf("%s token: %v", name, err)
+		}
+		cfg.Games.TokenFile = token
 	}
-	if _, err := appOptions(nil, cfg, "", "web", false); err == nil {
-		t.Fatal("accepted a public token file")
+	cfg.Games.URL = "http://games.example"
+	if _, err := appOptions(imagedisplay.New(), cfg, "", "web", false); err == nil {
+		t.Error("a wrong address hides behind the missing token")
 	}
 }

@@ -30,6 +30,7 @@ const (
 	petal   = own + 1 // bridge
 	lamp    = own + 4 // bridge
 	warm    = own + 4 // igloo
+	rock    = own + 1 // ridge
 )
 
 type (
@@ -49,6 +50,7 @@ var places = [Places]place{
 	Harbour:   {&theme.GameHarbour, paintHarbour, moveHarbour},
 	Bridge:    {&theme.GameBridge, paintBridge, moveBridge},
 	Igloo:     {&theme.GameIgloo, paintIgloo, moveIgloo},
+	Ridge:     {&theme.GameRidge, paintRidge, moveRidge},
 }
 
 func (p *painter) dusk(c *palette, a, b, e float64) {

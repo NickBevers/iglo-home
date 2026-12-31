@@ -141,6 +141,16 @@ func (r eventRun) rest() {
 	r.tap()
 }
 
+// rowsBack waits until the checkpoints replace "Welcome back", which has a row in
+// focus too but takes no OK.
+func (r eventRun) rowsBack() {
+	r.t.Helper()
+	waitFor(r.t, "the end of the return", func() bool {
+		return !r.writtenAt(theme.GameListTop, theme.Height, theme.Left+theme.GameListTextLeft, theme.EventMuted, "Welcome back")
+	})
+	r.rest()
+}
+
 // A key can come before an answer, while that is on its way to the screen, or
 // after it. An OK only ever means what the player saw.
 func TestKeysAroundAnAnswer(t *testing.T) {
@@ -167,7 +177,7 @@ func TestKeysAroundAnAnswer(t *testing.T) {
 		"checkpoints, other row":  {func(r eventRun) { r.page(ok); r.rest() }, []input.Kind{right, ok}, newer, []input.Kind{down, ok}, "", "", "launch g auto p2"},
 		"checkpoints, row gone":   {func(r eventRun) { r.page(ok); r.rest() }, []input.Kind{right, ok}, gone, []input.Kind{down, ok}, "", "", "launch g auto p1"},
 		"checkpoints, no answer":  {func(r eventRun) { r.page(ok); r.rest() }, []input.Kind{right, ok}, fails, []input.Kind{ok}, "", "", ""},
-		"after a game, same":      {func(r eventRun) { r.page(ok); r.rest(); toPoints(r) }, []input.Kind{ok}, nil, []input.Kind{down, ok}, "", "launch g auto p2", "launch g auto p2"},
+		"after a game, same":      {func(r eventRun) { r.page(ok); r.rest(); toPoints(r) }, []input.Kind{ok}, nil, []input.Kind{down, ok}, "", "", "launch g auto p2"}, // the first picture has no rows
 		"after a game, newer":     {func(r eventRun) { r.page(ok); r.rest(); toPoints(r) }, []input.Kind{ok}, newer, []input.Kind{ok}, "", "", "launch g auto p0"},
 		"focus falls to Start":    {func(r eventRun) { r.page(ok); r.rest(); toPoints(r) }, []input.Kind{input.Back}, fails, []input.Kind{ok}, "", "", start},
 		"backups, same":           {func(r eventRun) { r.page(ok); r.rest(); r.tap(down, right) }, []input.Kind{ok}, nil, []input.Kind{ok}, "", "asks", "asks"},
@@ -214,7 +224,7 @@ func TestKeysAroundAnAnswer(t *testing.T) {
 				case 2:
 					answer()
 					r.frame()
-					r.rest()
+					r.rowsBack()
 					send()
 				}
 				switch want {
@@ -246,8 +256,12 @@ func (r eventRun) asks() bool {
 }
 
 func focusedAt(screen *image.RGBA, top, height int) bool {
+	return focusedFrom(screen, theme.Left, top, height)
+}
+
+func focusedFrom(screen *image.RGBA, left, top, height int) bool {
 	accent := gamescene.LookOf(gamescene.PlaceOf("gba"), gamescene.Page).Palette[theme.GameAccent]
-	at := screen.RGBAAt(theme.Left, top+height/2)
+	at := screen.RGBAAt(left, top+height/2)
 	return at.R == accent.R && at.G == accent.G && at.B == accent.B
 }
 
@@ -258,12 +272,26 @@ type okPress struct {
 }
 
 // saw says that the player had the focus on what a launch started. After a quick
-// arrow the focus follows later, but the thing itself was there.
-func (p okPress) saw(fonts *text.Fonts, launch string) bool {
+// arrow the focus follows later, but the thing itself was there. After a problem
+// that is the launch before, or the save that this one belongs to.
+func (p okPress) saw(fonts *text.Fonts, launch, before string) bool {
 	screen := p.screen
 	focused := func(top, height int) bool { return p.moved || focusedAt(screen, top, height) }
 	save, _ := strings.CutPrefix(launch, "launch g auto ")
 	point, event := strings.CutSuffix(save, " event")
+	offers := func(detail string) bool {
+		top := theme.GamePageCards + theme.GamePageRow
+		for _, left := range []int{theme.Left, theme.Left + theme.EventCardWidth + theme.EventCardGap} {
+			if written(fonts, theme.MinText, screen, top+theme.EventCardHeight/2, top+theme.EventCardHeight, left+theme.EventCardTextLeft, theme.EventMuted, detail) {
+				return p.moved || focusedFrom(screen, left, top, theme.EventCardHeight)
+			}
+		}
+		return false
+	}
+	if before == launch && offers("Start it once more") ||
+		point == "" && !event && offers("Your in-game save") || point == "" && event && offers("The event save") {
+		return true
+	}
 	if point == "" {
 		top, says := theme.GamePageCards, "From your in-game save"
 		if event {
@@ -290,7 +318,7 @@ func (p okPress) saw(fonts *text.Fonts, launch string) bool {
 func TestAnyOrderOfKeysAndAnswers(t *testing.T) {
 	var launches atomic.Int32
 	t.Run("seeds", func(t *testing.T) {
-		for seed := range uint64(6) {
+		for seed := range uint64(12) {
 			t.Run(fmt.Sprint(seed), func(t *testing.T) { t.Parallel(); launches.Add(int32(anyOrder(t, seed, 40))) })
 		}
 	})
@@ -327,7 +355,8 @@ func anyOrder(t *testing.T, seed uint64, steps int) (launches int) {
 		return r
 	}
 	r, last := begin(), 100
-	var log []string // for a failure
+	var log []string  // for a failure
+	var before string // the launch before
 	var pressed []okPress
 	var waiting []input.Action
 	var hold chan struct{}
@@ -345,11 +374,11 @@ func anyOrder(t *testing.T, seed uint64, steps int) (launches int) {
 				continue
 			}
 			// A later OK can start the next game.
-			at := slices.IndexFunc(pressed, func(ok okPress) bool { return ok.saw(fonts, call) })
+			at := slices.IndexFunc(pressed, func(ok okPress) bool { return ok.saw(fonts, call, before) })
 			if at < 0 {
 				t.Fatalf("%q was not under the focus at any of %d OKs\n%s", call, len(pressed), strings.Join(log, "\n"))
 			}
-			launches, pressed = launches+1, pressed[at+1:]
+			launches, pressed, before = launches+1, pressed[at+1:], call
 		}
 	}
 	// The loop takes the second of these only after it has drawn the keys before.
@@ -425,6 +454,8 @@ func anyOrder(t *testing.T, seed uint64, steps int) (launches int) {
 			}
 		case step < 12 && random.IntN(2) == 0:
 			press(input.Back)
+		case step < 13 && random.IntN(2) == 0:
+			press([]input.Kind{input.Home, input.Stop, input.Back}[random.IntN(3)])
 		case step < 14:
 			flush()
 		case step < 15 && hold == nil:
@@ -432,14 +463,15 @@ func anyOrder(t *testing.T, seed uint64, steps int) (launches int) {
 			f.set(func(s *liveState) { s.hold = hold })
 		case step < 18:
 			last--
-			kind, lose, busy := random.IntN(4), random.IntN(5) == 0, random.IntN(5) == 0
+			kind, lose, busy := random.IntN(4), random.IntN(5) == 0, random.IntN(3) == 0
+			failure := []error{games.ErrSessionBusy, games.ErrCatalogOffline, games.ErrCheckpointMissing, games.ErrCheckpointOld, games.ErrGameMissing}[random.IntN(5)]
 			f.set(func(s *liveState) {
 				s.err, s.starts = nil, nil
 				if lose {
 					s.err = games.ErrHostOffline
 				}
 				if busy {
-					s.starts = games.ErrSessionBusy
+					s.starts = failure
 				}
 				switch kind {
 				case 0:
@@ -598,18 +630,15 @@ func TestUpToTheHeaderPassesNewCards(t *testing.T) {
 	assertReceived(t, opened, "settings")
 }
 
-// reloads returns to the checkpoints after a game, while they load again. The
+// reloads opens the checkpoints that the page knew, while they load again. The
 // answer comes with the function that it gives back.
 func (r eventRun) reloads(f liveGame, points ...games.Checkpoint) (answer func()) {
 	r.page(input.OK)
 	r.rest()
 	r.tap(input.Right)
-	r.turn(input.OK)
-	r.rest()
 	hold := make(chan struct{})
 	f.set(func(s *liveState) { s.hold = hold })
 	r.turn(input.OK)
-	r.expect("launch g auto p1")
 	r.rest()
 	return func() {
 		f.set(func(s *liveState) { s.points, s.hold = points, nil })
@@ -632,7 +661,7 @@ func startWithSettings(t *testing.T, f liveGame) (eventRun, chan string) {
 	}}), opened
 }
 
-// The old rows can be browsed after a game. A start waits for the new ones.
+// The old rows can be browsed. A start waits for the new ones.
 func TestBrowseWhileCheckpointsReload(t *testing.T) {
 	f := testLive()
 	r, opened := startWithSettings(t, f)

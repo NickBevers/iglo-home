@@ -8,6 +8,7 @@ import (
 
 type playbackDisplay interface {
 	display.HDRDisplay
+	display.ReturnDisplay
 	PlaybackMode(float64) (mode, device, connector string)
 }
 
@@ -65,4 +66,8 @@ func (s *playbackScreen) ReleaseHDRFrame(frame *image.RGBA, signal display.HDRSi
 
 func (s *playbackScreen) UpdateReleasedFrame(frame *image.RGBA) {
 	s.output.UpdateReleasedFrame(frame)
+}
+
+func (s *playbackScreen) PresentHidden(frame *image.RGBA, regions ...image.Rectangle) {
+	s.output.PresentHidden(frame, regions...)
 }

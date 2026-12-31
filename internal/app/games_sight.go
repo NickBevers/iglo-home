@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
-	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 	"github.com/NickBevers/iglo-home/internal/ui/gamepage"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
@@ -205,7 +204,7 @@ func (s *sight) step(r *catalogRoute, key input.Kind, held bool) time.Time {
 	// arrow can take more than one step.
 	next := r.focus + 1
 	if key == input.Down && game.List == "" && game.Dialog == nil {
-		next = r.focus + theme.GamePageColumns
+		next = r.focus + game.Columns()
 	}
 	ready := s.ready()
 	if held || (key == input.Right || key == input.Down) && to != next {

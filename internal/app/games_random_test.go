@@ -111,7 +111,7 @@ func (f lateFixture) ChooseVersion(_ context.Context, id string) error {
 func (p okPress) sawFile(fonts, bold *text.Fonts, call string) bool {
 	words := strings.Fields(call)
 	if len(words) > 3 { // from a checkpoint, and those are the same for each file
-		return p.saw(fonts, strings.Replace(call, words[1], "g", 1))
+		return p.saw(fonts, strings.Replace(call, words[1], "g", 1), "")
 	}
 	called := "Called File " + words[1]
 	if words[0] == "launch" {

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"image"
@@ -293,22 +292,6 @@ func (r *catalogRoute) addMore(next catalogPage, err error) {
 	}
 }
 
-func (g gamesScreen) launch(ctx context.Context, actions <-chan input.Action, game games.Game, artwork image.Image, options games.LaunchOptions) error {
-	if g.client == nil {
-		return errors.New("Set up Moonlight and a Wolf host to play games.")
-	}
-	launch, ready, err := g.prepare(ctx, actions, game.ID, options)
-	if !ready {
-		return err
-	}
-	// The service releases unused requests and leaves claimed sessions alone.
-	// The page must not wait for that. The next start does.
-	defer func() { go g.release(ctx, launch.ID) }()
-	return withMoonlight(ctx, actions, false, func(session context.Context) error {
-		return g.client.PlayGame(session, games.App{Name: launch.App}, game.Title, artwork)
-	})
-}
-
 func (g gamesScreen) release(ctx context.Context, launchID string) {
 	defer g.turn.leave()
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), releaseLimit)
@@ -320,6 +303,9 @@ const (
 	// prepareLimit is the catalog client's own request timeout.
 	prepareLimit = 15 * time.Second
 	releaseLimit = 3 * time.Second
+	// quitLimit is for a reservation still on its way and the cancel after it. It
+	// stays far below the 90 seconds that systemd waits by default.
+	quitLimit = prepareLimit + releaseLimit
 )
 
 // gameTurn lets one game follow another. A start holds it from before its
@@ -346,77 +332,5 @@ func (t gameTurn) take(ctx context.Context) error {
 func (t gameTurn) leave() {
 	if t != nil {
 		<-t
-	}
-}
-
-// settle waits for a cancel that still runs when the app ends.
-func (t gameTurn) settle() {
-	ctx, stop := context.WithTimeout(context.Background(), releaseLimit)
-	defer stop()
-	_ = t.take(ctx)
-}
-
-type prepared struct {
-	launch games.Launch
-	err    error
-}
-
-// prepare reserves the session. The stream has not taken the screen yet, so
-// Back still cancels, as Home and Stop do. ready says to go on and stream.
-func (g gamesScreen) prepare(ctx context.Context, actions <-chan input.Action, id string, options games.LaunchOptions) (games.Launch, bool, error) {
-	done := make(chan prepared, 1)
-	waiting, stop := context.WithCancel(ctx)
-	defer stop()
-	// A cancelled request can still reserve the session, and its ID would be
-	// lost. So the request outlives the page, and only the wait for it ends.
-	go func() {
-		if err := g.turn.take(waiting); err != nil {
-			done <- prepared{err: err}
-			return
-		}
-		request, cancel := context.WithTimeout(context.WithoutCancel(ctx), prepareLimit)
-		defer cancel()
-		launch, err := g.catalog.Prepare(request, id, rand.Text(), options)
-		if err != nil {
-			g.turn.leave()
-		}
-		done <- prepared{launch, err}
-	}()
-	abandon := func(home bool) (games.Launch, bool, error) {
-		go func() {
-			if reply := <-done; reply.err == nil {
-				g.release(ctx, reply.launch.ID)
-			}
-		}()
-		if home {
-			return games.Launch{}, false, errReturnHome
-		}
-		return games.Launch{}, false, nil
-	}
-	stops := func(action input.Action) bool {
-		// The controller mode button does not end a game, also before it starts.
-		if action.Kind == input.Home {
-			return action.Source != input.ControllerMode
-		}
-		return action.Kind == input.Back || action.Kind == input.Stop
-	}
-	for {
-		select {
-		case <-ctx.Done():
-			return abandon(false)
-		case action, open := <-actions:
-			if !open || stops(action) {
-				return abandon(action.Kind == input.Home)
-			}
-		case reply := <-done:
-			// A key pressed before the reply still counts.
-			for len(actions) > 0 {
-				if action := <-actions; stops(action) {
-					done <- reply
-					return abandon(action.Kind == input.Home)
-				}
-			}
-			return reply.launch, reply.err == nil, reply.err
-		}
 	}
 }

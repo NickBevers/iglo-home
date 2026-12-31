@@ -38,6 +38,22 @@ type Dialog struct {
 	Buttons             []string // empty while a change is on its way
 }
 
+// Problem says why a game did not start. The items are what to do about it.
+type Problem struct {
+	Headline, Text string
+	Back           string // where Back leads, in the hint
+}
+
+// Words is a page of text, such as the steps to pair.
+type Words struct {
+	Meta, Heading, Text string
+	More                string // in small letters
+	Steps               []string
+	Dots                bool   // the steps are choices, in no order
+	Waits               bool   // for the Wolf apps, and Text comes when that takes long
+	Back                string // what Back does, when that is not Return
+}
+
 type State struct {
 	*Subject
 	EventSave bool   // the page is about the event save
@@ -45,7 +61,10 @@ type State struct {
 	Detail    string
 	Items     []Item
 	Dialog    *Dialog
-	At        int // the item under a dialog, or the one that is opening
+	Problem   *Problem // in place of what else the page says
+	Apps      bool     // the items are Wolf apps, in one row or a grid
+	Words     *Words   // a page that tells something, with a button at most
+	At        int      // the item under a dialog, or the one that is opening
 	// Version names the file on the page of the game, and Versions counts them.
 	// Both make a button below the title, which comes after the items.
 	Version, Versions string
@@ -72,7 +91,10 @@ type View struct {
 	Focus    int  // an item, or a button of the dialog
 	First    int  // the first row of a list on screen
 	Opening  bool // At opens, and only Back works
-	Starting bool // the focused item starts the game, and only Back works
+	Starting Start
+	Waited   int    // 1 when a load takes a moment, 2 when it takes long
+	Step     int    // how far the other items have left, up to theme.GameStartSteps
+	Said     string // what just happened, in place of the detail
 	Section  string
 	Notice   string // an error, which says what to do
 	Header   Header
@@ -90,13 +112,66 @@ func (v *View) selected() int {
 	return v.Focus
 }
 
-// item is what the page shows of one. The one that starts says so.
+// Start is how far the focused item is with its game. That item stays on screen
+// and says so, and the others leave.
+type Start int
+
+const (
+	NotStarting Start = iota
+	Pressed
+	Preparing // it takes a moment
+	Closing   // the game before it still has to go
+	Slow
+	Handover // the last picture before Moonlight has the screen
+	Returned // the first one after it
+)
+
+var startWords = [...]struct{ name, detail string }{
+	Pressed:   {"Starting", ""},
+	Preparing: {"Getting your game ready", ""},
+	Closing:   {"Closing the last game first", "Yours is next"},
+	Slow:      {"This takes longer than usual", "You can wait, or press Back"},
+	Handover:  {"The picture is coming", "Moonlight opens the game"},
+	Returned:  {"Welcome back", "Looking at your saves"},
+}
+
+// item is what the page shows of one. A row keeps its name, which tells the
+// checkpoints apart.
 func (v *View) item(index int) Item {
 	item := v.Items[index]
-	if v.Starting && index == v.selected() {
-		item.Detail = "Starting"
+	if v.Starting == NotStarting || index != v.selected() {
+		return item
+	}
+	words := startWords[v.Starting]
+	if v.List != "" {
+		item.Detail = words.name
+		return item
+	}
+	if item.Name = words.name; words.detail != "" {
+		item.Detail = words.detail
 	}
 	return item
+}
+
+// stays says that an item is still on screen while another one starts.
+func (v *View) stays(index int) bool {
+	if v.Starting == NotStarting || index == v.selected() {
+		return true
+	}
+	if v.List != "" {
+		away := max(index-v.selected(), v.selected()-index)
+		return away <= theme.GameStartSteps-v.Step && v.Step < theme.GameStartSteps
+	}
+	leaves := theme.GamePageColumns - index%theme.GamePageColumns
+	if index >= theme.GamePageColumns {
+		leaves = 1 // the second row goes first
+	}
+	return v.Step < leaves
+}
+
+// alone says that only the item that starts is left.
+func (v *View) alone() bool {
+	return v.Starting != NotStarting && v.Step >= theme.GameStartSteps
 }
 
 // onVersions says that the button with the version has the focus.
@@ -110,6 +185,11 @@ func (v *View) accent() color.RGBA { return color.RGBA(v.Look.Palette[theme.Game
 
 // Reveal scrolls a list as far as the selection needs.
 func (v *View) Reveal() {
+	if v.Apps {
+		line := v.selected() / theme.GameTilesShown
+		v.First = viewport.Reveal(v.First, line, line+1, theme.GameGridRows, v.lines())
+		return
+	}
 	if at := v.selected(); v.List != "" {
 		v.First = viewport.Reveal(v.First, at, at+1, v.rows(), len(v.Items))
 	}
@@ -125,6 +205,10 @@ func (v *View) rows() int {
 
 // Shown is the part of the items on screen. Only a list can have more than fit.
 func (v *View) Shown() (first, end int) {
+	if v.Apps {
+		first = v.First * theme.GameTilesShown
+		return first, first + theme.GameGridRows*theme.GameTilesShown
+	}
 	if v.List == "" || v.Dialog != nil {
 		return 0, math.MaxInt
 	}
@@ -132,6 +216,14 @@ func (v *View) Shown() (first, end int) {
 }
 
 func (v *View) end() int { return min(v.First+v.rows(), len(v.Items)) }
+
+// Columns is how many items stand beside each other.
+func (s *State) Columns() int {
+	if s.Apps {
+		return theme.GameTilesShown
+	}
+	return theme.GamePageColumns
+}
 
 // Move gives the next position for an arrow. When it is false the arrow leads
 // up to the header.
@@ -158,22 +250,23 @@ func (s *State) Move(at int, key input.Kind) (int, bool) {
 		}
 		return at, key != input.Up
 	}
-	column, row := at%theme.GamePageColumns, at/theme.GamePageColumns
+	columns := s.Columns()
+	column, row := at%columns, at/columns
 	switch key {
 	case input.Left:
 		return at - min(1, column), true
 	case input.Right:
-		if column < theme.GamePageColumns-1 {
+		if column < columns-1 {
 			at = min(last, at+1)
 		}
 	case input.Up:
 		if row == 0 && s.HasVersions() {
 			return len(s.Items), true
 		}
-		return at - min(1, row)*theme.GamePageColumns, row > 0
+		return at - min(1, row)*columns, row > 0
 	case input.Down:
-		if row < last/theme.GamePageColumns {
-			at = min(last, at+theme.GamePageColumns)
+		if row < last/columns {
+			at = min(last, at+columns)
 		}
 	}
 	return at, true

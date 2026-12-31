@@ -33,12 +33,18 @@ const (
 	RefreshIcon
 	VersionsIcon
 	DiceIcon
+	KeyIcon
+	PadIcon
+	DeskIcon
+	GlobeIcon
+	FilmIcon
+	BrickIcon
 	icons
 )
 
 // Icon belongs to the console that lives at a place.
 func (p Place) Icon() Icon {
-	if p < 0 || p >= Places {
+	if p < 0 || p > Igloo {
 		return AppsIcon
 	}
 	return Icon(p)
@@ -93,8 +99,21 @@ var shapes = [icons][]shape{
 	ClockIcon:    {body(stroke(4.5, arc(30, 30, 22, 0, 2*math.Pi)...), stroke(4.5, point{30, 17}, point{30, 30}, point{40, 35}))},
 	RefreshIcon:  {body(stroke(6, arc(31, 31, 21, -2.45, math.Pi+.05)...), [][]point{{{5, 7}, {24, 17}, {9, 25}}})},
 	VersionsIcon: {body(frame(20, 20, 32.5, 32.5, 4.5), stroke(4.5, point{40, 10}, point{12.5, 10}, point{8.5, 11.5}, point{7.5, 15}, point{7.5, 40}))},
-	DiceIcon:     {body(frame(7.5, 7.5, 45, 45, 4.5), circle(20, 20, 4), circle(40, 20, 4), circle(30, 30, 4), circle(20, 40, 4), circle(40, 40, 4))},
-	ArrowIcon:    {body(stroke(6, point{7.5, 30}, point{50, 30}), stroke(6, point{32.5, 12.5}, point{50, 30}, point{32.5, 47.5}))},
+	KeyIcon: {body(circle(19, 30, 14), [][]point{{{30, 26}, {57, 26}, {57, 34}, {52, 34}, {52, 41}, {45, 41}, {45, 34}, {30, 34}}}),
+		detail(circle(16, 30, 5))},
+	PadIcon: {body([][]point{chain([]point{{17, 15}, {43, 15}}, curve(point{43, 15}, point{55, 15}, point{57, 29}), curve(point{59, 40}, point{60, 50}, point{52, 50}),
+		curve(point{52, 50}, point{47, 50}, point{43, 42}), []point{{17, 42}}, curve(point{17, 42}, point{13, 50}, point{8, 50}),
+		curve(point{8, 50}, point{0, 50}, point{1, 40}), curve(point{3, 29}, point{5, 15}, point{17, 15}))}),
+		detail(cross(17, 29, 2, 6), circle(41, 24, 2.8), circle(46, 30, 2.8), circle(37, 30, 2.8))},
+	DeskIcon: {body(slab(4, 8, 52, 35, 4), [][]point{{{22, 43}, {38, 43}, {41, 52}, {19, 52}}}), detail(slab(9, 13, 42, 25, 0)),
+		body(slab(13, 17, 15, 11, 0), slab(32, 22, 15, 12, 0))},
+	GlobeIcon: {body(circle(30, 30, 26)), detail(stroke(2.6, oval(30, 30, 11, 26)...), stroke(2.6, point{4, 30}, point{56, 30}),
+		stroke(2.6, point{8, 17}, point{52, 17}), stroke(2.6, point{8, 43}, point{52, 43}))},
+	FilmIcon: {body(slab(4, 11, 52, 38, 4)), detail([][]point{{{24, 20}, {41, 30}, {24, 40}}}, slab(8, 15, 5, 5, 0), slab(8, 25, 5, 5, 0), slab(8, 35, 5, 5, 0),
+		slab(47, 15, 5, 5, 0), slab(47, 25, 5, 5, 0), slab(47, 35, 5, 5, 0))},
+	BrickIcon: {body([][]point{{{30, 4}, {55, 17}, {55, 44}, {30, 57}, {5, 44}, {5, 17}}}), detail(stroke(3, point{6, 18}, point{30, 30}, point{54, 18}), stroke(3, point{30, 30}, point{30, 56}))},
+	DiceIcon:  {body(frame(7.5, 7.5, 45, 45, 4.5), circle(20, 20, 4), circle(40, 20, 4), circle(30, 30, 4), circle(20, 40, 4), circle(40, 40, 4))},
+	ArrowIcon: {body(stroke(6, point{7.5, 30}, point{50, 30}), stroke(6, point{32.5, 12.5}, point{50, 30}, point{32.5, 47.5}))},
 }
 
 func join(sets ...[][]point) (all [][]point) {
@@ -144,6 +163,14 @@ func arc(cx, cy, r, from, to float64) []point {
 		points[i] = point{cx + r*cos, cy + r*sin}
 	}
 	return points
+}
+
+// oval is a closed outline.
+func oval(cx, cy, rx, ry float64) (all []point) {
+	for _, p := range arc(0, 0, 1, 0, 2*math.Pi) {
+		all = append(all, point{cx + rx*p.x, cy + ry*p.y})
+	}
+	return all
 }
 
 func circle(x, y, r float64) [][]point { return [][]point{arc(x, y, r, 0, 2*math.Pi)} }

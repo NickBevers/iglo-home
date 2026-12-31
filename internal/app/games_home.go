@@ -37,6 +37,9 @@ func (g gamesScreen) consoles(ctx context.Context) (catalogPage, error) {
 	}
 
 	systems, err := g.catalog.Systems(ctx)
+	if errors.Is(err, games.ErrTVToken) {
+		return g.noAccess(err, true), nil
+	}
 	if err != nil || len(systems) == 0 {
 		headline := "No consoles yet"
 		if err != nil {
@@ -96,8 +99,10 @@ func (p *catalogPage) add(row gamehome.Row, entry catalogEntry, item gamehome.It
 
 func (g gameLibrary) addApps(page *catalogPage, row gamehome.Row) {
 	if g.client.HasWolfApps() {
-		page.add(row, link("Wolf apps", "", g.root), gamehome.Item{Key: "wolf", Title: "Wolf apps", Detail: "Other apps to stream",
-			Action: "Show apps", Look: gamescene.LookOf(gamescene.Igloo, gamescene.Page)})
+		entry := link("Wolf apps", "", g.wolfApps)
+		entry.opening = g.wolfWaits()
+		page.add(row, entry, gamehome.Item{Key: "wolf", Title: "Wolf apps", Detail: "Other apps to stream",
+			Action: "Show apps", Look: gamescene.LookOf(gamescene.Ridge, gamescene.Page)})
 	}
 }
 

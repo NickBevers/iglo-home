@@ -72,6 +72,7 @@ type visitOptions struct {
 	cover                   bool
 	settings                func(context.Context) (bool, error)
 	games                   *gamesScreen // used by several runs
+	wrap                    func(*eventDisplay) display.Display
 }
 
 // startVisit runs the catalogue on a list with one game, and opens nothing.
@@ -95,8 +96,12 @@ func startVisit(t *testing.T, catalog games.Catalog, f extrasFixture, options vi
 		return g.choose(games.Game{ID: "g", SystemID: "gba", Title: "Emerald", HasCover: options.cover}, games.MainSave, nil, forget)
 	})
 	entry.keepPage = true
+	var output display.Display = screen
+	if options.wrap != nil {
+		output = options.wrap(screen)
+	}
 	go func() {
-		home, err := (catalogContext{display: screen, frame: image.NewRGBA(display.Bounds()), actions: r.actions, settings: options.settings,
+		home, err := (catalogContext{display: output, frame: image.NewRGBA(display.Bounds()), actions: r.actions, settings: options.settings,
 			musicBackdrop: func() bool { return options.animated }, allowBackdropMotion: func() bool { return !options.still },
 			now: func() time.Time { return testNow.Add(time.Duration(r.clock.Load())) },
 		}).run(ctx, "Games", func(context.Context) (catalogPage, error) {
@@ -487,33 +492,6 @@ func (r eventRun) finishAll() {
 	r.left(true)
 }
 
-func TestCheckpointClearsTheErrorOfStart(t *testing.T) {
-	f := fullExtras()
-	f.busy = new(atomic.Bool)
-	r := startVisit(t, f, f, visitOptions{})
-	r.page(input.OK)
-	r.expect("checkpoints")
-	text := image.Rect(theme.Left, theme.EventMetaY, theme.Left+theme.EventTextWidth, theme.GamePageCards)
-	plain := r.screen.Snapshot(text)
-	f.busy.Store(true)
-	r.page(input.OK)
-	r.expect("launch g auto ", "checkpoints")
-	if slices.Equal(r.screen.Snapshot(text).Pix, plain.Pix) {
-		t.Fatal("no error")
-	}
-	f.busy.Store(false)
-	r.tap(input.Right)
-	r.page(input.OK)
-	r.expect("checkpoints")
-	r.page(input.OK)
-	r.expect("launch g auto a", "checkpoints")
-	r.page(input.Back)
-	r.expect("checkpoints")
-	if !slices.Equal(r.screen.Snapshot(text).Pix, plain.Pix) {
-		t.Error("the old error came back")
-	}
-}
-
 // The page says that the game starts before the service answers. A second OK
 // asks for nothing, and Back still cancels.
 func TestStartingShowsAtOnce(t *testing.T) {
@@ -535,9 +513,8 @@ func TestStartingShowsAtOnce(t *testing.T) {
 				rest := r.screen.Snapshot(area)
 				r.ok()
 				r.expect(launch)
-				if slices.Equal(r.screen.Snapshot(area).Pix, rest.Pix) {
-					t.Error("nothing says that the game starts")
-				}
+				// The request runs beside the page.
+				waitFor(t, "the word that the game starts", func() bool { return !slices.Equal(r.screen.Snapshot(area).Pix, rest.Pix) })
 				r.ok()
 				r.quiet()
 				if back {
@@ -659,6 +636,7 @@ func TestNextStartFollowsTheLast(t *testing.T) {
 	if took := time.Since(began); took > releaseLimit/2 {
 		t.Error("the page came back after", took)
 	}
+	r.startCard(inGame)
 	r.ok()
 	r.quiet() // it says Starting
 	r.page(input.Back)

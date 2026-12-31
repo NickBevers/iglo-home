@@ -86,7 +86,7 @@ card for your existing installation.
   still hands it to mpv.
 - Configure the Iglo Home phone remote. Use it to move focus and enter
   search text on the TV.
-- Pair Moonlight with Wolf if needed. Start a game, quit and confirm that
+- Pair the TV with Wolf if needed. Start a game, quit and confirm that
   the TV returns to Iglo Home.
 
 Record the two build revisions, Pi OS version, clients and audio output

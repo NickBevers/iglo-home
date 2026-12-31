@@ -20,7 +20,8 @@ const (
 	Peaks                  // Nintendo 64
 	Harbour                // GameCube
 	Bridge                 // Nintendo DS
-	Igloo                  // search, Wolf apps, errors and unknown consoles
+	Igloo                  // search, errors and unknown consoles
+	Ridge                  // Wolf apps and pairing with Wolf
 	Places
 )
 

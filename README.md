@@ -256,21 +256,29 @@ screens or closing the TV shell leaves playback running.
 
 Install Moonlight Qt and set `games.host` to the Wolf address shown under
 Gaming in Iglo-OS. To use a Moonlight executable outside your PATH, set
-`games.moonlight` to its path. Open Games on the TV. If Moonlight needs
-pairing, select **Pair Moonlight** and enter its PIN in Iglo-OS Gaming.
-Choose a game to start a 1080p60 HEVC stream. Use Moonlight’s quit
-shortcut or press Home on the remote to return to Iglo Home.
+`games.moonlight` to its path. Open Games on the TV. If Wolf does not know
+the TV yet, the page lists the steps to pair it. Select **Show the PIN**
+and type the PIN in Iglo-OS Gaming. Choose an app to start a 1080p60 HEVC
+stream. Use Moonlight’s quit shortcut or press Home on the remote to
+return to the list of apps. After a game, Home leads to the page of that
+game.
 
 To show just the console picker and search, pair the game server during
 setup and set `games.direct_host` to its address. Configure `games.url`,
 `games.ca_file` and the private `games.token_file` for the HTTPS catalog.
 Leave `games.host` out to hide Wolf apps.
 
+Without a usable token file, Iglo Home still starts. Games then says that
+this TV has no access and what to do. The file must have mode 0600.
+Restart Iglo Home after you change it.
+
 To keep Wolf apps as well, use explicit ports for both
 servers when they share an IP address. For example, set `games.host` to
 `192.168.1.10:47989` and `games.direct_host` to `192.168.1.10:48989`.
-Wolf apps and **Pair Moonlight** always use `games.host`. Catalog games
-also use that address when `games.direct_host` is omitted.
+Wolf apps always use `games.host`. Catalog games also use that address
+when `games.direct_host` is omitted. If the host of the games does not know
+the TV, a start says so and offers **Pair this TV**, which pairs with
+`games.direct_host`. That host needs its own pairing setup to be open.
 
 ## Phone remote
 

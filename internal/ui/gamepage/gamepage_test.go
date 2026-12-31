@@ -58,6 +58,32 @@ func points(t testing.TB, count int) View {
 	return view
 }
 
+func failed(t testing.TB) View {
+	view := cards(t)
+	view.State = &State{Subject: view.Subject, Problem: &Problem{Headline: "The games service does not answer", Text: "Check that gaming is on in Iglo-OS. Then try again.", Back: "To the game"},
+		Items: []Item{{gamescene.RefreshIcon, "Try again", "Start it once more", "Try again", ""}, {gamescene.StartIcon, "Back to the game", "Choose another start", "Back to the game", ""}}}
+	return view
+}
+
+func wolfApps(count int) View {
+	frame := gamescene.Page
+	if count > theme.GameTilesShown {
+		frame = gamescene.Grid
+	}
+	view := View{State: &State{Subject: &Subject{Title: "Wolf apps", Console: "Wolf apps", Look: gamescene.LookOf(gamescene.Ridge, frame)}, Apps: true}, Section: "Games", Settings: true, Now: evening, Animated: true}
+	for i := range count {
+		view.Items = append(view.Items, Item{Name: fmt.Sprint([]string{"Steam ", "Living room computer with a keyboard ", "EmulationStation", "Kodi"}[i%4], i), Action: "Start"})
+	}
+	return view
+}
+
+func words(steps ...string) View {
+	view := wolfApps(1)
+	view.State = &State{Subject: view.Subject, Words: &Words{Meta: "Wolf apps", Heading: "Pair this TV with Wolf", Text: "You do this once.", Steps: steps},
+		Items: []Item{{gamescene.ArrowIcon, "Show the PIN", "", "Show the PIN", ""}}}
+	return view
+}
+
 func question(t testing.TB) View {
 	view := points(t, 8)
 	view.At, view.Notice = 6, ""
@@ -106,10 +132,24 @@ func strays(a, b *image.RGBA, regions []image.Rectangle) (count int) {
 	return count
 }
 
+// leaving is a start in all its steps and words.
+func leaving(view View, steps int) (all []View) {
+	still := view
+	still.Starting = NotStarting
+	all = append(all, still, view)
+	for view.Step = range steps + 1 {
+		all = append(all, view)
+	}
+	for _, view.Starting = range []Start{Preparing, Closing, Slow} {
+		all = append(all, view)
+	}
+	return all
+}
+
 // A move must end up the same as a full page and report all that it touched.
 func TestChangesMatchAFullPage(t *testing.T) {
 	header := func(v View, h Header) View { v.Header = h; return v }
-	page, list := cards(t), points(t, 9)
+	page, list, problem := cards(t), points(t, 9), failed(t)
 	failed := list
 	failed.Notice = strings.Repeat("The save could not be used. ", 4)
 	event := page
@@ -118,16 +158,28 @@ func TestChangesMatchAFullPage(t *testing.T) {
 	event.State = &state
 	none := points(t, 0)
 	starts, resumes := page, list
-	starts.Starting, resumes.Starting = true, true
+	starts.Starting, resumes.Starting = Pressed, Pressed
+	last, atOnce, versions := resumes.on(8), starts, starts
+	atOnce.Step = theme.GameStartSteps
+	two := *page.State
+	two.Version, two.Versions = "Europe", "3 versions"
+	versions.State = &two
 	flows := map[string][]View{
-		"empty":   {none, header(none, AtHome), none},
-		"starts":  {page, starts, page},
-		"resumes": {list, resumes, list},
-		"cards":   {page, page.on(1), page.on(2), page.on(5), page.on(4), page.on(3), page.on(0), header(page, AtSettings), header(page, AtHome), page},
-		"event":   {event, event.on(1), event.on(0)},
-		"dialog":  {question(t).on(0), question(t).on(1), question(t).on(0)},
+		"empty":    {none, header(none, AtHome), none},
+		"starts":   leaving(starts, theme.GameStartSteps),
+		"at once":  {page, atOnce},
+		"versions": leaving(versions, theme.GameStartSteps),
+		"resumes":  leaving(resumes, theme.GameStartSteps),
+		"last":     leaving(last, theme.GameStartSteps),
+		"cards":    {page, page.on(1), page.on(2), page.on(5), page.on(4), page.on(3), page.on(0), header(page, AtSettings), header(page, AtHome), page},
+		"event":    {event, event.on(1), event.on(0)},
+		"words":    {words("One", "Two"), header(words("One", "Two"), AtHome), words("One", "Two")},
+		"problem":  {problem, problem.on(1), header(problem, AtHome), problem},
+		"dialog":   {question(t).on(0), question(t).on(1), question(t).on(0)},
 	}
-	for name, from := range map[string]View{"list": list, "failed list": failed} {
+	stopped := wolfApps(20)
+	stopped.Problem = &Problem{Headline: "The app stopped by itself", Text: "Moonlight ended with an error."}
+	for name, from := range map[string]View{"list": list, "failed list": failed, "apps": wolfApps(5), "one app": wolfApps(1), "grid of apps": wolfApps(23), "apps, stopped": stopped} {
 		for i := range from.Items {
 			from = from.on(i)
 			flows[name] = append(flows[name], from)
@@ -345,6 +397,25 @@ func TestLongTextsStayInTheirArea(t *testing.T) {
 	}
 }
 
+// A long title leaves room for the longest problem above its cards.
+func TestProblemFitsAboveTheCards(t *testing.T) {
+	view := failed(t)
+	subject, state := *view.Subject, *view.State
+	subject.Title = strings.Repeat("Lighthouse keepers ", 9)
+	state.Subject = &subject
+	state.Problem = &Problem{}
+	view.State = &state
+	s, stage, dst := newScreen(t)
+	s.Draw(dst, stage, view)
+	state.Problem = &Problem{Headline: strings.Repeat("Jungle problem ", 9), Text: strings.Repeat("quite long advice ", 20)}
+	full := image.NewRGBA(tv)
+	s.Draw(full, stage, view)
+	area := image.Rect(theme.Left-theme.GameTilePad, theme.EventMetaY, theme.Left+theme.EventTextWidth, view.place(0).Min.Y)
+	if n := strays(dst, full, []image.Rectangle{area}); n > 0 {
+		t.Errorf("%d pixels outside", n)
+	}
+}
+
 // Every answer of the service has to be readable in full.
 func TestLongErrorsFitTheDialog(t *testing.T) {
 	s, _, _ := newScreen(t)
@@ -401,8 +472,11 @@ func TestHints(t *testing.T) {
 	settings, home := page, list
 	settings.Header, home.Header = AtSettings, AtHome
 	starting := page
-	starting.Starting = true
-	one := points(t, 1)
+	starting.Starting = Pressed
+	one, onlyOne := points(t, 1), failed(t)
+	alone := *onlyOne.State
+	alone.Items = alone.Items[1:]
+	onlyOne.State = &alone
 	for name, test := range map[string]struct {
 		view View
 		want string
@@ -411,6 +485,11 @@ func TestHints(t *testing.T) {
 		"card":     {page.on(3), "Arrows Move, OK Open, Back Return"},
 		"opening":  {opening, "Back Return"},
 		"starting": {starting, "Back Cancel"},
+		"apps":     {wolfApps(5), "Left and Right Browse, OK Start, Back Return"},
+		"grid":     {wolfApps(8), "Arrows Browse, OK Start, Back Return"},
+		"words":    {words(), "OK Show the PIN, Back Return"},
+		"problem":  {failed(t), "Left and Right Move, OK Try again, Back To the game"},
+		"way out":  {onlyOne, "OK Back to the game, Back Return"},
 		"list":     {list, "Up and Down Move, OK Continue, Back Return"},
 		"one row":  {one, "OK Continue, Back Return"},
 		"none":     {points(t, 0), "Back Return"},
@@ -441,7 +520,7 @@ func TestStartNeverJumps(t *testing.T) {
 }
 
 func TestIdleFramesNeedNoMemory(t *testing.T) {
-	for name, view := range map[string]View{"cards": cards(t), "list": points(t, 8)} {
+	for name, view := range map[string]View{"cards": cards(t), "list": points(t, 8), "apps": wolfApps(5), "grid": wolfApps(20), "words": words("One")} {
 		s, stage, dst := newScreen(t)
 		s.Draw(dst, stage, view)
 		if n := testing.AllocsPerRun(60, func() {

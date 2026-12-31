@@ -84,15 +84,15 @@ func TestGameAutosaveSetting(t *testing.T) {
 			g := testGames(t, f)
 			g.autosave.enabled = test.on
 			page := lookUp(t, g, games.Game{ID: "g", SystemID: test.system})
-			starts := []catalogAction{page.entries[0].run}
+			starts := []*gameStart{page.entries[0].start}
 			resume := g.visiting(mainEntry, nil).pointsPage(games.Game{ID: "g", SystemID: test.system}, games.MainSave, f.checkpoints)
 			want := test.want
 			if test.system != "gc" {
-				starts = []catalogAction{page.entries[0].run, resume.entries[0].run}
+				starts = []*gameStart{page.entries[0].start, resume.entries[0].start}
 				want = append([]string{"checkpoints"}, want...)
 			}
 			for _, start := range starts {
-				if err := start(t.Context(), nil); err != nil {
+				if err := playNow(t.Context(), nil, start); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -105,10 +105,9 @@ func TestGameAutosaveSetting(t *testing.T) {
 
 func TestRecentEventEntry(t *testing.T) {
 	f := testHistory(eventEntry, mainEntry)
-	var titles []string
-	var covers []image.Image
-	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(title string, cover image.Image, _ func() error) error {
-		titles, covers = append(titles, title), append(covers, cover)
+	var streams int
+	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(display.Picture, func() error) error {
+		streams++
 		return nil
 	}})
 	if err != nil {
@@ -131,7 +130,10 @@ func TestRecentEventEntry(t *testing.T) {
 		if last := page.entries[len(page.entries)-1]; last.row.Title != "Remove" || last.row.Detail != "From Recently played" {
 			t.Fatal("last row", last.row.Title)
 		}
-		if err := page.entries[0].run(t.Context(), nil); err != nil {
+		if visit := page.game.visit; visit.Title != "Emerald" || visit.cover != image.Image(cover) {
+			t.Error("the page lost the title or the artwork")
+		}
+		if err := playNow(t.Context(), nil, page.entries[0].start); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -139,8 +141,8 @@ func TestRecentEventEntry(t *testing.T) {
 	if calls := f.sent(); !slices.Equal(calls, want) {
 		t.Errorf("calls %q, want %q", calls, want)
 	}
-	if !slices.Equal(titles, []string{"Emerald", "Emerald"}) || covers[0] != image.Image(cover) || covers[1] != image.Image(cover) {
-		t.Error("the stream start lost the title or the artwork", titles)
+	if streams != 2 {
+		t.Error(streams, "streams")
 	}
 	// The console list and search give the same game without the row.
 	f.eventSave = true
@@ -271,19 +273,24 @@ func TestFailedEventLaunchNeverStartsMainSave(t *testing.T) {
 			down.Store(true)
 			r.page(input.OK) // the page of the event save
 			r.expect("checkpoints event")
-			for range 2 {
-				r.page(input.OK) // fails, and the page loads again
-				r.expect("launch g auto  event", "checkpoints event")
+			key := func(kind input.Kind, calls ...string) {
+				r.quiet()
+				r.actions <- input.Action{Kind: kind}
+				r.expect(calls...)
 			}
-			r.page(input.Back)
-			r.expect("checkpoints")
-			r.page(input.OK) // Event save kept the focus
-			r.expect("checkpoints event")
-			r.page(input.OK)
-			r.expect("launch g auto  event", "checkpoints event")
-			r.page(input.Back)
-			r.expect("checkpoints")
-			r.back(1)
+			for range 2 {
+				key(input.OK, "launch g auto  event") // fails, and Try again gets the focus
+			}
+			key(input.Back, "checkpoints event")
+			key(input.OK, "launch g auto  event")
+			key(input.Back, "checkpoints event")
+			key(input.Back, "checkpoints")
+			key(input.OK, "checkpoints event") // Event save kept the focus
+			key(input.OK, "launch g auto  event")
+			key(input.Back, "checkpoints event")
+			key(input.Back, "checkpoints")
+			key(input.Back)
+			r.quiet()
 			r.finish()
 		})
 	}
@@ -314,16 +321,17 @@ func TestFailedEventCardLaunchStaysOnEventSave(t *testing.T) {
 	r.page(input.OK) // the checkpoints
 	r.expect("checkpoints event")
 	down.Store(true)
-	r.page(input.OK) // the list loads again after the game
-	r.expect("launch g auto c event", "checkpoints event")
+	key := func(kind input.Kind, calls ...string) {
+		r.quiet()
+		r.actions <- input.Action{Kind: kind}
+		r.expect(calls...)
+	}
+	key(input.OK, "launch g auto c event", "checkpoints event") // the list loads again after the game
 	// The old checkpoint may no longer be the latest, so it goes.
-	r.page(input.OK) // only Retry
-	r.expect("checkpoints event")
-	r.page(input.Back)
-	r.expect("checkpoints event")
+	key(input.OK, "checkpoints event") // only Retry
+	key(input.Back, "checkpoints event")
 	// The event save stays the one that starts.
-	r.page(input.OK)
-	r.expect("launch g auto  event", "checkpoints event")
+	key(input.OK, "launch g auto  event", "checkpoints event")
 }
 
 // namedFixture says of which game and save the checkpoints are asked.
@@ -445,10 +453,23 @@ func (coverFixture) Cover(context.Context, string) (io.ReadCloser, error) {
 	return io.NopCloser(&data), err
 }
 
+// shows looks for one colour in a frame.
+func shows(frame *image.RGBA, ink color.RGBA) bool {
+	if frame == nil {
+		return false
+	}
+	for i := 0; i < len(frame.Pix); i += 4 {
+		if frame.Pix[i] == ink.R && frame.Pix[i+1] == ink.G && frame.Pix[i+2] == ink.B {
+			return true
+		}
+	}
+	return false
+}
+
 func TestCardCoverReachesTheStream(t *testing.T) {
-	covers := make(chan image.Image, 1)
-	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(_ string, cover image.Image, _ func() error) error {
-		covers <- cover
+	covers := make(chan bool, 1)
+	client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(picture display.Picture, _ func() error) error {
+		covers <- shows(picture.Frame, color.RGBA{R: 255, A: 255})
 		return nil
 	}})
 	if err != nil {
@@ -471,8 +492,8 @@ func TestCardCoverReachesTheStream(t *testing.T) {
 	r.actions <- input.Action{Kind: input.OK} // Start
 	select {
 	case cover := <-covers:
-		if cover == nil {
-			t.Fatal("the stream start has no artwork")
+		if !cover {
+			t.Fatal("the last picture has no artwork")
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("no stream")
@@ -531,8 +552,12 @@ func TestFailedGameLoadsTheLatestCheckpoint(t *testing.T) {
 	r.move(input.Right)
 	r.page(input.OK) // the checkpoints
 	r.expect("checkpoints")
-	r.page(input.OK) // Latest checkpoint
-	r.expect("launch g auto old", "checkpoints")
+	r.actions <- input.Action{Kind: input.OK} // Latest checkpoint
+	r.expect("launch g auto old")
+	r.quiet()
+	r.actions <- input.Action{Kind: input.Back} // from the error
+	r.expect("checkpoints")
+	r.quiet()
 	r.actions <- input.Action{Kind: input.OK}
-	r.expect("launch g auto new", "checkpoints")
+	r.expect("launch g auto new")
 }

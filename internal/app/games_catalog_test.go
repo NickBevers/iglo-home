@@ -147,8 +147,8 @@ func TestRecentlyPlayed(t *testing.T) {
 	f := &recentFixture{gameFixture: gameFixture{launches: make(chan string, 3)}}
 	client, err := games.New(games.Options{
 		DirectHost: "games:48989", Executable: "true",
-		StreamHandoff: func(title string, _ image.Image, _ func() error) error {
-			f.launches <- title
+		StreamHandoff: func(display.Picture, func() error) error {
+			f.launches <- "Second"
 			return nil
 		},
 	})
@@ -197,7 +197,7 @@ func TestRecentlyPlayed(t *testing.T) {
 	if err != nil || len(choice.entries) != 2 {
 		t.Fatalf("choice page: %+v, %v", choice, err)
 	}
-	if err := choice.entries[0].run(t.Context(), nil); err != nil {
+	if err := playNow(t.Context(), nil, choice.entries[0].start); err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{"second", "Second", "prepared"} {
@@ -213,7 +213,7 @@ func TestHomeReleasesTheDirectLaunchAfterMoonlightExits(t *testing.T) {
 	f := gameFixture{launches: make(chan string, 4)}
 	client, err := games.New(games.Options{
 		DirectHost: "games:48989", Executable: path,
-		StreamHandoff: func(_ string, _ image.Image, run func() error) error {
+		StreamHandoff: func(_ display.Picture, run func() error) error {
 			f.launches <- "starting"
 			err := run()
 			f.launches <- "restored"
@@ -228,7 +228,7 @@ func TestHomeReleasesTheDirectLaunchAfterMoonlightExits(t *testing.T) {
 	actions := make(chan input.Action)
 	done := make(chan error, 1)
 	go func() {
-		done <- (gamesScreen{client: client, catalog: f}).launch(ctx, actions, games.Game{ID: "second"}, nil, games.LaunchOptions{})
+		done <- playNow(ctx, actions, plainStart(gamesScreen{client: client, catalog: f}, "second"))
 	}()
 	assertReceived(t, f.launches, "second")
 	assertReceived(t, f.launches, "starting")
@@ -240,7 +240,7 @@ func TestHomeReleasesTheDirectLaunchAfterMoonlightExits(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the game stopped processing inputs")
 	}
-	if err := <-done; !errors.Is(err, errReturnHome) {
+	if err := <-done; !errors.Is(err, errToGame) {
 		t.Fatalf("Home: %v", err)
 	}
 	assertReceived(t, f.launches, "restored")
@@ -251,8 +251,8 @@ func TestGamesReturnToTileAndSearch(t *testing.T) {
 	f := gameFixture{queries: make(chan string, 10), launches: make(chan string, 20)}
 	client, err := games.New(games.Options{
 		Host: "wolf", Executable: "true",
-		StreamHandoff: func(title string, _ image.Image, _ func() error) error {
-			f.launches <- title
+		StreamHandoff: func(display.Picture, func() error) error {
+			f.launches <- "Second"
 			return nil
 		},
 	})

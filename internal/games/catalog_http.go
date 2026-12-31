@@ -17,14 +17,18 @@ import (
 )
 
 var (
-	ErrTVToken            = errors.New("Check the TV token for games")
+	ErrTVToken = errors.New("Check the TV token for games")
+	// ErrNoToken is a TV without a token it can use.
+	ErrNoToken            = errors.New("games.token_file must supply a TV token")
 	ErrCoverMissing       = errors.New("No game cover is available")
 	ErrRecentUnavailable  = errors.New("Recently played is unavailable")
 	ErrSessionBusy        = errors.New("A game session is already in use")
 	ErrGameMissing        = errors.New("This game is no longer available")
 	ErrUnsupportedConsole = errors.New("This console cannot launch games yet")
 	ErrCoreMissing        = errors.New("The emulator for this console is missing")
-	errCatalogOffline     = errors.New("Cannot reach the games service")
+	ErrCheckpointMissing  = errors.New("This checkpoint is no longer available")
+	ErrCheckpointOld      = errors.New("This checkpoint needs a different emulator version")
+	ErrCatalogOffline     = errors.New("Cannot reach the games service")
 	errCatalogResponse    = errors.New("Invalid reply from the games service")
 
 	// ErrNoRoute is an older catalog, which answers a plain 404.
@@ -43,8 +47,8 @@ var catalogErrors = map[string]error{
 	"unsupported_console":      ErrUnsupportedConsole,
 	"core_missing":             ErrCoreMissing,
 	"checkpoints_unavailable":  errors.New("Checkpoints are not available"),
-	"checkpoint_missing":       errors.New("This checkpoint is no longer available"),
-	"core_mismatch":            errors.New("This checkpoint needs a different emulator version"),
+	"checkpoint_missing":       ErrCheckpointMissing,
+	"core_mismatch":            ErrCheckpointOld,
 	"checkpoint_limit":         errors.New("There are too many checkpoints for this game"),
 	"event_applied":            errors.New("This save already has this gift"),
 	"event_missing":            errors.New("This event is no longer available"),
@@ -74,13 +78,13 @@ func NewCatalog(origin, token, caFile string) (Catalog, error) {
 		(u.Path != "" && u.Path != "/") || strings.ContainsAny(origin, "?#") {
 		return nil, errors.New("games.url must be an HTTPS origin")
 	}
-	if token == "" || strings.IndexFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) >= 0 {
-		return nil, errors.New("games.token_file must supply a TV token")
-	}
 	roots := x509.NewCertPool()
 	pem, err := os.ReadFile(caFile)
 	if err != nil || !roots.AppendCertsFromPEM(pem) {
 		return nil, errors.New("games.ca_file must supply a PEM certificate")
+	}
+	if token == "" || strings.IndexFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) >= 0 {
+		return nil, ErrNoToken
 	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots}
@@ -105,10 +109,10 @@ func (c *catalogClient) request(ctx context.Context, method, path string, body i
 	}
 	res, err := c.client.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if stopped := stoppedBy(ctx); stopped != nil {
+			return nil, stopped
 		}
-		return nil, errCatalogOffline
+		return nil, ErrCatalogOffline
 	}
 	if res.StatusCode >= 200 && res.StatusCode < 300 {
 		return res, nil
@@ -118,7 +122,7 @@ func (c *catalogClient) request(ctx context.Context, method, path string, body i
 		return nil, ErrRecentUnavailable
 	}
 	if res.StatusCode == http.StatusServiceUnavailable && method == http.MethodDelete {
-		return nil, errCatalogOffline
+		return nil, ErrCatalogOffline
 	}
 	if res.StatusCode == http.StatusNotFound && strings.HasSuffix(path, "/cover") && method == http.MethodGet {
 		return nil, ErrCoverMissing
@@ -151,6 +155,15 @@ func (c *catalogClient) json(ctx context.Context, method, path string, body io.R
 	return decode(ctx, res, dst)
 }
 
+// stoppedBy tells a service that is too slow from a request that nobody waits
+// for any more.
+func stoppedBy(ctx context.Context) error {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return ErrCatalogOffline
+	}
+	return ctx.Err()
+}
+
 // only refuses a success that is not the one the route promises.
 func only(res *http.Response, status int) error {
 	if res.StatusCode != status {
@@ -164,8 +177,8 @@ func decode(ctx context.Context, res *http.Response, dst any) error {
 	defer res.Body.Close()
 	const limit = 1 << 20
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if stopped := stoppedBy(ctx); stopped != nil {
+		return stopped
 	}
 	if err != nil || len(data) > limit || json.Unmarshal(data, dst) != nil {
 		return errCatalogResponse
@@ -327,7 +340,7 @@ func (c *catalogClient) Cancel(ctx context.Context, id string) error {
 	}
 	path := "/launches/" + url.PathEscape(id)
 	res, err := c.request(ctx, http.MethodDelete, path, nil)
-	if errors.Is(err, errCatalogOffline) {
+	if errors.Is(err, ErrCatalogOffline) {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

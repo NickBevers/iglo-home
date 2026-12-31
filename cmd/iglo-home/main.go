@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -32,7 +33,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/lgtv"
 	"github.com/NickBevers/iglo-home/internal/mpv"
 	"github.com/NickBevers/iglo-home/internal/music"
-	"github.com/NickBevers/iglo-home/internal/ui/playback/loading"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
 
@@ -209,32 +209,25 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		}
 	}
 	if cfg.Games.URL != "" || cfg.Games.TokenFile != "" || cfg.Games.CAFile != "" {
-		token, err := config.ReadSecret(cfg.Games.TokenFile)
-		if err != nil {
-			return options, fmt.Errorf("games: %w", err)
+		token, unread := config.ReadSecret(cfg.Games.TokenFile)
+		catalog, err := games.NewCatalog(cfg.Games.URL, token, cfg.Games.CAFile)
+		if errors.Is(err, games.ErrNoToken) {
+			// Films and music still work. Games says what to do.
+			log.Printf("Games: no access: %v", cmp.Or(unread, err))
+			catalog, err = games.Locked{}, nil
 		}
-		options.GameCatalog, err = games.NewCatalog(cfg.Games.URL, token, cfg.Games.CAFile)
 		if err != nil {
 			return options, err
 		}
+		options.GameCatalog = catalog
 	}
 	if cfg.Games.Host != "" || cfg.Games.DirectHost != "" {
 		client, err := games.New(games.Options{
 			Host: cfg.Games.Host, DirectHost: cfg.Games.DirectHost,
 			Executable: cfg.Games.Moonlight, DRM: tv,
 			Handoff: func(run func() error) error { return display.WithRelease(screen, run) },
-			StreamHandoff: func(title string, artwork image.Image, run func() error) error {
-				output, ok := screen.(display.LoadingDisplay)
-				if !ok {
-					return display.WithRelease(screen, run)
-				}
-				frame, _, err := loading.New(loading.Details{
-					Title: title, Artwork: artwork, Status: "Starting game stream…", HideControls: true,
-				}, time.Now())
-				if err != nil {
-					return err
-				}
-				return display.WithLoadingFrame(output, frame, display.SDR, run)
+			StreamHandoff: func(picture display.Picture, run func() error) error {
+				return display.WithPicture(screen, picture, run)
 			},
 		})
 		if err != nil {

@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"log"
+	"sync/atomic"
 	"time"
 
+	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/games"
 	"github.com/NickBevers/iglo-home/internal/input"
 )
@@ -24,43 +26,31 @@ type gamesScreen struct {
 	visit   *gameVisit // set on the pages of one game
 }
 
-var errReturnHome = errors.New("return to home")
-
-func (g gamesScreen) root(ctx context.Context) (catalogPage, error) {
-	apps, err := g.client.Apps(ctx)
-	page := catalogPage{title: "Games"}
-	if errors.Is(err, games.ErrNotPaired) {
-		page.notice = "Start pairing here, then enter the PIN in Iglo-OS Gaming."
-		page.entries = []catalogEntry{command("Pair Moonlight", func(ctx context.Context, actions <-chan input.Action) error {
-			return withMoonlight(ctx, actions, true, g.client.Pair)
-		})}
-		return page, nil
+// settle waits at the end of the app for what a start or a list left behind.
+func (g gamesScreen) settle(limit time.Duration) {
+	ctx, stop := context.WithTimeout(context.Background(), limit)
+	defer stop()
+	if g.turn.take(ctx) == nil {
+		g.turn.leave()
 	}
-	if err != nil {
-		return page, err
-	}
-	if len(apps) == 0 {
-		page.notice = "Wolf has no apps to stream."
-		page.entries = []catalogEntry{{reload: true}}
-		page.entries[0].row.Title = "Refresh"
-		return page, nil
-	}
-	page.notice = "Choose an app to stream from Wolf."
-	for _, remote := range apps {
-		page.entries = append(page.entries, command(remote.Name, func(ctx context.Context, actions <-chan input.Action) error {
-			return withMoonlight(ctx, actions, false, func(ctx context.Context) error {
-				return g.client.Play(ctx, remote)
-			})
-		}))
-	}
-	return page, nil
+	g.client.Settle(ctx)
 }
 
-func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing bool, run func(context.Context) error) error {
+var (
+	errReturnHome = errors.New("return to home")
+	// errToGame is Home during a game. It leads to the page of that game, and
+	// from a Wolf app to the list of apps.
+	errToGame = errors.New("return to the game")
+)
+
+func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing bool, run func(session context.Context, covered func()) error) error {
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()
 	finished := make(chan error, 1)
-	go func() { finished <- run(session) }()
+	// Back ends Moonlight until there is a picture. After that it can be a key of
+	// the game.
+	var covered atomic.Bool
+	go func() { finished <- run(session, func() { covered.Store(true) }) }()
 	home := false
 	ending := false
 	for {
@@ -69,8 +59,14 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing boo
 			if !pairing && !ending {
 				log.Printf("Games: session ended without local stop, result %s", gameSessionResult(err, session.Err()))
 			}
+			if errors.Is(err, display.ErrRestore) {
+				return err // whatever ended it
+			}
 			if home && (err == nil || errors.Is(err, context.Canceled)) {
-				return errors.Join(errReturnHome, err)
+				if !pairing {
+					return errToGame
+				}
+				return errReturnHome
 			}
 			if err == context.Canceled && session.Err() != nil {
 				return nil
@@ -90,7 +86,7 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing boo
 				}
 				home, ending = true, true
 				cancel()
-			case action.Kind == input.Stop || pairing && action.Kind == input.Back:
+			case action.Kind == input.Stop || action.Kind == input.Back && (pairing || !covered.Load()):
 				if !pairing && !ending {
 					log.Printf("Games: Stop requested, input %s", action.Source)
 				}
