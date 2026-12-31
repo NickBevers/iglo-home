@@ -38,6 +38,8 @@ var catalogErrors = map[string]error{
 	"host_offline":             ErrHostOffline,
 	"session_busy":             ErrSessionBusy,
 	"game_missing":             ErrGameMissing,
+	"system_missing":           errors.New("This console is no longer available"),
+	"invalid_cursor":           ErrCursor,
 	"unsupported_console":      ErrUnsupportedConsole,
 	"core_missing":             ErrCoreMissing,
 	"checkpoints_unavailable":  errors.New("Checkpoints are not available"),
@@ -256,12 +258,14 @@ func (c *catalogClient) gamePage(ctx context.Context, path, cursor string) (Page
 		if !validID(game.ID) || !validName(game.SystemID) || !validName(game.Title) {
 			return Page{}, errCatalogResponse
 		}
-		if game.FullTitle != "" && (!validName(game.FullTitle) || len(game.FullTitle) > 255) {
+		if game.FullTitle != "" && !validFullTitle(game.FullTitle) {
 			page.Games[i].FullTitle = ""
 		}
 	}
 	return page, nil
 }
+
+func validFullTitle(title string) bool { return validName(title) && len(title) <= 255 }
 
 func validID(id string) bool { return validName(id) && id != "." && id != ".." }
 
