@@ -21,6 +21,7 @@ const (
 	DSIcon
 	SuperNintendoIcon
 	NintendoIcon
+	DiskIcon
 	AppsIcon // Wolf apps and unknown consoles
 	StartIcon
 	CheckpointsIcon
@@ -87,6 +88,8 @@ var shapes = [icons][]shape{
 			circle(44.5, 23.5, 2.9), circle(44.5, 36.5, 2.9), circle(38, 30, 2.9), circle(51, 30, 2.9))},
 	NintendoIcon: {body(slab(2, 16, 56, 28, 2)),
 		detail(cross(12.5, 31, 2.2, 6.5), slab(22, 20, 13, 3, 0), slab(22, 26, 13, 3, 0), slab(22, 32, 13, 7, 1.5), circle(42, 34, 3.6), circle(51.5, 34, 3.6))},
+	DiskIcon: {body([][]point{{{11, 4}, {46, 4}, {50, 8}, {50, 56}, {11, 56}}}),
+		detail(slab(17, 9, 27, 16, 1.5), circle(30.5, 40, 9.5)), body(circle(30.5, 40, 4), slab(20, 13, 21, 2.5, 0), slab(20, 18.5, 13, 2.5, 0))},
 	AppsIcon: {body(slab(5, 9, 50, 34, 4), stroke(4, point{20, 51}, point{40, 51})),
 		detail([][]point{{{25, 18}, {39, 26}, {25, 34}}})},
 	StartIcon: {body(circle(30, 30, 25)), detail([][]point{{{24, 18}, {43, 30}, {24, 42}}})},
