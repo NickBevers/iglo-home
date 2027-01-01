@@ -63,6 +63,8 @@ func TestStreamTellsWhyNoPictureCame(t *testing.T) {
 		"nothing":              {nil, 0, nil},
 		"a failure, then fine": {[]string{"Failed to connect to a service", video, quit}, 0, nil},
 		"search for hosts":     {[]string{"Request failed: 404 Not found"}, 0, nil},
+		"screen of SDL":        {[]string{video, quit, "SDL Error (5): Could not restore CRTC"}, 0, nil},
+		"no screen":            {[]string{"SDL Error (0): SDL_InitSubSystem(SDL_INIT_VIDEO) failed: kmsdrm not available"}, 0, ErrNoPicture},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client := fakeClient(t, logged(tc.lines...)+fmt.Sprintf("exit %d\n", tc.exit), nilHandoff)
@@ -107,37 +109,6 @@ func TestPlayerWhoStopsSeesNoError(t *testing.T) {
 	})
 	if err := client.Play(ctx, App{Name: "Steam"}, display.Picture{}); err != context.Canceled {
 		t.Fatalf("Play = %v", err)
-	}
-}
-
-func TestPairTellsWhatWentWrong(t *testing.T) {
-	unpaired := "if [ \"$1\" = list ]; then printf 'Please open Moonlight to pair before retrieving games list.\\n' >&2; exit 255; fi\n"
-	for name, tc := range map[string]struct {
-		script string
-		want   error
-	}{
-		"wrong PIN":  {unpaired + logged("Pairing with server generation: 7", "Incorrect PIN"), ErrPairRefused},
-		"refused":    {unpaired + logged("Failed pairing at stage #1"), ErrPairRefused},
-		"in use":     {unpaired + logged("Server likely already pairing"), ErrPairRefused},
-		"no host":    {unpaired + logged("Failed to connect to wolf.example"), ErrHostOffline},
-		"no answer":  {unpaired + logged("Pairing with server generation: 7") + "exec sleep 30\n", ErrPINExpired},
-		"closed":     {unpaired + logged("Pairing with server generation: 7"), ErrNotPaired},
-		"known host": {"if [ \"$1\" = list ]; then echo Steam; fi\n", nil},
-	} {
-		t.Run(name, func(t *testing.T) {
-			client := fakeClient(t, tc.script, nilHandoff)
-			client.pairLimit = 5 * time.Second
-			if tc.want == ErrPINExpired {
-				client.pairLimit = 300 * time.Millisecond
-			}
-			err := client.Pair(t.Context(), WolfHost)
-			if err == nil {
-				_, err = client.Paired(t.Context(), WolfHost)
-			}
-			if !errors.Is(err, tc.want) || (err == nil) != (tc.want == nil) {
-				t.Fatalf("Pair = %v. Want %v", err, tc.want)
-			}
-		})
 	}
 }
 
@@ -221,17 +192,99 @@ func TestStreamThatNeverComes(t *testing.T) {
 	}
 }
 
+// Nobody sees the window in which Moonlight tells what went wrong, so nobody
+// presses its OK. The start limit is too long for these to pass by it.
+func TestUnseenWindowEnds(t *testing.T) {
+	const begins, video = "00:00:00 - SDL Info (0): Compiled with SDL 2.32.4", "00:00:03 - SDL Info (0): Received first video packet after 100 ms"
+	for name, tc := range map[string]struct {
+		lines []string
+		want  error
+	}{
+		"no host":        {[]string{"qrc:/gui/CliStartStreamSegue.qml:34: Failed to connect to wolf.example"}, ErrHostOffline},
+		"not paired":     {[]string{"Computer wolf has not been paired. Please open Moonlight to pair before streaming."}, ErrNotPaired},
+		"no app":         {[]string{"Failed to find application Garden"}, ErrNoPicture},
+		"refused":        {[]string{"Host returned error: busy (Error 503)"}, ErrNoPicture},
+		"launch fails":   {[]string{`00:00:01 - Qt Warning: "launch" request failed with error: QNetworkReply::InternalServerError`}, ErrNoPicture},
+		"resume fails":   {[]string{`00:00:01 - Qt Warning: "resume" request failed with error: QNetworkReply::TimeoutError`}, ErrNoPicture},
+		"handshake":      {[]string{"00:00:01 - SDL Info (0): Starting RTSP handshake...", "00:00:02 - SDL Info (0): failed: 10060"}, ErrNoPicture},
+		"name":           {[]string{"00:00:01 - SDL Info (0): failed to resolve local addr: 101"}, ErrNoPicture},
+		"input":          {[]string{"00:00:01 - SDL Info (0): Starting input stream...", "00:00:02 - SDL Info (0): Input stream start failed: 1"}, ErrNoPicture},
+		"no video comes": {[]string{"00:00:01 - SDL Info (0): Starting input stream...", "00:00:12 - SDL Error (0): Connection terminated: -100"}, ErrNoPicture},
+		"no decoder":     {[]string{"Unable to initialize video decoder. Please check your streaming settings and try again."}, ErrNoPicture},
+		"hardware":       {[]string{"cannot be satisfied due to missing hardware decoding support on this PC"}, ErrNoPicture},
+		"codec":          {[]string{"This PC GPU lacks support for decoding your chosen codec."}, ErrNoPicture},
+		"no window":      {[]string{"00:00:02 - SDL Error (0): SDL_CreateWindow() failed: no mode"}, ErrNoPicture},
+		"lost later":     {[]string{video, "00:09:12 - SDL Error (0): Connection terminated: -1"}, nil},
+		"decoder later":  {[]string{video, "Unable to initialize video decoder. Please check your streaming settings and try again."}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			client := fakeClient(t, logged(append([]string{begins}, tc.lines...)...)+"exec sleep 30\n", nil)
+			client.failedLimit = 200 * time.Millisecond
+			began := time.Now()
+			if err := client.Play(t.Context(), App{Name: "Garden"}, display.Picture{}); err != tc.want {
+				t.Errorf("Play = %v. Want %v", err, tc.want)
+			}
+			if took := time.Since(began); took > 15*time.Second {
+				t.Error("held the screen for", took)
+			}
+		})
+	}
+}
+
+// These lines are in the log of a good start, which may be slow.
+func TestSlowStartGoesOn(t *testing.T) {
+	const begins, video = "00:00:00 - SDL Info (0): Compiled with SDL 2.32.4", "00:00:03 - SDL Info (0): Received first video packet after 100 ms"
+	for name, lines := range map[string][]string{
+		"screen of SDL":   {"00:00:01 - SDL Error (5): Could not restore CRTC"},
+		"another service": {"Failed to connect to socket /run/dbus"},
+		"other hosts":     {"Request failed: 404 Not found", `"serverinfo" request failed with error: QNetworkReply::TimeoutError`},
+		"a second window": {"SDL_CreateWindow() failed with platform flags: no mode"},
+		"soon better":     {"Failed to connect to wolf.example", video},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			client := fakeClient(t, logged(append([]string{begins}, lines...)...)+"sleep 1.5\n"+logged(video, "Quit event received")+": > \"$0.end\"\n", nil)
+			client.failedLimit = 400 * time.Millisecond
+			var covered atomic.Bool
+			err := client.Play(t.Context(), App{Name: "Garden"}, display.Picture{Covered: func() { covered.Store(true) }})
+			if err != nil || !covered.Load() {
+				t.Errorf("Play = %v, picture %v", err, covered.Load())
+			}
+			if _, err := os.Stat(client.options.Executable + ".end"); err != nil {
+				t.Error("the game was stopped")
+			}
+		})
+	}
+}
+
+// With a window the player can read what went wrong, and closes it.
+func TestWindowWaitsForItsOK(t *testing.T) {
+	client := fakeClient(t, logged("Failed to connect to wolf.example")+"sleep 1\n: > \"$0.end\"\n", nil)
+	client.options.DRM, client.failedLimit = false, 100*time.Millisecond
+	if err := client.Play(t.Context(), App{Name: "Garden"}, display.Picture{}); err != ErrHostOffline {
+		t.Errorf("Play = %v", err)
+	}
+	if _, err := os.Stat(client.options.Executable + ".end"); err != nil {
+		t.Error("the window was closed")
+	}
+}
+
 // No time limit may hide that the screen did not come back.
 func TestLimitsKeepALostScreen(t *testing.T) {
 	client := fakeClient(t, logged("00:00:00 - SDL Info (0): Compiled with SDL 2.32.4")+"exec sleep 30\n", func(run func() error) error {
 		return errors.Join(run(), display.ErrRestore)
 	})
-	client.startLimit, client.pairLimit = 300*time.Millisecond, 300*time.Millisecond
-	if err := client.Pair(t.Context(), WolfHost); !errors.Is(err, display.ErrRestore) {
-		t.Error("pair:", err)
-	}
+	client.startLimit = 300 * time.Millisecond
 	if err := client.Play(t.Context(), App{Name: "Garden"}, display.Picture{}); !errors.Is(err, display.ErrRestore) {
-		t.Error("stream:", err)
+		t.Error("late:", err)
+	}
+	client = fakeClient(t, logged("Failed to connect to wolf.example")+"exec sleep 30\n", func(run func() error) error {
+		return errors.Join(run(), display.ErrRestore)
+	})
+	client.failedLimit = 100 * time.Millisecond
+	if err := client.Play(t.Context(), App{Name: "Garden"}, display.Picture{}); !errors.Is(err, display.ErrRestore) {
+		t.Error("failed:", err)
 	}
 }
 

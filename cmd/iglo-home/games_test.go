@@ -20,7 +20,8 @@ func TestGameStreamHosts(t *testing.T) {
 	path := filepath.Join(dir, "moonlight-qt")
 	const fake = `#!/bin/sh
 case "$1" in
-    pair|list) [ "$2" = -- ] && [ "$3" = wolf:47989 ] ;;
+    pair) [ "$4" = -- ] && [ "$5" = wolf:47989 ] ;;
+    list) [ "$2" = -- ] && [ "$3" = wolf:47989 ] ;;
     stream)
         [ "$#" = 9 ] && [ "$7" = -- ] || exit 1
         case "$9" in
@@ -53,7 +54,7 @@ esac
 			direct = "wolf:47989"
 		}
 		t.Setenv("CATALOG_HOST", direct)
-		if err := options.Games.Pair(t.Context(), games.WolfHost); err != nil {
+		if err := options.Games.Pair(t.Context(), games.WolfHost, games.PairSteps{}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := options.Games.Paired(t.Context(), games.WolfHost); err != nil {

@@ -31,7 +31,8 @@ const wolfScript = `cd "$(dirname "$0")"
 echo "$*" >> calls
 case "$1" in
 list) [ -f slow ] && sleep 30; cat apps; [ -f fails ] && cat fails >&2; exit $(cat code) ;;
-pair) [ -f slow ] && exec sleep 30; [ -f pairs ] && { rm fails; echo 0 > code; }; cat pairfails >&2; exit $(cat paircode) ;;
+pair) [ -f slow ] && exec sleep 30; echo "Pairing with server generation: 7" >&2; [ -f asks ] && exec sleep 30
+	[ -f pairs ] && { rm fails; echo 0 > code; }; cat pairfails >&2; exit $(cat paircode) ;;
 stream) [ -f streamlog ] && cat streamlog >&2; [ -f stays ] && exec sleep 30; cat streamfails >&2; exit $(cat streamcode) ;;
 esac
 `
@@ -106,7 +107,7 @@ func (r wolfRun) titled(name string) bool {
 		r.t.Fatal(err)
 	}
 	screen := r.screen.Snapshot(image.Rect(0, 0, theme.Width, theme.GameTileTop))
-	for _, size := range []int{128, 112, 96, 76} {
+	for _, size := range []int{128, 112, 96, 76, 54} {
 		y := theme.EventMetaY + theme.EventTitleLead + size
 		if written(bold, size, screen, y, y+1, theme.Left, theme.Text, name) {
 			return true

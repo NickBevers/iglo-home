@@ -17,6 +17,9 @@ import (
 
 func fakeClient(t *testing.T, script string, handoff func(func() error) error) *Client {
 	t.Helper()
+	if handoff == nil {
+		handoff = nilHandoff
+	}
 	if runtime.GOOS == "windows" {
 		t.Skip("requires /bin/sh")
 	}
@@ -83,52 +86,14 @@ func TestAppsErrors(t *testing.T) {
 	}
 }
 
-func TestPairVerifiesAfterHandoff(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		want error
-	}{
-		{"paired", nil},
-		{"cancelled", ErrNotPaired},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("TEST_PAIRED", tc.name)
-			marker := filepath.Join(t.TempDir(), "menu-restored")
-			t.Setenv("TEST_RESTORED", marker)
-			client := fakeClient(t, `
-case "$1" in
-pair)
-    [ "$QT_QPA_PLATFORM" = eglfs ] && [ "$*" = 'pair -- wolf.example' ] || exit 17
-    exit 0
-    ;;
-list)
-    [ "$QT_QPA_PLATFORM" = offscreen ] && [ -f "$TEST_RESTORED" ] || exit 18
-    if [ "$TEST_PAIRED" = paired ]; then
-        printf '%s\n' Steam
-        exit 0
-    fi
-    printf '%s\n' 'Please open Moonlight to pair before retrieving games list.' >&2
-    exit 1
-    ;;
-esac
-exit 19
-`, func(run func() error) error {
-				return errors.Join(run(), os.WriteFile(marker, nil, 0600))
-			})
-			if err := client.Pair(t.Context(), WolfHost); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := client.Paired(t.Context(), WolfHost); !errors.Is(err, tc.want) {
-				t.Fatalf("Paired = %v. Want %v", err, tc.want)
-			}
-		})
-	}
-}
+// unseen is a check of what Moonlight gets, so that its own window is nowhere.
+const unseen = `[ "$QT_QPA_PLATFORM $QT_QPA_OFFSCREEN_NO_GLX $QT_QUICK_BACKEND" = 'offscreen 1 software' ] || exit 17
+`
 
 func TestPlayHandoff(t *testing.T) {
 	var events []string
-	client := fakeClient(t, `
-[ "$QT_QPA_PLATFORM" = eglfs ] && [ "$#" = 9 ] && [ "$9" = '--game; $literal' ] || exit 17
+	client := fakeClient(t, unseen+`[ "$SDL_VIDEODRIVER" = kmsdrm ] && [ -z "$MATCH_DISPLAY_MODE_TO_VIDEO" ] || exit 16
+[ "$#" = 9 ] && [ "$9" = '--game; $literal' ] || exit 15
 [ "$1 $2 $3 $4 $5 $6 $7 $8" = 'stream --1080 --fps 60 --video-codec HEVC -- wolf.example' ] || exit 18
 exit 29
 `, func(run func() error) error {
@@ -143,6 +108,16 @@ exit 29
 	}
 	if !reflect.DeepEqual(events, []string{"release", "acquire"}) {
 		t.Fatalf("Handoff = %v", events)
+	}
+}
+
+// On a laptop the stream has a window as before.
+func TestStreamInAWindow(t *testing.T) {
+	client := fakeClient(t, `[ -z "$QT_QPA_PLATFORM$QT_QPA_OFFSCREEN_NO_GLX$QT_QUICK_BACKEND$SDL_VIDEODRIVER" ] || exit 17
+`, nil)
+	client.options.DRM = false
+	if err := client.Play(t.Context(), App{Name: "Steam"}, display.Picture{}); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -43,7 +43,7 @@ var (
 	errToGame = errors.New("return to the game")
 )
 
-func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing bool, run func(session context.Context, covered func()) error) error {
+func withMoonlight(ctx context.Context, actions <-chan input.Action, run func(session context.Context, covered func()) error) error {
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()
 	finished := make(chan error, 1)
@@ -56,17 +56,14 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing boo
 	for {
 		select {
 		case err := <-finished:
-			if !pairing && !ending {
+			if !ending {
 				log.Printf("Games: session ended without local stop, result %s", gameSessionResult(err, session.Err()))
 			}
 			if errors.Is(err, display.ErrRestore) {
 				return err // whatever ended it
 			}
 			if home && (err == nil || errors.Is(err, context.Canceled)) {
-				if !pairing {
-					return errToGame
-				}
-				return errReturnHome
+				return errToGame
 			}
 			if err == context.Canceled && session.Err() != nil {
 				return nil
@@ -78,16 +75,16 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing boo
 				actions = nil
 				ending = true
 				cancel()
-			case !pairing && action.Kind == input.Home && action.Source == input.ControllerMode:
+			case action.Kind == input.Home && action.Source == input.ControllerMode:
 				// Guide presses during a stream must not end the game.
 			case action.Kind == input.Home:
-				if !pairing && !ending {
+				if !ending {
 					log.Printf("Games: Home requested, input %s", action.Source)
 				}
 				home, ending = true, true
 				cancel()
-			case action.Kind == input.Stop || action.Kind == input.Back && (pairing || !covered.Load()):
-				if !pairing && !ending {
+			case action.Kind == input.Stop || action.Kind == input.Back && !covered.Load():
+				if !ending {
 					log.Printf("Games: Stop requested, input %s", action.Source)
 				}
 				ending = true

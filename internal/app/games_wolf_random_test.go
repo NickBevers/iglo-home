@@ -29,7 +29,7 @@ end() { rm -f "running.$$"; exit "$1"; }
 for i in $(cat wait); do sleep .02; done
 case "$1" in
 list) cat apps; cat fails >&2; end $(cat code) ;;
-pair) [ -f pairs ] && { : > fails; echo 0 > code; }; end 0 ;;
+pair) echo "Pairing with server generation: 7" >&2; for i in $(cat wait); do sleep .02; done; [ -f pairs ] && { : > fails; echo 0 > code; }; end 0 ;;
 stream) cat streamlog >&2; end $(cat streamcode) ;;
 esac
 `

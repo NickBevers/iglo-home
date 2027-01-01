@@ -94,13 +94,13 @@ func (r *reservation) abandon() {
 func (s *gameStart) play(ctx context.Context, actions <-chan input.Action, launch games.Launch, picture display.Picture) error {
 	if s.app != nil {
 		defer s.g.turn.leave()
-		return withMoonlight(ctx, actions, false, func(session context.Context, covered func()) error {
+		return withMoonlight(ctx, actions, func(session context.Context, covered func()) error {
 			picture.Covered = covered
 			return s.g.client.Play(session, *s.app, picture)
 		})
 	}
 	defer func() { go s.g.release(ctx, launch.ID) }()
-	return withMoonlight(ctx, actions, false, func(session context.Context, covered func()) error {
+	return withMoonlight(ctx, actions, func(session context.Context, covered func()) error {
 		picture.Covered = covered
 		return s.g.client.PlayGame(session, games.App{Name: launch.App}, picture)
 	})

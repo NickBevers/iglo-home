@@ -118,11 +118,24 @@ const (
 	GameWordsLast     = 66 // from the last step to the button
 	GameWordsAlone    = 52 // from the text to a button without steps
 	GameDiscTint      = 0.2
-	GameDiscEdge      = 0.5
+
+	// The PIN that pairs this TV.
+	GamePINSoon   = 30 * time.Second // it says that the PIN expires soon
+	GamePINSize   = 184
+	GamePINTop    = 290
+	GamePINWidth  = 188
+	GamePINPitch  = 212
+	GamePINHeight = 226
+	GamePINRadius = 20
+	GamePINBase   = 178 // from the top of a box to its baseline
+	GamePINUntil  = 580
+	GamePINSteps  = 668
+	GameDiscEdge  = 0.5
 )
 
 var (
 	GameWordsTitles = []TitleFit{{96, 0, 1}, {76, 84, 2}}
+	GamePINTitles   = []TitleFit{{54, 0, 1}}
 	GameAppTitles   = []TitleFit{{96, 0, 1}, {76, 84, 2}, {64, 74, 2}, {54, 62, 2}, {44, 52, 3}} // above a grid
 	GameAppTitle    = []TitleFit{{96, 0, 1}, {76, 0, 1}, {64, 0, 1}, {54, 0, 1}, {44, 0, 1}}     // that also says what happens
 )

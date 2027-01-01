@@ -48,6 +48,7 @@ type Problem struct {
 type Words struct {
 	Meta, Heading, Text string
 	More                string // in small letters
+	PIN                 string // large, with Text below it. It never goes to a log
 	Steps               []string
 	Dots                bool   // the steps are choices, in no order
 	Waits               bool   // for the Wolf apps, and Text comes when that takes long

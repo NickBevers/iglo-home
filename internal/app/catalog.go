@@ -71,6 +71,10 @@ type catalogPage struct {
 	outdate func() catalogPage
 	// waiting takes the place of this page while it loads once more.
 	waiting *catalogPage
+	// news takes the place of this page while its load goes on.
+	news <-chan catalogPage
+	// leave tells where Back leads during a load, when that is not one page back.
+	leave func() error
 	// retry marks the page of a failed load. The next one starts afresh.
 	retry bool
 	// confirms marks a page that changes a save. It ignores OK for a moment,
@@ -84,7 +88,6 @@ type catalogPage struct {
 type catalogEntry struct {
 	scene      *eventscene.State // on screen while open loads
 	opening    *catalogPage      // the same for a page of games
-	during     *catalogPage      // takes the place of this page before run
 	key        string            // names an entry across reloads
 	target     string            // what OK acts on, when the key does not tell
 	fresh      bool              // a repeated OK does not run it
@@ -1477,6 +1480,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if err := show(); err != nil {
 				return false, err
 			}
+		case page := <-current().page.news:
+			route := current()
+			page.news, page.wait = route.page.news, route.page.wait
+			route.page = page
+			if err := paint(); err != nil {
+				return false, err
+			}
 		case page := <-later:
 			route := current()
 			route.page.later = nil
@@ -1634,6 +1644,13 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			browses := route.page.game != nil && !route.inDialog() && action.Kind != input.Back && (action.Kind != input.OK || header != headerNone)
 			if wait := route.page.wait; wait != waitNone && (route.returned || !route.page.cards() && !browses) {
 				if wait == waitBack && action.Kind == input.Back {
+					if leave := route.page.leave; leave != nil && pending != nil {
+						header = headerNone
+						if left, home, err := ended(catalogEntry{}, leave()); left || err != nil {
+							return home, err
+						}
+						continue
+					}
 					if left, err := back(); left || err != nil {
 						return false, err
 					}
@@ -2212,12 +2229,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							}
 							err = entry.play(ctx, c.actions, cover)
 						} else {
-							if entry.during != nil {
-								route.page = *entry.during
-								if err := paint(); err != nil {
-									return false, err
-								}
-							}
 							err = entry.run(ctx, c.actions)
 						}
 						if left, home, err := ended(entry, err); left || err != nil {
