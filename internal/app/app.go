@@ -166,36 +166,37 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		return pane.run(ctx, screen, frame, actions, section)
 	}
 	artCache := artwork.New(catalogArtBudget)
-	var started time.Time
 	var content homecards.Content
 	if sources.films != nil {
 		content.Library = homecards.Loading
 		content.Service = sources.films.Provider.Name()
 	}
-	elapsed := func() time.Duration {
-		if look.animated {
-			return time.Since(started)
+	// remember keeps the button that Up leads back to.
+	remember := func() {
+		if view.Section < homecards.FirstResume {
+			content.Button = view.Section
 		}
-		return 0
 	}
 	draw := func() image.Rectangle {
-		return launcher.Draw(frame, content, view.Section, now(), elapsed())
-	}
-	if look.animated {
-		started = time.Now()
+		remember()
+		return launcher.Draw(frame, content, view.Section, now(), look.animated)
 	}
 	if err := screen.Present(frame, draw()); err != nil {
 		return err
 	}
 	clock := time.NewTimer(untilNextMinute(now()))
 	defer clock.Stop()
-	motion := time.NewTimer(theme.DashboardPanInterval)
+	motion := time.NewTimer(theme.EventFrame)
 	motion.Stop()
 	defer motion.Stop()
 	var tick <-chan time.Time
 	updateMotion := func() {
 		if look.animated {
-			motion.Reset(theme.DashboardPanInterval)
+			wait := theme.EventFrame
+			if idle != nil && !idle.AllowMotion() {
+				wait = theme.HomeRestFrame
+			}
+			motion.Reset(wait)
 			tick = motion.C
 		} else {
 			motion.Stop()
@@ -203,11 +204,18 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		}
 	}
 	updateMotion()
-	var notice bool
+	var notice string // stays over the hints until a key dismisses it
+	showNotice := func(message string) {
+		notice = message
+		shell.DrawNotice(frame, message)
+	}
 	var filmsData dashboardFilms
-	var musicData dashboardMusic
+	focus := homeFocus{wanted: true}
+	goHome := func() {
+		view, focus.wanted = homeView(content), true
+	}
 	var filmsReady <-chan dashboardFilms
-	var musicReady <-chan dashboardMusic
+	var musicReady <-chan homecards.Music
 	var cancelFilms, cancelMusic context.CancelFunc
 	stopRefresh := func() {
 		if cancelFilms != nil {
@@ -226,11 +234,18 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			})
 		}
 	}
+	// An answer from before Home can have the old order.
+	refreshAfterHome := func() {
+		if filmsReady != nil {
+			cancelFilms()
+			filmsReady = nil
+		}
+		refreshFilms()
+	}
 	refreshMusic := func() {
 		if sources.music != nil && musicReady == nil {
-			previous := musicData
-			musicReady, cancelMusic = dashboardLoad(ctx, func(ctx context.Context) dashboardMusic {
-				return loadDashboardMusic(ctx, sources.music, previous)
+			musicReady, cancelMusic = dashboardLoad(ctx, func(ctx context.Context) homecards.Music {
+				return loadDashboardMusic(ctx, sources.music)
 			})
 		}
 	}
@@ -241,12 +256,13 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	musicClock := time.NewTicker(theme.DashboardMusicRefresh)
 	defer musicClock.Stop()
 
-	presentDashboardChange := func(update func() []image.Rectangle) error {
-		if focus := content.ClampFocus(view.Section); focus != view.Section {
-			view.Section = focus
-			return screen.Present(frame, draw())
-		}
-		if damage := update(); len(damage) > 0 {
+	presentDashboardChange := func() error {
+		view.Section = content.ClampFocus(view.Section)
+		remember()
+		if damage := launcher.Update(frame, content, view.Section); len(damage) > 0 {
+			if notice != "" {
+				shell.DrawNotice(frame, notice) // new hints paint over it
+			}
 			return screen.Present(frame, damage...)
 		}
 		return nil
@@ -271,7 +287,8 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		case data := <-filmsReady:
 			filmsReady = nil
 			filmsData = data
-			if content.Library == data.library && slices.Equal(content.Resume, data.items) {
+			first := focus.arrives(len(data.items), len(actions))
+			if !first && content.Library == data.library && slices.Equal(content.Resume, data.items) {
 				continue
 			}
 			if index := view.Section - homecards.FirstResume; index >= 0 && index < len(content.Resume) {
@@ -284,34 +301,38 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					view.Section = home.Films
 				}
 			}
+			before := titleAt(content, view)
 			content.Library, content.Resume = data.library, data.items
-			if err := presentDashboardChange(func() []image.Rectangle {
-				return launcher.DrawFilms(frame, content, view.Section)
-			}); err != nil {
+			if first {
+				view.Section = homecards.FirstResume
+			}
+			if err := presentDashboardChange(); err != nil {
 				return err
+			}
+			if titleAt(content, view) != before {
+				focus.moved = display.ShownAt(screen)
 			}
 		case data := <-musicReady:
 			musicReady = nil
-			musicData = data
-			if content.Music == data.item {
+			if content.Music == data {
 				continue
 			}
-			hadTrack := content.Music.Title != ""
-			content.Music = data.item
-			if err := presentDashboardChange(func() []image.Rectangle {
-				return launcher.DrawMusicChange(frame, content, view.Section, hadTrack)
-			}); err != nil {
+			content.Music = data
+			if err := presentDashboardChange(); err != nil {
 				return err
 			}
 		case <-tick:
-			if damage := launcher.DrawHeader(frame, view.Section, now(), elapsed(), false); !damage.Empty() {
-				if err := screen.Present(frame, damage); err != nil {
-					return err
+			// A key goes first, and nothing moves while OLED care covers the menu.
+			if len(actions) == 0 && (idle == nil || idle.AllowMotion()) {
+				if damage := launcher.Advance(frame, now()); len(damage) > 0 {
+					if err := screen.Present(frame, damage...); err != nil {
+						return err
+					}
 				}
 			}
 			updateMotion()
 		case <-clock.C:
-			if err := screen.Present(frame, launcher.DrawHeader(frame, view.Section, now(), elapsed(), true)); err != nil {
+			if err := screen.Present(frame, launcher.DrawClock(frame, now())); err != nil {
 				return err
 			}
 			clock.Reset(untilNextMinute(now()))
@@ -322,11 +343,14 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if action.Kind == input.HomeHeld {
 				continue // only a game waits for it
 			}
+			focus.wanted = false
+			if focus.early(action) {
+				continue
+			}
 			if control != nil && mediaKey(action.Kind) {
 				if err := control(ctx, action.Kind); err != nil {
 					draw()
-					shell.DrawNotice(frame, err.Error())
-					notice = true
+					showNotice(err.Error())
 					if err := screen.Present(frame); err != nil {
 						return err
 					}
@@ -343,9 +367,9 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					return nil
 				}
 				draw()
-				notice = err != nil
-				if notice {
-					shell.DrawNotice(frame, "Could not play this file. Check the terminal.")
+				notice = ""
+				if err != nil {
+					showNotice("Could not play this file. Check the terminal.")
 				}
 				if err := screen.Present(frame); err != nil {
 					return err
@@ -369,12 +393,13 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 							return nil
 						}
 						if errors.Is(err, errReturnHome) {
-							view, err = home.View{}, nil
+							goHome()
+							err = nil
 						}
 						draw()
-						notice = err != nil
-						if notice {
-							shell.DrawNotice(frame, "Could not resume this title.")
+						notice = ""
+						if err != nil {
+							showNotice("Could not resume this title.")
 						}
 						if err := screen.Present(frame); err != nil {
 							return err
@@ -416,11 +441,11 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					return err
 				}
 				if toHome {
-					view = home.View{}
+					goHome()
 				}
 				refreshAfterCatalog()
 				updateMotion()
-				notice = false
+				notice = ""
 				draw()
 				if err := screen.Present(frame); err != nil {
 					return err
@@ -429,19 +454,23 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				continue
 			}
 			next := navigate(view, action.Kind, content)
+			if action.Kind == input.Home {
+				focus.wanted = true
+				refreshAfterHome()
+			}
 			if next.InPane {
 				toHome, err := openSettings(ctx, settings.General)
 				if err != nil {
 					return err
 				}
 				if toHome {
-					view = home.View{}
+					goHome()
+					refreshAfterHome()
 				}
 				if ctx.Err() != nil {
 					return nil
 				}
-				notice = false
-				started = time.Now()
+				notice = ""
 				updateMotion()
 				clock.Reset(untilNextMinute(now()))
 				if err := screen.Present(frame, draw()); err != nil {
@@ -449,8 +478,8 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				}
 				continue
 			}
-			if notice {
-				notice = false
+			if notice != "" {
+				notice = ""
 				view = next
 				if err := screen.Present(frame, draw()); err != nil {
 					return err
@@ -460,26 +489,59 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if next == view {
 				continue
 			}
-			var damage []image.Rectangle
-			if view.Section != next.Section {
-				damage = launcher.Move(frame, content, view.Section, next.Section, now(), elapsed())
-			}
-			if len(damage) == 0 {
-				view = next
-				continue
-			}
 			view = next
-			if err := screen.Present(frame, damage...); err != nil {
-				return err
+			remember()
+			if damage := launcher.Update(frame, content, view.Section); len(damage) > 0 {
+				if err := screen.Present(frame, damage...); err != nil {
+					return err
+				}
 			}
 		}
 	}
 }
 
-// navigate moves horizontally across the launcher. Settings sits above Games.
+// homeFocus moves the focus to the first title when an answer brings it: once
+// after the start and once after each Home, unless another key comes first.
+type homeFocus struct {
+	wanted bool
+	moved  time.Time // when an answer last changed the title under the focus
+}
+
+// arrives says that the focus belongs on the first of these titles. A key that
+// still waits was pressed for what has the focus now.
+func (f *homeFocus) arrives(titles, waiting int) bool {
+	if !f.wanted || titles == 0 || waiting > 0 {
+		return false
+	}
+	f.wanted = false
+	return true
+}
+
+// early says that an OK is older than the title that it would act on.
+func (f *homeFocus) early(action input.Action) bool {
+	return action.Kind == input.OK && !action.At.IsZero() && action.At.Before(f.moved)
+}
+
+// titleAt is the title that OK resumes, if any.
+func titleAt(content homecards.Content, view home.View) string {
+	if index := view.Section - homecards.FirstResume; index >= 0 && index < len(content.Resume) {
+		return content.Resume[index].ID
+	}
+	return ""
+}
+
+// homeView is where Home leads: the title to continue, or the first button.
+func homeView(content homecards.Content) home.View {
+	if len(content.Resume) > 0 {
+		return home.View{Section: homecards.FirstResume}
+	}
+	return home.View{}
+}
+
+// navigate moves the focus over the buttons and the tiles of the launcher.
 func navigate(view home.View, kind input.Kind, content homecards.Content) home.View {
 	if kind == input.Home {
-		return home.View{}
+		return homeView(content)
 	}
 	if view.InPane {
 		if kind == input.Back {

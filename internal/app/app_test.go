@@ -30,23 +30,31 @@ func TestNavigate(t *testing.T) {
 		want home.View
 	}{
 		{"right moves across the cards", home.View{}, input.Right, home.View{Section: home.Music}},
-		{"up focuses settings", home.View{}, input.Up, home.View{Section: home.Settings}},
-		{"down from settings focuses games", home.View{Section: home.Settings}, input.Down, home.View{Section: home.Games}},
+		{"up stays on the buttons", home.View{}, input.Up, home.View{}},
+		{"down without tiles stays", home.View{Section: home.Settings}, input.Down, home.View{Section: home.Settings}},
 		{"ok on a planned section stays", home.View{Section: home.Music}, input.OK, home.View{Section: home.Music}},
-		{"right on a planned section stays", home.View{Section: home.Games}, input.Right, home.View{Section: home.Games}},
+		{"right moves on to Settings", home.View{Section: home.Games}, input.Right, home.View{Section: home.Settings}},
 		{"ok enters settings", home.View{Section: home.Settings}, input.OK, home.View{Section: home.Settings, InPane: true}},
 		{"right stays on settings", home.View{Section: home.Settings}, input.Right, home.View{Section: home.Settings}},
 		{"back leaves settings", inSettings, input.Back, home.View{Section: home.Settings}},
 		{"left stays inside settings", inSettings, input.Left, inSettings},
 		{"back on the rail stays", home.View{Section: home.Games}, input.Back, home.View{Section: home.Games}},
 		{"home returns to the start", inSettings, input.Home, home.View{}},
-		{"down leaves the Settings card", home.View{Section: home.Settings}, input.Down, home.View{Section: home.Games}},
+		{"left leaves the Settings button", home.View{Section: home.Settings}, input.Left, home.View{Section: home.Games}},
 		{"play does nothing here", home.View{Section: home.Music}, input.PlayPause, home.View{Section: home.Music}},
 	}
 	for _, c := range cases {
 		if got := navigate(c.from, c.kind, homecards.Content{}); got != c.want {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestHomeLeadsToTheTitleToContinue(t *testing.T) {
+	content := homecards.Content{Library: homecards.Connected, Resume: []homecards.Resume{{ID: "a"}, {ID: "b"}}}
+	got := navigate(home.View{Section: home.Settings, InPane: true}, input.Home, content)
+	if want := (home.View{Section: homecards.FirstResume}); got != want {
+		t.Fatalf("Home led to %+v, want %+v", got, want)
 	}
 }
 
@@ -105,8 +113,8 @@ func TestIdleDimmingSettingSavesAcrossRuns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "idle-dimming")
 	for _, want := range []oledcare.Level{oledcare.Off, oledcare.Light, oledcare.Medium, oledcare.Strong} {
 		idle := oledcare.New(imagedisplay.New())
-		actions := make(chan input.Action, 6)
-		for _, kind := range []input.Kind{input.Up, input.OK, input.Right, input.OK, input.Down, input.OK} {
+		actions := make(chan input.Action, 8)
+		for _, kind := range []input.Kind{input.Right, input.Right, input.Right, input.OK, input.Right, input.OK, input.Down, input.OK} {
 			actions <- input.Action{Kind: kind}
 		}
 		close(actions)
@@ -132,7 +140,7 @@ func TestPlaybackDefaultsFromSettings(t *testing.T) {
 	}
 	actions := make(chan input.Action, 16)
 	for _, kind := range []input.Kind{
-		input.Up, input.OK,
+		input.Right, input.Right, input.Right, input.OK,
 		input.Down, input.OK, input.Right,
 		input.OK, input.OK, input.Down, input.Left, input.OK,
 	} {
@@ -200,13 +208,13 @@ func TestIdleScreenSettingSavesAcrossRuns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "idle-dimming")
 	for _, want := range []bool{false, true, true, false} {
 		idle := oledcare.New(imagedisplay.New())
-		actions := make(chan input.Action, 10)
+		actions := make(chan input.Action, 16)
 		var look appearance
 		if err := look.loadIdle(path); err != nil {
 			t.Fatal(err)
 		}
 		if look.deep != want {
-			for _, kind := range []input.Kind{input.Up, input.OK, input.Right, input.OK, input.Down, input.Down, input.OK} {
+			for _, kind := range []input.Kind{input.Right, input.Right, input.Right, input.OK, input.Right, input.OK, input.Down, input.Down, input.OK} {
 				actions <- input.Action{Kind: kind}
 			}
 			actions <- input.Action{Kind: input.OK, Repeat: true}

@@ -4,10 +4,10 @@ import (
 	"image"
 
 	"github.com/NickBevers/iglo-home/internal/input"
-	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 )
 
+// The section numbers of the home sections are also those of their buttons.
 const (
 	NowPlaying  = home.SectionCount
 	FirstResume = NowPlaying + 1
@@ -24,15 +24,17 @@ const (
 )
 
 type Resume struct {
-	ID, Title, Detail string
-	Progress          float64
-	Artwork           image.Image
+	ID, Title string
+	Detail    string // under the tile
+	Meta      string // above the large title
+	Left      string // under the large title
+	Progress  float64
+	Artwork   image.Image
 }
 
 type Music struct {
 	Title, Artist string
 	Paused        bool
-	Artwork       image.Image
 }
 
 type Content struct {
@@ -42,6 +44,8 @@ type Content struct {
 	// Service names the video provider in the card copy. Empty means
 	// Jellyfin.
 	Service string
+	// Button is the button that had the focus last. Up leads back to it.
+	Button int
 }
 
 // jellyfin reports whether the copy is Jellyfin's, which signs in with
@@ -66,6 +70,13 @@ func (c Content) shelfCount() int {
 	return 0
 }
 
+func (c Content) lastButton() int {
+	if c.Music.Title != "" {
+		return NowPlaying
+	}
+	return home.Settings
+}
+
 func (c Content) ClampFocus(focus int) int {
 	switch {
 	case focus == NowPlaying && c.Music.Title == "":
@@ -79,47 +90,26 @@ func (c Content) ClampFocus(focus int) int {
 }
 
 func (c Content) Move(focus int, key input.Kind) int {
-	lastTile := FirstResume + c.shelfCount() - 1
+	onTile := focus >= FirstResume
 	switch key {
 	case input.Up:
-		switch {
-		case focus == home.Settings:
-			return focus
-		case focus == NowPlaying:
-			return home.Music
-		case focus >= FirstResume:
-			if c.Music.Title != "" {
-				return NowPlaying
-			}
-			return min(home.Games, (focus-FirstResume+1)*home.Settings/theme.DashboardTiles)
-		default:
-			return home.Settings
+		if onTile {
+			return c.ClampFocus(c.Button)
 		}
 	case input.Down:
-		switch {
-		case focus == home.Settings:
-			return home.Games
-		case focus == NowPlaying && lastTile >= FirstResume:
+		if !onTile && c.shelfCount() > 0 {
 			return FirstResume
-		case focus < home.Settings && c.Music.Title != "":
-			return NowPlaying
-		case focus < home.Settings && lastTile >= FirstResume:
-			return min(lastTile, FirstResume+focus*theme.DashboardTiles/home.Settings)
 		}
 	case input.Left:
-		if focus < home.Settings {
-			return max(home.Films, focus-1)
-		}
-		if focus >= FirstResume {
+		if onTile {
 			return max(FirstResume, focus-1)
 		}
+		return max(home.Films, focus-1)
 	case input.Right:
-		if focus < home.Settings {
-			return min(home.Games, focus+1)
+		if onTile {
+			return min(FirstResume+c.shelfCount()-1, focus+1)
 		}
-		if focus >= FirstResume {
-			return min(lastTile, focus+1)
-		}
+		return min(c.lastButton(), focus+1)
 	}
 	return focus
 }
