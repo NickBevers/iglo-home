@@ -20,7 +20,7 @@ import (
 var (
 	start    = time.Date(2026, 12, 30, 20, 15, 0, 0, time.UTC)
 	tv       = image.Rect(0, 0, theme.Width, theme.Height)
-	systems  = []string{"gb", "gbc", "gba", "n64", "gc", "nds", "snes", "nes", "fds", "else"}
+	systems  = []string{"gb", "gbc", "gba", "n64", "gc", "nds", "3ds", "snes", "nes", "fds", "else"}
 	longName = strings.Repeat("The Drift Garden and the Long Way Home ", 6)
 )
 
@@ -486,7 +486,7 @@ func TestNeighboursArePaintedAhead(t *testing.T) {
 	}
 }
 
-var consoleNames = []string{"Game Boy", "Game Boy Color", "Game Boy Advance", "Nintendo 64", "GameCube", "Nintendo DS", "Super Nintendo", "NES", "Famicom Disk System", "Wolf apps"}
+var consoleNames = []string{"Game Boy", "Game Boy Color", "Game Boy Advance", "Nintendo 64", "GameCube", "Nintendo DS", "Nintendo 3DS", "Super Nintendo", "NES", "Famicom Disk System", "Wolf apps"}
 
 func consolesNamed(t testing.TB, names ...string) View {
 	view := testView(t)

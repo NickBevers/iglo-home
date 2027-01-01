@@ -33,6 +33,10 @@ const (
 	heron
 	train
 	lantern
+	swell
+	paperBoat
+	cutout
+	hung
 )
 
 // mover is one small moving part, in canvas pixels. It never changes, so
@@ -188,6 +192,19 @@ func (m *mover) at(ms float64) pose {
 		// All of them follow the same wind, one after the other.
 		sway := round(1.3 * math.Sin(ms*theme.GameLanternSway+i*.7))
 		return pose{box: box(m.x-m.w-1, m.y, 2*m.w+3, 2*m.w+4), x: m.x + sway, y: m.y, level: 11 + round(2*math.Sin(ms*theme.GameLanternGlow+i*2.3))}
+	case swell:
+		// The layers slide against each other, and the front one goes furthest.
+		s := swells[m.i]
+		x := round(float64(s.slide) * math.Sin(ms*theme.GameSwellSlide+i*2.2))
+		return pose{box: box(stageLeft, m.y-1, stageRight-stageLeft, s.cut+1), x: x}
+	case paperBoat:
+		x, y := m.x+round(26*math.Sin(ms*theme.GameSwellSlide*.8)), m.y+round(1.4*math.Sin(ms*.0009))
+		return pose{box: box(x-17, y-19, 35, 22), x: x, y: y}
+	case cutout:
+		x := m.x + round(float64(13-3*m.i)*math.Sin(ms*theme.GameSwellSlide*.7+i*2))
+		return pose{box: box(x-m.w, m.y-m.w/2, 2*m.w+1, m.w/2+5), x: x, y: m.y}
+	case hung:
+		return pose{box: box(m.x-4, m.y-4, 9, 9), n: 1 + round(3*math.Abs(math.Cos(ms*.0004+i*1.3)))}
 	default: // door
 		return pose{box: box(325, 161, 14, 13), level: level(.18 + .14*math.Sin(ms*.004) + .1*math.Sin(ms*.0071))}
 	}
@@ -302,6 +319,55 @@ func (m *mover) draw(p *pen, at pose) {
 			}
 		}
 		p.rect(x-m.w/2, y+3+2*m.w, m.w/2*2+1, 1, m.inks[2], full)
+	case swell:
+		s, rim := swells[m.i], m.inks[1]
+		crest := func(x int) int {
+			return round(float64(s.cut-1) * math.Abs(math.Sin(math.Pi*float64(x+at.x)/float64(s.apart))))
+		}
+		first := max(stageLeft, p.clip.Min.X/scale)
+		for x, last := first, min(stageRight, (p.clip.Max.X+scale-1)/scale); x < last; {
+			down, w := crest(x), 1
+			for x+w < last && crest(x+w) == down {
+				w++
+			}
+			p.rect(x, m.y+down-1, w, 1, m.inks[2], 6)
+			p.rect(x, m.y+down+1, w, s.cut-down-1, ink, full)
+			p.rect(x, m.y+down, w, 1, rim, full)
+			x += w
+		}
+	case paperBoat:
+		// A folded boat: the sail in the middle and the two sides of the hull.
+		for i := range 15 {
+			p.rect(x-i*2/3, y-19+i, i*2/3+1, 1, ink, full)
+			p.rect(x+1, y-19+i, i*2/3, 1, m.inks[1], full)
+		}
+		for i := range 7 {
+			p.rect(x-17+i, y-4+i, 35-2*i, 1, ink, full)
+			p.rect(x+1, y-4+i, max(0, 17-i*2), 1, m.inks[1], full)
+		}
+		p.rect(x-14, y-5, 28, 1, m.inks[2], 5)
+	case cutout:
+		// Three round tops on a flat base.
+		big, small := m.w/2, m.w/3
+		for _, top := range [...][2]int{{x - m.w/8, big}, {x - m.w + small, small}, {x + m.w - small, small}} {
+			for i := range top[1] + 1 {
+				w := round(math.Sqrt(float64(top[1]*top[1] - i*i)))
+				p.rect(top[0]-w, y-i, 2*w, 1, ink, full)
+			}
+		}
+		p.rect(x-m.w+1, y+1, 2*m.w-1, 2, m.inks[1], full)
+		p.rect(x-m.w+2, y+3, 2*m.w-3, 1, m.inks[2], 4)
+	case hung:
+		// It turns on its thread, so it grows narrow and wide again.
+		for i := -4; i <= 4; i++ {
+			w := 0
+			if i == 0 {
+				w = at.n
+			} else if i == -1 || i == 1 {
+				w = at.n / 2
+			}
+			p.rect(m.x-w, m.y+i, 2*w+1, 1, ink, full)
+		}
 	case door:
 		glow := ink
 		p.rect(325, 164, 14, 10, glow, at.level)

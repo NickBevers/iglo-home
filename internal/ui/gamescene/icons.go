@@ -22,6 +22,7 @@ const (
 	SuperNintendoIcon
 	NintendoIcon
 	DiskIcon
+	FoldIcon
 	AppsIcon // Wolf apps and unknown consoles
 	StartIcon
 	CheckpointsIcon
@@ -90,6 +91,9 @@ var shapes = [icons][]shape{
 		detail(cross(12.5, 31, 2.2, 6.5), slab(22, 20, 13, 3, 0), slab(22, 26, 13, 3, 0), slab(22, 32, 13, 7, 1.5), circle(42, 34, 3.6), circle(51.5, 34, 3.6))},
 	DiskIcon: {body([][]point{{{11, 4}, {46, 4}, {50, 8}, {50, 56}, {11, 56}}}),
 		detail(slab(17, 9, 27, 16, 1.5), circle(30.5, 40, 9.5)), body(circle(30.5, 40, 4), slab(20, 13, 21, 2.5, 0), slab(20, 18.5, 13, 2.5, 0))},
+	// Open and seen a little from above, with the wide screen only at the top.
+	FoldIcon: {body(slab(6, 3, 48, 25, 3.5), slab(13, 27, 34, 5, 0), [][]point{{{6, 31}, {54, 31}, {59, 53}, {56.5, 57}, {3.5, 57}, {1, 53}}}),
+		detail(slab(10, 7, 40, 17, 0), [][]point{{{20, 35}, {40, 35}, {42, 50}, {18, 50}}}, circle(12, 39, 3.6), cross(10.5, 49, 1.2, 3.6), circle(48, 39, 2), circle(49.5, 47, 2))},
 	AppsIcon: {body(slab(5, 9, 50, 34, 4), stroke(4, point{20, 51}, point{40, 51})),
 		detail([][]point{{{25, 18}, {39, 26}, {25, 34}}})},
 	StartIcon: {body(circle(30, 30, 25)), detail([][]point{{{24, 18}, {43, 30}, {24, 42}}})},

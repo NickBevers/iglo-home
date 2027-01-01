@@ -873,7 +873,7 @@ func TestConsolesHaveTheirOwnPlace(t *testing.T) {
 		place Place
 		icon  Icon
 	}{"gb": {Windmill, GameBoyIcon}, "gbc": {Canyon, ColorIcon}, "gba": {Waterfall, AdvanceIcon}, "n64": {Peaks, Nintendo64Icon}, "gc": {Harbour, GameCubeIcon},
-		"nds": {Bridge, DSIcon}, "snes": {Terraces, SuperNintendoIcon}, "nes": {Skyline, NintendoIcon}, "fds": {Lanterns, DiskIcon}, "else": {Igloo, AppsIcon}, "": {Igloo, AppsIcon}} {
+		"nds": {Bridge, DSIcon}, "snes": {Terraces, SuperNintendoIcon}, "nes": {Skyline, NintendoIcon}, "fds": {Lanterns, DiskIcon}, "3ds": {Theatre, FoldIcon}, "else": {Igloo, AppsIcon}, "": {Igloo, AppsIcon}} {
 		if place := PlaceOf(system); place != want.place || place.Icon() != want.icon {
 			t.Errorf("%q has place %d and icon %d", system, place, place.Icon())
 		}
