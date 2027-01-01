@@ -189,7 +189,7 @@ func TestHomeFocusMovesOnceForEachWish(t *testing.T) {
 func twoLists(t *testing.T, first, then []string) *films {
 	t.Helper()
 	var asked atomic.Bool
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	return answering(t, func(w http.ResponseWriter, _ *http.Request) {
 		names := first
 		if asked.Swap(true) {
 			names = then
@@ -199,7 +199,12 @@ func twoLists(t *testing.T, first, then []string) *films {
 			items[i] = fmt.Sprintf(`{"Id":%q,"Type":"Movie","Name":%q,"RunTimeTicks":12000000000,"UserData":{"PlaybackPositionTicks":3000000000}}`, name, name)
 		}
 		fmt.Fprintf(w, `{"Items":[%s]}`, strings.Join(items, ","))
-	}))
+	})
+}
+
+func answering(t *testing.T, answer http.HandlerFunc) *films {
+	t.Helper()
+	server := httptest.NewServer(answer)
 	t.Cleanup(server.Close)
 	client, err := jellyfin.New(server.URL, "dashboard-test", "test")
 	if err != nil {
@@ -289,4 +294,73 @@ func TestHomeLeadsToTheFirstTitleOfTheFreshList(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+}
+
+func homeRun(t *testing.T, films *films) (*imagedisplay.Display, chan input.Action, func()) {
+	t.Helper()
+	now := func() time.Time { return time.Date(2026, 12, 10, 19, 42, 0, 0, time.UTC) }
+	sections := home.Sections(home.Build{})
+	screen, actions, done := imagedisplay.New(), make(chan input.Action), make(chan error, 1)
+	go func() {
+		done <- run(t.Context(), screen, actions, sections, now, nil, [home.SectionCount]catalogLoader{}, nil, appearance{},
+			dashboardSources{films: films}, settingsPages(sections, Options{}), nil, nil, nil)
+	}()
+	return screen, actions, func() {
+		t.Helper()
+		close(actions)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func firstTitleHasFocus(screen *imagedisplay.Display) bool {
+	return screen.Snapshot(display.Bounds()).RGBAAt(theme.Left+20, theme.HomeTileTop-8) == theme.Focus
+}
+
+// A second press on Retry can wait while the titles come in.
+func TestOldOKDoesNotResumeTheTitleThatReplacedRetry(t *testing.T) {
+	var asked atomic.Int32
+	films := answering(t, func(w http.ResponseWriter, _ *http.Request) {
+		if asked.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, `{"Items":[{"Id":"a","Type":"Movie","Name":"A film","RunTimeTicks":12000000000,"UserData":{"PlaybackPositionTicks":3000000000}}]}`)
+	})
+	screen, actions, stop := homeRun(t, films)
+	card := image.Pt(theme.Right-theme.HomeCardInset-20, theme.HomeTileTop+theme.HomeTileHeight/2)
+	pressed := time.Now()
+	waitFor(t, "the focus on Retry", func() bool {
+		if screen.Snapshot(display.Bounds()).RGBAAt(card.X, card.Y) == theme.Focus {
+			return true
+		}
+		actions <- input.Action{Kind: input.Down, At: pressed}
+		return false
+	})
+	actions <- input.Action{Kind: input.OK, At: pressed}
+	waitFor(t, "the title", func() bool { return firstTitleHasFocus(screen) })
+	before := screen.Snapshot(display.Bounds())
+	actions <- input.Action{Kind: input.OK, At: pressed}
+	actions <- input.Action{Kind: input.HomeHeld} // taken once the OK is handled
+	if !bytes.Equal(screen.Snapshot(display.Bounds()).Pix, before.Pix) {
+		t.Fatal("the old OK resumed the title")
+	}
+	stop()
+}
+
+func TestHomeDoesNotWaitForAnOlderAnswer(t *testing.T) {
+	var asked atomic.Int32
+	films := answering(t, func(w http.ResponseWriter, r *http.Request) {
+		if asked.Add(1) == 1 {
+			<-r.Context().Done()
+			return
+		}
+		fmt.Fprint(w, `{"Items":[{"Id":"a","Type":"Movie","Name":"A film","RunTimeTicks":12000000000,"UserData":{"PlaybackPositionTicks":3000000000}}]}`)
+	})
+	screen, actions, stop := homeRun(t, films)
+	waitFor(t, "the first request", func() bool { return asked.Load() == 1 })
+	actions <- input.Action{Kind: input.Home, At: time.Now()}
+	waitFor(t, "the answer to Home", func() bool { return firstTitleHasFocus(screen) })
+	stop()
 }

@@ -95,7 +95,7 @@ state directory.
 
 | Remote | Web view keyboard | What it does |
 | --- | --- | --- |
-| Left, Right | Left and right arrows | Move within a row on the home screen, or a list |
+| Left, Right | Left and right arrows | Move within a row |
 | Up, Down | Up and down arrows | Move between the home buttons and the titles, or through a list |
 | OK | Enter | Open the selected app or row |
 | Back | Backspace, Escape | Return to the previous screen |

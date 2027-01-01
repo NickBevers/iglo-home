@@ -234,6 +234,14 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			})
 		}
 	}
+	// An answer from before Home can have the old order.
+	refreshAfterHome := func() {
+		if filmsReady != nil {
+			cancelFilms()
+			filmsReady = nil
+		}
+		refreshFilms()
+	}
 	refreshMusic := func() {
 		if sources.music != nil && musicReady == nil {
 			musicReady, cancelMusic = dashboardLoad(ctx, func(ctx context.Context) homecards.Music {
@@ -293,15 +301,15 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					view.Section = home.Films
 				}
 			}
+			before := titleAt(content, view)
 			content.Library, content.Resume = data.library, data.items
-			from := view.Section
 			if first {
 				view.Section = homecards.FirstResume
 			}
 			if err := presentDashboardChange(); err != nil {
 				return err
 			}
-			if first && view.Section != from {
+			if titleAt(content, view) != before {
 				focus.moved = display.ShownAt(screen)
 			}
 		case data := <-musicReady:
@@ -448,7 +456,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			next := navigate(view, action.Kind, content)
 			if action.Kind == input.Home {
 				focus.wanted = true
-				refreshFilms()
+				refreshAfterHome()
 			}
 			if next.InPane {
 				toHome, err := openSettings(ctx, settings.General)
@@ -457,7 +465,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				}
 				if toHome {
 					goHome()
-					refreshFilms()
+					refreshAfterHome()
 				}
 				if ctx.Err() != nil {
 					return nil
@@ -496,7 +504,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 // after the start and once after each Home, unless another key comes first.
 type homeFocus struct {
 	wanted bool
-	moved  time.Time // when the focus that moved on its own was on the screen
+	moved  time.Time // when an answer last changed the title under the focus
 }
 
 // arrives says that the focus belongs on the first of these titles. A key that
@@ -509,9 +517,17 @@ func (f *homeFocus) arrives(titles, waiting int) bool {
 	return true
 }
 
-// early says that an OK is older than the focus that it would act on.
+// early says that an OK is older than the title that it would act on.
 func (f *homeFocus) early(action input.Action) bool {
 	return action.Kind == input.OK && !action.At.IsZero() && action.At.Before(f.moved)
+}
+
+// titleAt is the title that OK resumes, if any.
+func titleAt(content homecards.Content, view home.View) string {
+	if index := view.Section - homecards.FirstResume; index >= 0 && index < len(content.Resume) {
+		return content.Resume[index].ID
+	}
+	return ""
 }
 
 // homeView is where Home leads: the title to continue, or the first button.
