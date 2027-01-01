@@ -557,12 +557,16 @@ func TestListAndSearchHandOver(t *testing.T) {
 			all := display.Bounds()
 			all.Max.X, all.Min.Y = theme.Width, theme.EventMetaY // the clock can move on
 			var before *image.RGBA
+			still := 0 // on a busy computer one look can fall between two changes
 			waitFor(t, "a page that rests", func() bool {
 				r.clock.Add(int64(time.Second))
 				last := r.screen.Snapshot(all)
 				time.Sleep(150 * time.Millisecond)
 				before = r.screen.Snapshot(all)
-				return slices.Equal(last.Pix, before.Pix)
+				if still++; !slices.Equal(last.Pix, before.Pix) {
+					still = 0
+				}
+				return still >= 4
 			})
 			free := image.Rect(theme.GameTextEnd*theme.EventScale, theme.EventMetaY, theme.Right, theme.GamePageCards)
 			r.tap()

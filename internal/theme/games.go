@@ -34,6 +34,10 @@ const (
 	GameHeronWing = 280
 	GameTrainStep = 60
 
+	// Radians a millisecond, for the lanterns in the wind and their light.
+	GameLanternSway = .0011
+	GameLanternGlow = .0017
+
 	// The text ends at GameTextEnd. A grid page lifts the scene and ends it
 	// above the tiles.
 	GameTextEnd   = 236
@@ -218,6 +222,13 @@ var (
 		Inks: GamePalette{GameAccent: hex(0xff9a92), GameSkyTop: hex(0x15061a), GameSkyHigh: hex(0x4d0f33), GameSkyLow: hex(0xa3213f), GameSkyEdge: hex(0xf2664c),
 			GameSun: hex(0xffe6cc), GameFar: hex(0x7a1a3c), GameNear: hex(0x40102f), GameDark: hex(0x1c0820), GameMid: hex(0x6a1f40), GameLit: hex(0xff8a70),
 			GameGround: hex(0x4d1233), GameDepth: hex(0x12061a), GameOwn: hex(0xffd27a), GameOwn + 1: hex(0x6fd6cc), GameOwn + 2: hex(0x2f7680), GameOwn + 3: hex(0xf0dcc8), GameOwn + 4: hex(0xff5a4a)}}
+	// Dark, mid and lit are the poles, the steps and the edge of the roofs. Own
+	// slots: a lit shop, a paper lantern, its light, the cloths, wood, roof tiles,
+	// wet stones, the gate.
+	GameLanterns = GameScene{Main: GameSkyHigh, Second: GameOwn, Light: slots(GameAccent, GameSun, GameOwn, GameOwn+1, GameOwn+2, GameOwn+7),
+		Inks: GamePalette{GameAccent: hex(0xffcb3d), GameSkyTop: hex(0x0a1420), GameSkyHigh: hex(0x1d3a4c), GameSkyLow: hex(0x4d6a74), GameSkyEdge: hex(0xd9a98a),
+			GameSun: hex(0xfff0d2), GameFar: hex(0x2b4350), GameNear: hex(0x4a3434), GameDark: hex(0x15141c), GameMid: hex(0x4f4a4c), GameLit: hex(0x8fa3a6),
+			GameGround: hex(0x1c2830), GameDepth: hex(0x0d141c), GameOwn: hex(0xffc874), GameOwn + 1: hex(0xe2482c), GameOwn + 2: hex(0xff9d45), GameOwn + 3: hex(0x24506a), GameOwn + 4: hex(0x59301f), GameOwn + 5: hex(0x24303c), GameOwn + 6: hex(0x2c3038), GameOwn + 7: hex(0xc23a24)}}
 	// Dark, mid and lit are the pines and the snow. Own slots: two colours of
 	// the northern lights, shaded snow, brick, two of the warm door.
 	GameIgloo = GameScene{Main: GameSkyHigh, Second: GameOwn + 4, Light: slots(GameAccent, GameOwn+4, GameOwn+5),

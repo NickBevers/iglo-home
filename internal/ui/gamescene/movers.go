@@ -32,6 +32,7 @@ const (
 	drift
 	heron
 	train
+	lantern
 )
 
 // mover is one small moving part, in canvas pixels. It never changes, so
@@ -183,6 +184,10 @@ func (m *mover) at(ms float64) pose {
 	case train:
 		x := trainFrom + (trainStart+int(ms/theme.GameTrainStep))%trainTrip
 		return pose{box: box(x, m.y, coaches*(carLong+1), 9), x: x, y: m.y}
+	case lantern:
+		// All of them follow the same wind, one after the other.
+		sway := round(1.3 * math.Sin(ms*theme.GameLanternSway+i*.7))
+		return pose{box: box(m.x-m.w-1, m.y, 2*m.w+3, 2*m.w+4), x: m.x + sway, y: m.y, level: 11 + round(2*math.Sin(ms*theme.GameLanternGlow+i*2.3))}
 	default: // door
 		return pose{box: box(325, 161, 14, 13), level: level(.18 + .14*math.Sin(ms*.004) + .1*math.Sin(ms*.0071))}
 	}
@@ -285,6 +290,18 @@ func (m *mover) draw(p *pen, at pose) {
 				p.rect(left+i, y+2, 3, 2, m.inks[1], full)
 			}
 		}
+	case lantern:
+		p.rect(m.x, y, 1, 1, m.inks[2], full)
+		p.rect(x-m.w/2, y+1, m.w/2*2+1, 1, m.inks[2], full)
+		for i := range 2*m.w + 1 {
+			off := float64(i-m.w) / (float64(m.w) + .5)
+			half := round(float64(m.w) * math.Sqrt(1-off*off*.8))
+			p.rect(x-half, y+2+i, 2*half+1, 1, ink, full)
+			if i%2 == 0 || m.w < 3 {
+				p.rect(x-half/2, y+2+i, half/2*2+1, 1, m.inks[1], at.level)
+			}
+		}
+		p.rect(x-m.w/2, y+3+2*m.w, m.w/2*2+1, 1, m.inks[2], full)
 	case door:
 		glow := ink
 		p.rect(325, 164, 14, 10, glow, at.level)
