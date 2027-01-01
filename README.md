@@ -258,7 +258,8 @@ Install Moonlight Qt and set `games.host` to the Wolf address shown under
 Gaming in Iglo-OS. To use a Moonlight executable outside your PATH, set
 `games.moonlight` to its path. Open Games on the TV. If Wolf does not know
 the TV yet, the page lists the steps to pair it. Select **Show the PIN**
-and type the PIN in Iglo-OS Gaming. Choose an app to start a 1080p60 HEVC
+and type the PIN in Iglo-OS Gaming within three minutes. The apps then
+show by themselves. Choose an app to start a 1080p60 HEVC
 stream. Use Moonlight’s quit shortcut or press Home on the remote to
 return to the list of apps. After a game, Home leads to the page of that
 game.

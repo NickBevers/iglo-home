@@ -30,4 +30,4 @@ An event can have a `group`: `tickets`, `pokemon` or `eggs`. Any other value cou
 9. Live run on the TV with the LG remote and the 8BitDo.
 
 ## Known limits
-- Back ends a start until the first picture of the game. After that only Home and Stop end it. When Moonlight gives no picture within 90 seconds, the TV says so. Both need the log of Moonlight in English. Without it, Back stops working after 90 seconds and there is no limit.
+- Back ends a start until the first picture of the game. After that only Home and Stop end it. When Moonlight gives no picture within 90 seconds, the TV says so. A failure that the log names ends it after 2 seconds. What only Moonlight's own window would say, such as another app that is still open, takes the full 90 seconds, because that window is not on the TV. All of this needs the log of Moonlight in English. Without it, Back stops working after 5 seconds and there is no limit.
