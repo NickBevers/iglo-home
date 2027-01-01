@@ -85,10 +85,11 @@ renderer. Set `mpv.hdr_render_size` to `"1280x720"` if that renderer drops
 frames. Set `mpv.disable_hdr10_scanout` to `true` to use the GPU renderer
 for all HDR formats.
 
-The home screen shows cards for Films and series, Music, and Games. Open
-Settings from the upper right for build, display, input and service details.
-Under **Appearance**, press **OK** to turn the animated forest background
-on or off. It also pans a forest photograph on Now Playing while Music plays.
+The home screen has buttons for Films and series, Music, Games and Settings
+over the igloo scene, with the titles you can continue below. Settings has
+build, display, input and service details. Under **Appearance**, press **OK**
+to turn the animated background on or off. It moves the igloo scene and pans
+a forest photograph on Now Playing while Music plays.
 Motion is off by default. Iglo Home saves the choice in its
 state directory.
 

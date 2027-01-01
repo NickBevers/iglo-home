@@ -141,45 +141,12 @@ const (
 	BrowserThumbInset    = 12
 )
 
-// Dashboard positions follow the TV's safe area.
+// The home screen asks for this much and this often.
 const (
-	DashboardHeaderHeight     = 150
-	DashboardSettingsWidth    = 216
-	DashboardSettingsTop      = 55
-	DashboardSettingsBottom   = 122
-	DashboardCardTop          = 164
-	DashboardCardBottom       = 328
-	DashboardCardGap          = 30
-	DashboardCardTitle        = 66
-	DashboardCardDetail       = 118
-	DashboardMusicTop         = 360
-	DashboardMusicBottom      = 458
-	DashboardMusicCover       = 62
-	DashboardChipHeight       = 42
-	DashboardChipPadding      = 14
-	DashboardIconSize         = 44
-	DashboardBrandSize        = 52
-	DashboardBrandGap         = 16
-	DashboardShelfTitle       = 527
-	DashboardShelfTop         = 556
-	DashboardShelfBottom      = 920
-	DashboardTiles            = 4
-	DashboardTileGap          = 30
-	DashboardTileWidth        = (Right - Left - (DashboardTiles-1)*DashboardTileGap) / DashboardTiles
-	DashboardArtHeight        = 221
-	DashboardProgressHeight   = 7
-	DashboardTileTitle        = 284
-	DashboardTileDetail       = 330
-	DashboardPanelActionWidth = 318
-	DashboardPaneInset        = 28
-	DashboardPanPeriod        = 28 * time.Second
-	DashboardPanInterval      = 180 * time.Millisecond
-	DashboardMusicRefresh     = 5 * time.Second
-	DashboardFilmsRefresh     = 30 * time.Second
-	DashboardForestStrength   = 48
+	DashboardTiles        = 5
+	DashboardMusicRefresh = 5 * time.Second
+	DashboardFilmsRefresh = 30 * time.Second
 )
-
-const DashboardShelfWithoutMusicOffset = DashboardMusicTop - DashboardMusicBottom - DashboardCardGap
 
 var (
 	DashboardBorder  = color.RGBA{R: 55, G: 63, B: 74, A: 255}

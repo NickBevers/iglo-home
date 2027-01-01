@@ -166,36 +166,33 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		return pane.run(ctx, screen, frame, actions, section)
 	}
 	artCache := artwork.New(catalogArtBudget)
-	var started time.Time
 	var content homecards.Content
 	if sources.films != nil {
 		content.Library = homecards.Loading
 		content.Service = sources.films.Provider.Name()
 	}
-	elapsed := func() time.Duration {
-		if look.animated {
-			return time.Since(started)
+	// remember keeps the button that Up leads back to.
+	remember := func() {
+		if view.Section < homecards.FirstResume {
+			content.Button = view.Section
 		}
-		return 0
 	}
 	draw := func() image.Rectangle {
-		return launcher.Draw(frame, content, view.Section, now(), elapsed())
-	}
-	if look.animated {
-		started = time.Now()
+		remember()
+		return launcher.Draw(frame, content, view.Section, now(), look.animated)
 	}
 	if err := screen.Present(frame, draw()); err != nil {
 		return err
 	}
 	clock := time.NewTimer(untilNextMinute(now()))
 	defer clock.Stop()
-	motion := time.NewTimer(theme.DashboardPanInterval)
+	motion := time.NewTimer(theme.EventFrame)
 	motion.Stop()
 	defer motion.Stop()
 	var tick <-chan time.Time
 	updateMotion := func() {
 		if look.animated {
-			motion.Reset(theme.DashboardPanInterval)
+			motion.Reset(theme.EventFrame)
 			tick = motion.C
 		} else {
 			motion.Stop()
@@ -205,9 +202,9 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	updateMotion()
 	var notice bool
 	var filmsData dashboardFilms
-	var musicData dashboardMusic
+	var pressed bool // the focus no longer moves on its own
 	var filmsReady <-chan dashboardFilms
-	var musicReady <-chan dashboardMusic
+	var musicReady <-chan homecards.Music
 	var cancelFilms, cancelMusic context.CancelFunc
 	stopRefresh := func() {
 		if cancelFilms != nil {
@@ -228,9 +225,8 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	}
 	refreshMusic := func() {
 		if sources.music != nil && musicReady == nil {
-			previous := musicData
-			musicReady, cancelMusic = dashboardLoad(ctx, func(ctx context.Context) dashboardMusic {
-				return loadDashboardMusic(ctx, sources.music, previous)
+			musicReady, cancelMusic = dashboardLoad(ctx, func(ctx context.Context) homecards.Music {
+				return loadDashboardMusic(ctx, sources.music)
 			})
 		}
 	}
@@ -241,12 +237,10 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	musicClock := time.NewTicker(theme.DashboardMusicRefresh)
 	defer musicClock.Stop()
 
-	presentDashboardChange := func(update func() []image.Rectangle) error {
-		if focus := content.ClampFocus(view.Section); focus != view.Section {
-			view.Section = focus
-			return screen.Present(frame, draw())
-		}
-		if damage := update(); len(damage) > 0 {
+	presentDashboardChange := func() error {
+		view.Section = content.ClampFocus(view.Section)
+		remember()
+		if damage := launcher.Update(frame, content, view.Section); len(damage) > 0 {
 			return screen.Present(frame, damage...)
 		}
 		return nil
@@ -285,33 +279,33 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				}
 			}
 			content.Library, content.Resume = data.library, data.items
-			if err := presentDashboardChange(func() []image.Rectangle {
-				return launcher.DrawFilms(frame, content, view.Section)
-			}); err != nil {
+			if !pressed && len(data.items) > 0 {
+				view.Section = homecards.FirstResume
+			}
+			if err := presentDashboardChange(); err != nil {
 				return err
 			}
 		case data := <-musicReady:
 			musicReady = nil
-			musicData = data
-			if content.Music == data.item {
+			if content.Music == data {
 				continue
 			}
-			hadTrack := content.Music.Title != ""
-			content.Music = data.item
-			if err := presentDashboardChange(func() []image.Rectangle {
-				return launcher.DrawMusicChange(frame, content, view.Section, hadTrack)
-			}); err != nil {
+			content.Music = data
+			if err := presentDashboardChange(); err != nil {
 				return err
 			}
 		case <-tick:
-			if damage := launcher.DrawHeader(frame, view.Section, now(), elapsed(), false); !damage.Empty() {
-				if err := screen.Present(frame, damage); err != nil {
-					return err
+			// A key goes first, and nothing moves while OLED care covers the menu.
+			if len(actions) == 0 && (idle == nil || idle.AllowMotion()) {
+				if damage := launcher.Advance(frame, now()); len(damage) > 0 {
+					if err := screen.Present(frame, damage...); err != nil {
+						return err
+					}
 				}
 			}
 			updateMotion()
 		case <-clock.C:
-			if err := screen.Present(frame, launcher.DrawHeader(frame, view.Section, now(), elapsed(), true)); err != nil {
+			if err := screen.Present(frame, launcher.DrawClock(frame, now())); err != nil {
 				return err
 			}
 			clock.Reset(untilNextMinute(now()))
@@ -319,6 +313,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if !ok {
 				return nil
 			}
+			pressed = true
 			if action.Kind == input.HomeHeld {
 				continue // only a game waits for it
 			}
@@ -369,7 +364,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 							return nil
 						}
 						if errors.Is(err, errReturnHome) {
-							view, err = home.View{}, nil
+							view, err = homeView(content), nil
 						}
 						draw()
 						notice = err != nil
@@ -416,7 +411,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					return err
 				}
 				if toHome {
-					view = home.View{}
+					view = homeView(content)
 				}
 				refreshAfterCatalog()
 				updateMotion()
@@ -435,13 +430,12 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					return err
 				}
 				if toHome {
-					view = home.View{}
+					view = homeView(content)
 				}
 				if ctx.Err() != nil {
 					return nil
 				}
 				notice = false
-				started = time.Now()
 				updateMotion()
 				clock.Reset(untilNextMinute(now()))
 				if err := screen.Present(frame, draw()); err != nil {
@@ -460,26 +454,29 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if next == view {
 				continue
 			}
-			var damage []image.Rectangle
-			if view.Section != next.Section {
-				damage = launcher.Move(frame, content, view.Section, next.Section, now(), elapsed())
-			}
-			if len(damage) == 0 {
-				view = next
-				continue
-			}
 			view = next
-			if err := screen.Present(frame, damage...); err != nil {
-				return err
+			remember()
+			if damage := launcher.Update(frame, content, view.Section); len(damage) > 0 {
+				if err := screen.Present(frame, damage...); err != nil {
+					return err
+				}
 			}
 		}
 	}
 }
 
-// navigate moves horizontally across the launcher. Settings sits above Games.
+// homeView is where Home leads: the title to continue, or the first button.
+func homeView(content homecards.Content) home.View {
+	if len(content.Resume) > 0 {
+		return home.View{Section: homecards.FirstResume}
+	}
+	return home.View{}
+}
+
+// navigate moves the focus over the buttons and the tiles of the launcher.
 func navigate(view home.View, kind input.Kind, content homecards.Content) home.View {
 	if kind == input.Home {
-		return home.View{}
+		return homeView(content)
 	}
 	if view.InPane {
 		if kind == input.Back {

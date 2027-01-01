@@ -80,7 +80,7 @@ wait_for_file() {
 
 if [[ -z $config ]]; then
     config="$scratch/demo.json"
-    PYTHONDONTWRITEBYTECODE=1 python3 "$root/scripts/desktop-demo/server.py" "$scratch" "$root/internal/ui/homecards/forest.jpg" >"$scratch/fixture.log" 2>&1 &
+    PYTHONDONTWRITEBYTECODE=1 python3 "$root/scripts/desktop-demo/server.py" "$scratch" "$root/internal/ui/musicplayer/backdrop/foggy-pine.jpg" >"$scratch/fixture.log" 2>&1 &
     fixture_pid=$!
     wait_for_file "$config" "$fixture_pid" "$scratch/fixture.log"
 fi

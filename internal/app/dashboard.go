@@ -32,11 +32,6 @@ type dashboardFilms struct {
 	art     map[string]image.Image
 }
 
-type dashboardMusic struct {
-	item  homecards.Music
-	album string
-}
-
 const dashboardTimeout = 5 * time.Second
 
 func dashboardLoad[T any](ctx context.Context, load func(context.Context) T) (<-chan T, context.CancelFunc) {
@@ -77,14 +72,7 @@ func (f *films) dashboard(ctx context.Context, previous dashboardFilms) dashboar
 			continue
 		}
 		offset := item.Resume
-		detail := "Resume at " + dashboardTime(offset)
-		if item.Kind == video.Episode && item.Episode > 0 {
-			detail = fmt.Sprintf("S%d E%d · %s", item.Season, item.Episode, detail)
-		}
-		resume := homecards.Resume{ID: item.ID, Title: item.Title, Detail: detail}
-		if item.Duration > 0 {
-			resume.Progress = min(1, float64(item.Resume)/float64(item.Duration))
-		}
+		resume := dashboardCopy(item)
 		resume.Artwork = dashboardFilmArt(ctx, client, item, previous.art, result.art)
 		result.items = append(result.items, resume)
 		result.play = append(result.play, func(ctx context.Context, actions <-chan input.Action) error {
@@ -142,7 +130,7 @@ func dashboardTime(offset time.Duration) string {
 }
 
 func dashboardFilmArt(ctx context.Context, client video.Catalog, item video.Item, previous, current map[string]image.Image) image.Image {
-	size := image.Pt(theme.DashboardTileWidth-2*theme.FocusRing, theme.DashboardArtHeight-theme.FocusRing)
+	size := image.Pt(theme.HomeTileWidth, theme.HomeTileHeight)
 	if item.HasBackdrop {
 		key := item.ID + "/backdrop/" + item.Backdrop
 		img := previous[key]
@@ -168,29 +156,51 @@ func dashboardFilmArt(ctx context.Context, client video.Catalog, item video.Item
 	return img
 }
 
-func loadDashboardMusic(ctx context.Context, client *music.Client, previous dashboardMusic) dashboardMusic {
+func loadDashboardMusic(ctx context.Context, client *music.Client) homecards.Music {
 	state, err := client.State(ctx)
 	if err != nil || state.Track == nil {
-		return dashboardMusic{}
+		return homecards.Music{}
 	}
-	track := state.Track
 	item := homecards.Music{
-		Title: track.Title, Artist: track.Artist,
+		Title: state.Track.Title, Artist: state.Track.Artist,
 		Paused: state.State != api.Playing && state.State != api.Loading,
 	}
 	if item.Title == "" {
 		item.Title = "Unknown track"
 	}
-	if track.AlbumID != "" {
-		if previous.album == track.AlbumID {
-			item.Artwork = previous.item.Artwork
-		}
-		if item.Artwork == nil {
-			size := image.Pt(theme.DashboardMusicCover, theme.DashboardMusicCover)
-			item.Artwork = dashboardCover(size, artwork.Contain, func() (io.ReadCloser, error) { return client.Cover(ctx, track.AlbumID) })
+	return item
+}
+
+// dashboardCopy words what the shelf knows about a title.
+func dashboardCopy(item video.Item) homecards.Resume {
+	result := homecards.Resume{ID: item.ID, Title: item.Title, Meta: "Film", Left: "Resume at " + dashboardTime(item.Resume)}
+	result.Detail = result.Left
+	if item.Duration > 0 {
+		result.Progress = min(1, float64(item.Resume)/float64(item.Duration))
+	}
+	if left := item.Duration - item.Resume; left > 0 {
+		result.Left, result.Detail = dashboardLeft(left, "minute"), dashboardLeft(left, "min")
+	}
+	if item.Kind == video.Episode {
+		result.Meta = "Episode"
+		if item.Episode > 0 {
+			result.Meta = fmt.Sprintf("Season %d, episode %d", item.Season, item.Episode)
+			result.Detail = result.Meta
 		}
 	}
-	return dashboardMusic{item: item, album: track.AlbumID}
+	return result
+}
+
+// dashboardLeft counts a part of a minute as a whole one.
+func dashboardLeft(left time.Duration, minute string) string {
+	minutes := int((left + time.Minute - 1) / time.Minute)
+	if minutes >= 60 {
+		return fmt.Sprintf("%d h %d min left", minutes/60, minutes%60)
+	}
+	if minute == "minute" && minutes != 1 {
+		minute = "minutes"
+	}
+	return fmt.Sprintf("%d %s left", minutes, minute)
 }
 
 func dashboardCover(size image.Point, resize func(io.Reader, image.Point) (image.Image, error), open func() (io.ReadCloser, error)) image.Image {
