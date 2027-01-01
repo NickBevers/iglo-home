@@ -72,6 +72,46 @@ func TestWakeConsumesNavigationAndRepeats(t *testing.T) {
 	}
 }
 
+// The press that only woke the TV can become a held one. That neither wakes it
+// again nor ends anything. In a game it passes.
+func TestHeldHome(t *testing.T) {
+	for name, dimmed := range map[string]bool{"dimmed": true, "awake": false} {
+		t.Run(name, func(t *testing.T) {
+			screen := New(imagedisplay.New())
+			if err := screen.SetOLEDSettings(Medium, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := screen.Present(image.NewRGBA(display.Bounds())); err != nil {
+				t.Fatal(err)
+			}
+			incoming, outgoing := make(chan input.Action, 3), make(chan input.Action, 3)
+			incoming <- input.Action{Kind: input.HomeHeld}
+			close(incoming)
+			before := time.Now().Add(-time.Second)
+			if screen.lastInput = before; dimmed {
+				before = time.Now().Add(-2 * time.Minute)
+				screen.lastInput = before
+				if _, err := screen.advance(time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				incoming = make(chan input.Action, 3)
+				incoming <- input.Action{Kind: input.Home, Source: input.ControllerMode}
+				incoming <- input.Action{Kind: input.HomeHeld}
+				close(incoming)
+			}
+			if err := screen.Filter(t.Context(), incoming, outgoing); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(outgoing); dimmed && got != 0 || !dimmed && got != 1 {
+				t.Errorf("%d actions went on", got)
+			}
+			if !dimmed && !screen.lastInput.Equal(before) {
+				t.Error("counts as a new key")
+			}
+		})
+	}
+}
+
 func TestDimSuspendsWhileDisplayIsReleased(t *testing.T) {
 	screen := New(imagedisplay.New())
 	if err := screen.SetOLEDSettings(Strong, false); err != nil {

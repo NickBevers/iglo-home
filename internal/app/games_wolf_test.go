@@ -31,7 +31,8 @@ const wolfScript = `cd "$(dirname "$0")"
 echo "$*" >> calls
 case "$1" in
 list) [ -f slow ] && sleep 30; cat apps; [ -f fails ] && cat fails >&2; exit $(cat code) ;;
-pair) [ -f slow ] && exec sleep 30; [ -f pairs ] && { rm fails; echo 0 > code; }; cat pairfails >&2; exit $(cat paircode) ;;
+pair) [ -f slow ] && exec sleep 30; echo "Pairing with server generation: 7" >&2; [ -f asks ] && exec sleep 30
+	[ -f pairs ] && { rm fails; echo 0 > code; }; cat pairfails >&2; exit $(cat paircode) ;;
 stream) [ -f streamlog ] && cat streamlog >&2; [ -f stays ] && exec sleep 30; cat streamfails >&2; exit $(cat streamcode) ;;
 esac
 `
@@ -106,7 +107,7 @@ func (r wolfRun) titled(name string) bool {
 		r.t.Fatal(err)
 	}
 	screen := r.screen.Snapshot(image.Rect(0, 0, theme.Width, theme.GameTileTop))
-	for _, size := range []int{128, 112, 96, 76} {
+	for _, size := range []int{128, 112, 96, 76, 54} {
 		y := theme.EventMetaY + theme.EventTitleLead + size
 		if written(bold, size, screen, y, y+1, theme.Left, theme.Text, name) {
 			return true
@@ -145,7 +146,7 @@ func TestWolfAppKeepsItsPlace(t *testing.T) {
 	r.tap(input.Right)
 	r.wait("Steam")
 	page := r.screen.Snapshot(image.Rect(0, theme.EventMetaY, theme.Width, theme.Height))
-	for n, key := range []input.Action{{Kind: input.Home}, {Kind: input.Stop}} {
+	for n, key := range []input.Action{{Kind: input.Home}, {Kind: input.Stop}, {Kind: input.HomeHeld, Source: input.ControllerMode}} {
 		r.ok()
 		waitFor(t, "the stream", func() bool { return r.count("stream") == n+1 })
 		r.actions <- input.Action{Kind: input.Home, Source: input.ControllerMode}
@@ -187,6 +188,15 @@ func TestWolfAppThatStops(t *testing.T) {
 	r.ok()
 	waitFor(t, "the third stream", func() bool { return r.count("stream") == 3 })
 	r.wait("Desktop")
+	r.finishAll()
+}
+
+// A lost connection is no fault of the app, and that can still be open.
+func TestWolfAppIsLost(t *testing.T) {
+	r := startWolf(t, map[string]string{"streamfails": "Received first video packet\nConnection terminated: -1\nQuit event received\n"})
+	r.wait("Desktop")
+	r.ok()
+	waitFor(t, "why the app is gone", func() bool { return r.under(theme.Pending, "The connection was lost") })
 	r.finishAll()
 }
 

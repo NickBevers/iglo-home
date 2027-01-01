@@ -18,7 +18,11 @@ type wordsPlan struct {
 }
 
 func (s *Screen) planWords(words *Words) (p wordsPlan) {
-	p.size, p.lead, p.title = s.hero.Title(words.Heading, theme.GameWordsTitles, 2)
+	sizes := theme.GameWordsTitles
+	if words.PIN != "" {
+		sizes = theme.GamePINTitles
+	}
+	p.size, p.lead, p.title = s.hero.Title(words.Heading, sizes, 2)
 	p.y = theme.EventMetaY + theme.EventTitleLead + p.size + (len(p.title)-1)*p.lead
 	if words.Text != "" {
 		p.text = hero.Wrap(s.hero.Regular, theme.GameWordsSize, theme.EventTextWidth, 2, words.Text)
@@ -57,6 +61,10 @@ func (s *Screen) drawWords(dst *image.RGBA, view *View) {
 	for i, line := range p.title {
 		s.hero.Bold.Draw(dst, image.Pt(theme.Left, p.y+(i+1-len(p.title))*p.lead), p.size, theme.Text, line)
 	}
+	if words.PIN != "" {
+		s.drawPIN(dst, view)
+		return
+	}
 	y := p.y + theme.GameWordsText
 	for i, line := range p.text {
 		s.hero.Regular.Draw(dst, image.Pt(theme.Left, y+i*theme.GameWordsLead), theme.GameWordsSize, theme.EventMuted, line)
@@ -69,6 +77,23 @@ func (s *Screen) drawWords(dst *image.RGBA, view *View) {
 		s.drawStep(dst, view, p.steps+i*theme.GameWordsStep, i+1, step)
 	}
 	s.drawWordsButton(dst, view)
+}
+
+// drawPIN draws the digits, how long they work and what to do with them.
+func (s *Screen) drawPIN(dst *image.RGBA, view *View) {
+	words := view.Words
+	edge, fill := blend(theme.EventCard, view.accent(), theme.GameDiscEdge), blend(theme.EventCard, view.accent(), theme.GameDiscTint)
+	for i, digit := range words.PIN {
+		at := image.Pt(theme.Left+i*theme.GamePINPitch, theme.GamePINTop)
+		box := image.Rectangle{Min: at, Max: at.Add(image.Pt(theme.GamePINWidth, theme.GamePINHeight))}
+		paint.Outlined(dst, box, theme.GamePINRadius, 2, edge, fill)
+		left := (theme.GamePINWidth - s.hero.Bold.Width(theme.GamePINSize, string(digit))) / 2
+		s.hero.Bold.Draw(dst, at.Add(image.Pt(left, theme.GamePINBase)), theme.GamePINSize, theme.Text, string(digit))
+	}
+	s.hero.Bold.Draw(dst, image.Pt(theme.Left, theme.GamePINUntil), theme.GameWordsSize, view.accent(), words.Text)
+	for i, step := range words.Steps {
+		s.drawStep(dst, view, theme.GamePINSteps+i*theme.GameWordsStep, i+1, step)
+	}
 }
 
 func (s *Screen) drawStep(dst *image.RGBA, view *View, y, number int, step string) {

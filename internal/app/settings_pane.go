@@ -109,6 +109,9 @@ func (p *settingsPane) run(ctx context.Context, screen display.Display, frame *i
 			if !ok {
 				return false, nil
 			}
+			if action.Kind == input.HomeHeld {
+				continue // only a game waits for it
+			}
 			if action.Kind == input.Home || header == headerHome && action.Kind == input.OK && !action.Repeat {
 				if message := applyBrightness(); message != "" {
 					draw()

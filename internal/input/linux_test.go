@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -131,7 +132,10 @@ func TestCECAddressAndKeyRepeat(t *testing.T) {
 		{[]byte{0x04, cecKeyPressed, 0x00}, 375 * time.Millisecond, Action{Kind: OK}},
 		{[]byte{0x04, cecKeyPressed, 0x00}, 430 * time.Millisecond, Action{}},
 		{[]byte{0x04, cecKeyPressed, 0x00}, 2 * time.Second, Action{Kind: OK}},
-		{[]byte{0x04, cecKeyPressed, 0x0d}, 2 * time.Second, Action{Kind: Back}},
+		{[]byte{0x04, cecKeyPressed, 0x0d}, 2 * time.Second, Action{Kind: Back, Source: CEC}},
+		// A held key goes on for as long as it is down, and counts once.
+		{[]byte{0x04, cecKeyPressed, 0x0d}, 2450 * time.Millisecond, Action{}},
+		{[]byte{0x04, cecKeyPressed, 0x0d}, 2900 * time.Millisecond, Action{}},
 		{[]byte{0x04, cecKeyPressed, 0x09}, 3 * time.Second, Action{Kind: Home, Source: CEC}},
 	} {
 		got := c.message(step.payload, start+uint64(step.offset))
@@ -219,5 +223,205 @@ func TestCECAcceleratesOnlySustainedVerticalHolds(t *testing.T) {
 		if got := c.message(test.frame, start+uint64(test.at)); got != test.want {
 			t.Errorf("at %s, got %+v, want %+v", test.at, got, test.want)
 		}
+	}
+}
+
+// pad is a controller behind a pipe.
+type pad struct {
+	t    *testing.T
+	in   int
+	evt  *evdevInput
+	last time.Time // of any action
+}
+
+// pads gives controllers and a function that reads them once, as RunLinux does.
+func pads(t *testing.T, names ...string) (map[string]*pad, map[string]*device, func(time.Duration) []Action) {
+	t.Helper()
+	wake, err := unix.Eventfd(0, unix.EFD_NONBLOCK|unix.EFD_CLOEXEC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Close(wake) })
+	all, devices := map[string]*pad{}, map[string]*device{}
+	for _, name := range names {
+		var fds [2]int
+		if err := unix.Pipe2(fds[:], unix.O_CLOEXEC|unix.O_NONBLOCK); err != nil {
+			t.Fatal(err)
+		}
+		e := &evdevInput{fd: fds[0]}
+		all[name], devices[name] = &pad{t: t, in: fds[1], evt: e}, e.device()
+	}
+	return all, devices, func(wait time.Duration) []Action {
+		t.Helper()
+		actions := make(chan Action, 100)
+		for until := time.Now().Add(wait); ; {
+			if _, err := readDevices(t.Context(), wake, devices, until, actions, func(string, error) {}); err != nil {
+				t.Fatal(err)
+			}
+			if !time.Now().Before(until) {
+				break
+			}
+		}
+		close(actions)
+		var got []Action
+		for action := range actions {
+			for _, p := range all {
+				p.last = action.At
+			}
+			action.At = time.Time{}
+			got = append(got, action)
+		}
+		return got
+	}
+}
+
+func (p *pad) send(events ...[3]int) {
+	p.t.Helper()
+	var data []byte
+	for _, one := range events {
+		var event [evdevEventSize]byte
+		binary.NativeEndian.PutUint16(event[16:18], uint16(one[0]))
+		binary.NativeEndian.PutUint16(event[18:20], uint16(one[1]))
+		binary.NativeEndian.PutUint32(event[20:24], uint32(one[2]))
+		data = append(data, event[:]...)
+	}
+	if _, err := unix.Write(p.in, data); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// overdue moves the press a second back.
+func (p *pad) overdue() { p.evt.home.due = p.evt.home.due.Add(-homeHoldTime) }
+
+var (
+	modeDown  = [3]int{evKey, btnMode, 1}
+	modeUp    = [3]int{evKey, btnMode, 0}
+	shortHome = Action{Kind: Home, Source: ControllerMode}
+	heldHome  = Action{Kind: HomeHeld, Source: ControllerMode}
+)
+
+func TestHoldHomeOnAController(t *testing.T) {
+	all, _, read := pads(t, "a")
+	all["a"].send(modeDown)
+	began := time.Now()
+	if got := read(homeHoldTime - 50*time.Millisecond); !slices.Equal(got, []Action{shortHome}) {
+		t.Fatalf("before the second: %v", got)
+	}
+	// The reader wakes up for it, long before it looks for new devices.
+	got := read(homeHoldTime)
+	if after := all["a"].last.Sub(began); !slices.Equal(got, []Action{heldHome}) || after < homeHoldTime || after > homeHoldTime+homeHoldTime/2 {
+		t.Fatalf("after %s: %v", after, got)
+	}
+	if got := read(homeHoldTime + 100*time.Millisecond); len(got) != 0 {
+		t.Fatalf("still down: %v", got)
+	}
+	all["a"].send(modeUp, modeDown, modeUp)
+	if got := read(homeHoldTime + 100*time.Millisecond); !slices.Equal(got, []Action{shortHome}) {
+		t.Fatalf("a short press: %v", got)
+	}
+}
+
+func TestHoldHomeEnds(t *testing.T) {
+	stick := [3]int{evAbs, 0, 7}
+	for name, end := range map[string]func(p *pad){
+		"release just in time": func(p *pad) { p.send(modeUp) },
+		"release behind a full read": func(p *pad) {
+			for range 32 {
+				p.send(stick)
+			}
+			p.send(modeUp)
+		},
+		"unplugged":      func(p *pad) { _ = unix.Close(p.in) },
+		"dropped events": func(p *pad) { p.send([3]int{evSyn, synDropped, 0}, [3]int{evSyn, synReport, 0}) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			all, devices, read := pads(t, "a")
+			p := all["a"]
+			p.send(modeDown)
+			read(10 * time.Millisecond)
+			p.overdue()
+			end(p)
+			if got := read(50 * time.Millisecond); len(got) != 0 {
+				t.Errorf("got %v", got)
+			}
+			if name == "unplugged" && len(devices) != 0 {
+				t.Error("still reads it")
+			}
+		})
+	}
+	t.Run("a full read and nothing more", func(t *testing.T) {
+		all, _, read := pads(t, "a")
+		all["a"].send(modeDown)
+		read(10 * time.Millisecond)
+		all["a"].overdue()
+		for range 32 {
+			all["a"].send(stick)
+		}
+		if got := read(50 * time.Millisecond); !slices.Equal(got, []Action{heldHome}) {
+			t.Errorf("got %v", got)
+		}
+	})
+}
+
+// Another device can take so long that the end of a hold is not in the answer of
+// the poll before it.
+func TestHoldHomeEndsBesideAnotherDevice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		end  func(p *pad)
+		want []Action
+	}{
+		"release":    {func(p *pad) { p.send(modeUp) }, nil},
+		"unplugged":  {func(p *pad) { _ = unix.Close(p.in) }, nil},
+		"still down": {func(*pad) {}, []Action{heldHome}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for range 20 { // the devices have no order
+				all, devices, read := pads(t, "a", "b")
+				all["a"].send(modeDown)
+				read(5 * time.Millisecond)
+				receive := devices["b"].receive
+				devices["b"].receive = func(ctx context.Context, actions chan<- Action, events int16) error {
+					all["a"].overdue()
+					tc.end(all["a"])
+					return receive(ctx, actions, events)
+				}
+				all["b"].send([3]int{evAbs, 0, 7})
+				if got := read(5 * time.Millisecond); !slices.Equal(got, tc.want) {
+					t.Fatalf("got %v", got)
+				}
+			}
+		})
+	}
+}
+
+// After lost events a button that is down can be another press.
+func TestHoldHomeAfterLostEvents(t *testing.T) {
+	all, _, read := pads(t, "a")
+	p := all["a"]
+	p.send(modeDown)
+	read(5 * time.Millisecond)
+	p.send([3]int{evSyn, synDropped, 0})
+	read(5 * time.Millisecond)
+	if !p.evt.home.due.IsZero() {
+		t.Error("still counts from the first press")
+	}
+	p.send([3]int{evSyn, synReport, 0}, modeDown)
+	read(5 * time.Millisecond)
+	p.overdue()
+	if got := read(5 * time.Millisecond); !slices.Equal(got, []Action{heldHome}) {
+		t.Errorf("a new press: %v", got)
+	}
+}
+
+func TestHoldHomeOnTwoControllers(t *testing.T) {
+	all, _, read := pads(t, "a", "b")
+	all["a"].send(modeDown)
+	all["b"].send(modeDown)
+	if got := read(100 * time.Millisecond); !slices.Equal(got, []Action{shortHome, shortHome}) {
+		t.Fatalf("pressed: %v", got)
+	}
+	all["b"].send(modeUp)
+	if got := read(homeHoldTime); !slices.Equal(got, []Action{heldHome}) {
+		t.Errorf("one is down: %v", got)
 	}
 }

@@ -43,12 +43,13 @@ var (
 	errToGame = errors.New("return to the game")
 )
 
-func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing bool, run func(session context.Context, covered func()) error) error {
+func withMoonlight(ctx context.Context, actions <-chan input.Action, run func(session context.Context, covered func()) error) error {
 	session, cancel := context.WithCancel(ctx)
 	defer cancel()
 	finished := make(chan error, 1)
 	// Back ends Moonlight until there is a picture. After that it can be a key of
-	// the game.
+	// the game, but not on the TV remote. Some TVs keep Home of that for
+	// themselves, so there Back does what Home does.
 	var covered atomic.Bool
 	go func() { finished <- run(session, func() { covered.Store(true) }) }()
 	home := false
@@ -56,38 +57,34 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing boo
 	for {
 		select {
 		case err := <-finished:
-			if !pairing && !ending {
+			if !ending {
 				log.Printf("Games: session ended without local stop, result %s", gameSessionResult(err, session.Err()))
 			}
 			if errors.Is(err, display.ErrRestore) {
 				return err // whatever ended it
 			}
 			if home && (err == nil || errors.Is(err, context.Canceled)) {
-				if !pairing {
-					return errToGame
-				}
-				return errReturnHome
+				return errToGame
 			}
 			if err == context.Canceled && session.Err() != nil {
 				return nil
 			}
 			return err
 		case action, ok := <-actions:
+			picture := covered.Load() // once, because it can come in between
 			switch {
 			case !ok:
 				actions = nil
 				ending = true
 				cancel()
-			case !pairing && action.Kind == input.Home && action.Source == input.ControllerMode:
-				// Guide presses during a stream must not end the game.
-			case action.Kind == input.Home:
-				if !pairing && !ending {
-					log.Printf("Games: Home requested, input %s", action.Source)
+			case leavesGame(action), action.Kind == input.Back && action.Source == input.CEC && picture:
+				if !ending {
+					log.Printf("Games: Home requested, key %s, input %s", action.Kind, action.Source)
 				}
 				home, ending = true, true
 				cancel()
-			case action.Kind == input.Stop || action.Kind == input.Back && (pairing || !covered.Load()):
-				if !pairing && !ending {
+			case action.Kind == input.Stop || action.Kind == input.Back && !picture:
+				if !ending {
 					log.Printf("Games: Stop requested, input %s", action.Source)
 				}
 				ending = true
@@ -95,6 +92,12 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, pairing boo
 			}
 		}
 	}
+}
+
+// leavesGame is Home during a game or its start. A short press on a controller
+// must not end a game, so there the button has to be held.
+func leavesGame(action input.Action) bool {
+	return action.Kind == input.HomeHeld || action.Kind == input.Home && action.Source != input.ControllerMode
 }
 
 func gameSessionResult(err, sessionErr error) string {

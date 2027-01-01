@@ -205,6 +205,17 @@ func (s *Screen) Filter(ctx context.Context, incoming <-chan input.Action, outgo
 			if !ok {
 				return nil
 			}
+			if action.Kind == input.HomeHeld {
+				// The press before it was the activity, and may only have woken the TV.
+				if suppressed == "" {
+					select {
+					case <-ctx.Done():
+						return nil
+					case outgoing <- action:
+					}
+				}
+				continue
+			}
 			woke, err := s.activity(time.Now())
 			if err != nil {
 				return err

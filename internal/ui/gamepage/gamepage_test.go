@@ -477,10 +477,14 @@ func TestHints(t *testing.T) {
 	alone := *onlyOne.State
 	alone.Items = alone.Items[1:]
 	onlyOne.State = &alone
+	game, app := page, wolfApps(5)
+	game.Starting, app.Starting = Handover, Handover
 	for name, test := range map[string]struct {
 		view View
 		want string
 	}{
+		"game":     {game, "Back on the remote Stop the game, Hold Home On a controller"},
+		"app":      {app, "Back on the remote Stop the app, Hold Home On a controller"},
 		"start":    {page, "Arrows Move, OK Start, Back Return"},
 		"card":     {page.on(3), "Arrows Move, OK Open, Back Return"},
 		"opening":  {opening, "Back Return"},

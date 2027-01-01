@@ -125,6 +125,10 @@ func TestIdleSettingsAndWake(t *testing.T) {
 	s.timeline.settings.open = true
 	canceled, cancel := context.WithCancel(ctx)
 	cancel()
+	s.idle.visible = true
+	if !s.wakeIdle(canceled, input.Action{Kind: input.HomeHeld}) || !s.idle.visible {
+		t.Error("a held Home woke the picture")
+	}
 	for _, kind := range []input.Kind{input.OK, input.Left, input.Right, input.Down, input.Up, input.Menu, input.Back, input.Home, input.Stop, input.PlayPause} {
 		s.idle.visible = true
 		if got := s.wakeIdle(canceled, input.Action{Kind: kind}); got != (kind != input.Home && kind != input.Stop && kind != input.PlayPause) {

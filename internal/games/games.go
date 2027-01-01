@@ -31,13 +31,14 @@ var (
 
 const (
 	listTimeout = 40 * time.Second
-	pairTimeout = 3 * time.Minute
 	stopTimeout = 5 * time.Second
 	// The first start of an app can take a while. A question of Moonlight, such as
 	// about another app that is open, would wait for ever.
 	startTimeout = 90 * time.Second
 	// Moonlight writes its first line before it does anything else.
 	silentTimeout = 5 * time.Second
+	// Moonlight waits for an OK when a stream has failed. Its last lines come first.
+	failedTimeout = 2 * time.Second
 	listLimit     = 1 << 20
 )
 
@@ -67,7 +68,14 @@ type Client struct {
 	options Options
 	busy    turn
 
-	listLimit, pairLimit, startLimit, silentLimit time.Duration // tests shorten them
+	limits
+}
+
+// limits are fields so that tests can shorten them.
+type limits struct {
+	listLimit, startLimit, silentLimit, failedLimit time.Duration
+
+	pairLimit, seekLimit, knownLimit, saveLimit, staleLimit time.Duration // see Pair
 }
 
 // turn is held by the one Moonlight command that runs.
@@ -118,7 +126,10 @@ func New(options Options) (*Client, error) {
 	if options.Executable == "" {
 		options.Executable = "moonlight-qt"
 	}
-	return &Client{options: options, busy: make(turn, 1), listLimit: listTimeout, pairLimit: pairTimeout, startLimit: startTimeout, silentLimit: silentTimeout}, nil
+	return &Client{options: options, busy: make(turn, 1), limits: limits{
+		listLimit: listTimeout, startLimit: startTimeout, silentLimit: silentTimeout, failedLimit: failedTimeout,
+		pairLimit: pairTimeout, seekLimit: seekTimeout, knownLimit: knownTimeout, saveLimit: saveTimeout, staleLimit: staleTimeout,
+	}}, nil
 }
 
 // HasWolfApps reports whether the TV has a separate Wolf apps menu.
@@ -172,11 +183,7 @@ func (c *Client) list(parent context.Context, host string) ([]App, error) {
 	ctx, cancel := context.WithTimeout(parent, c.listLimit)
 	defer cancel()
 
-	platform := ""
-	if c.options.DRM || runtime.GOOS == "linux" {
-		platform = "offscreen"
-	}
-	cmd, err := c.command(ctx, platform, "list", "--", host)
+	cmd, err := c.command(ctx, "list", "--", host)
 	if err != nil {
 		return nil, err
 	}
@@ -229,28 +236,6 @@ func (c *Client) address(host Host) string {
 // OneHost reports whether games stream from the host of the Wolf apps.
 func (c *Client) OneHost() bool { return c.options.Host == c.options.DirectHost }
 
-// Pair lets Moonlight show a PIN. For the Wolf apps that is approved in the
-// authenticated Iglo-OS Gaming page.
-// Wolf facb8e0 and the Iglo-OS flow were checked on 2026-12-10 against
-// docs/gaming.md and internal/agent/gamingpair.go in the Iglo-OS repository.
-//
-// Moonlight can end with status zero on success and on cancel. Only Paired
-// tells how it went.
-func (c *Client) Pair(ctx context.Context, host Host) error {
-	if !c.busy.TryLock() {
-		return ErrBusy
-	}
-	defer c.busy.Unlock()
-
-	pairCtx, cancel := context.WithTimeout(ctx, c.pairLimit)
-	defer cancel()
-	err := c.runGraphical(pairCtx, c.options.Handoff, &diagnosis{}, "pair", "--", c.address(host))
-	if err != nil && pairCtx.Err() != nil && ctx.Err() == nil && errors.Is(err, pairCtx.Err()) {
-		return display.Instead(err, ErrPINExpired)
-	}
-	return err
-}
-
 // Paired asks a host for its apps, which it only gives to a paired TV.
 func (c *Client) Paired(ctx context.Context, host Host) ([]App, error) {
 	if !c.busy.TryLock() {
@@ -260,8 +245,7 @@ func (c *Client) Paired(ctx context.Context, host Host) ([]App, error) {
 	return c.list(ctx, c.address(host))
 }
 
-// Play gives the selected game the screen until Moonlight exits. The native
-// client displays connection and stream errors on the TV.
+// Play gives the selected game the screen until Moonlight exits.
 func (c *Client) Play(ctx context.Context, app App, picture display.Picture) error {
 	return c.stream(ctx, c.options.Host, app, picture)
 }
@@ -288,8 +272,25 @@ func (c *Client) stream(ctx context.Context, host string, app App, picture displ
 	}
 	session, stop := context.WithCancel(ctx)
 	defer stop()
-	log := diagnosis{covered: picture.Covered}
-	var late atomic.Bool
+	log := diagnosis{host: host, covered: picture.Covered}
+	var late, failed atomic.Bool
+	if c.options.DRM {
+		// Its window with the reason is nowhere to be seen, so nobody closes it.
+		var end *time.Timer
+		log.failed = func() {
+			if end == nil {
+				end = time.AfterFunc(c.failedLimit, func() { failed.Store(true); stop() })
+			}
+		}
+		log.covered = func() {
+			if end != nil && end.Stop() {
+				end = nil // it was not so bad
+			}
+			if picture.Covered != nil {
+				picture.Covered()
+			}
+		}
+	}
 	limit := time.AfterFunc(c.startLimit, func() {
 		if log.reads.Load() && !log.streams.Load() {
 			late.Store(true)
@@ -317,19 +318,19 @@ func (c *Client) stream(ctx context.Context, host string, app App, picture displ
 		}
 		return give(timed)
 	}
-	err := c.runGraphical(session, handoff, &log, "stream", "--1080", "--fps", "60", "--video-codec", "HEVC", "--", host, app.Name)
-	if late.Load() && ctx.Err() == nil {
+	err := c.runLogged(session, handoff, &log, "stream", "--1080", "--fps", "60", "--video-codec", "HEVC", "--", host, app.Name)
+	switch {
+	case ctx.Err() != nil:
+	case failed.Load():
+		return display.Instead(err, log.reason())
+	case late.Load():
 		return display.Instead(err, ErrNoPicture)
 	}
 	return err
 }
 
-func (c *Client) runGraphical(ctx context.Context, handoff func(func() error) error, log *diagnosis, args ...string) error {
-	platform := ""
-	if c.options.DRM {
-		platform = "eglfs"
-	}
-	cmd, err := c.command(ctx, platform, args...)
+func (c *Client) runLogged(ctx context.Context, handoff func(func() error) error, log *diagnosis, args ...string) error {
+	cmd, err := c.command(ctx, args...)
 	if err != nil {
 		return err
 	}
@@ -345,8 +346,8 @@ func (c *Client) runGraphical(ctx context.Context, handoff func(func() error) er
 			return ctx.Err()
 		case errors.Is(err, os.ErrNotExist):
 			return ErrUnavailable
-		case log.cause != nil:
-			return log.cause
+		case log.reason() != nil:
+			return log.reason()
 		case err == nil || log.ended || errors.Is(err, exec.ErrWaitDelay):
 			return nil
 		}
@@ -358,7 +359,27 @@ func (c *Client) runGraphical(ctx context.Context, handoff func(func() error) er
 	return run()
 }
 
-func (c *Client) command(ctx context.Context, platform string, args ...string) (*exec.Cmd, error) {
+// platform says where a command of Moonlight draws. Its own window is never on
+// the TV. Only the stream is, which SDL draws.
+//
+// Checked on 2026-12-31 against app/main.cpp of Moonlight Qt v6.2.0, which
+// takes over the SDL driver for a few platforms of Qt and not for offscreen,
+// and on the TV with Raspberry Pi OS Trixie. SDL there writes "Could not
+// restore CRTC" after a good stream.
+func (c *Client) platform(command string) []string {
+	unseen := []string{"QT_QPA_PLATFORM=offscreen", "QT_QPA_OFFSCREEN_NO_GLX=1", "QT_QUICK_BACKEND=software"}
+	switch {
+	case command == "stream" && c.options.DRM:
+		return append(unseen, "SDL_VIDEODRIVER=kmsdrm")
+	case command == "stream", !c.options.DRM && runtime.GOOS != "linux":
+		return nil // in a window, for development
+	case command == "list":
+		return unseen[:1] // it draws nothing
+	}
+	return append(unseen, "SDL_VIDEODRIVER=dummy", "SDL_AUDIODRIVER=dummy")
+}
+
+func (c *Client) command(ctx context.Context, args ...string) (*exec.Cmd, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -367,9 +388,7 @@ func (c *Client) command(ctx context.Context, platform string, args ...string) (
 		return nil, ErrUnavailable
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
-	if platform != "" {
-		cmd.Env = append(cmd.Environ(), "QT_QPA_PLATFORM="+platform)
-	}
+	cmd.Env = append(cmd.Environ(), c.platform(args[0])...)
 	// SIGTERM asks Moonlight to stop its stream and quit. Bound the wait
 	// before taking the display back if the client hangs.
 	if runtime.GOOS != "windows" {

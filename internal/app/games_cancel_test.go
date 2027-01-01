@@ -278,9 +278,10 @@ func TestStopEndsAListOfApps(t *testing.T) {
 	w, g = newWolf(t, unpaired())
 	w.eventRun = startCatalog(t, catalogContext{control: control}, g.wolfApps, nil)
 	w.wait("Pair this TV with Wolf")
-	w.put("slow", "")
+	w.put("asks", "")
 	w.ok()
-	waitFor(t, "the PIN", func() bool { return w.count("pair") == 1 })
+	w.shownPIN()
+	w.put("slow", "")
 	w.actions <- input.Action{Kind: input.Back}
 	waitFor(t, "the check", func() bool { return w.titled("Checking with Wolf") })
 	w.actions <- input.Action{Kind: input.Stop}
@@ -362,20 +363,19 @@ func TestBackBeforeTheFirstPicture(t *testing.T) {
 func TestPairingThatCannotBeChecked(t *testing.T) {
 	r := startWolf(t, unpaired())
 	r.wait("Pair this TV with Wolf")
-	r.put("slow", "")
+	r.put("asks", "")
 	r.ok()
-	waitFor(t, "the PIN", func() bool { return r.count("pair") == 1 })
-	r.drop("slow")
+	r.shownPIN()
 	r.drop("fails")
 	r.put("code", "7") // the network drops
 	r.actions <- input.Action{Kind: input.Back}
 	r.wait("This TV could not")
-	if r.says("You stopped the pairing. This TV is not paired yet.") {
+	if r.says(pairStopped) {
 		t.Error("says what it cannot know")
 	}
 	r.put("code", "0")
 	r.ok() // Check again
-	r.wait("This TV is paired")
+	r.wait("Desktop")
 	if r.count("pair") != 1 {
 		t.Error("asked for another PIN")
 	}

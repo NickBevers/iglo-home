@@ -20,7 +20,12 @@ type gameStart struct {
 	options func() games.LaunchOptions // read when it starts
 }
 
-const startCancelled = "Cancelled. The game did not start."
+const (
+	startCancelled = "Cancelled. The game did not start."
+	// release asks the service to close the game, but the same network may be down.
+	// Then it stays open without a limit. This just fits on its line.
+	streamLost = "The connection was lost. Your game may still be open."
+)
 
 type prepared struct {
 	launch games.Launch
@@ -94,13 +99,13 @@ func (r *reservation) abandon() {
 func (s *gameStart) play(ctx context.Context, actions <-chan input.Action, launch games.Launch, picture display.Picture) error {
 	if s.app != nil {
 		defer s.g.turn.leave()
-		return withMoonlight(ctx, actions, false, func(session context.Context, covered func()) error {
+		return withMoonlight(ctx, actions, func(session context.Context, covered func()) error {
 			picture.Covered = covered
 			return s.g.client.Play(session, *s.app, picture)
 		})
 	}
 	defer func() { go s.g.release(ctx, launch.ID) }()
-	return withMoonlight(ctx, actions, false, func(session context.Context, covered func()) error {
+	return withMoonlight(ctx, actions, func(session context.Context, covered func()) error {
 		picture.Covered = covered
 		return s.g.client.PlayGame(session, games.App{Name: launch.App}, picture)
 	})
@@ -116,11 +121,7 @@ func (s *gameStart) tell(err error) error {
 
 // endsStart says that a key gives up a game before Moonlight has the screen.
 func endsStart(action input.Action) bool {
-	// The controller mode button does not end a game, also before it starts.
-	if action.Kind == input.Home {
-		return action.Source != input.ControllerMode
-	}
-	return action.Kind == input.Back || action.Kind == input.Stop
+	return leavesGame(action) || action.Kind == input.Back || action.Kind == input.Stop
 }
 
 // cancelled takes the keys that wait, and gives the one that ends a start.

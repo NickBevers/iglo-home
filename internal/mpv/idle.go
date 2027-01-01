@@ -128,6 +128,9 @@ func (s *session) clearIdle(ctx context.Context) {
 // The center button resumes a film. In settings it could change tracks,
 // so let the first press wake the dialog without changing its selection.
 func (s *session) wakeIdle(ctx context.Context, action input.Action) bool {
+	if action.Kind == input.HomeHeld {
+		return true // only a game waits for it
+	}
 	i := &s.idle
 	if action.Repeat && action.Kind == i.suppressed {
 		return true
