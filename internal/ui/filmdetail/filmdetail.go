@@ -1,24 +1,30 @@
-// Package filmdetail draws the playback choices and artwork for one title.
+// Package filmdetail draws the page of one film or episode.
 package filmdetail
 
 import (
 	"image"
-	"image/color"
-	"image/draw"
+	"strings"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
-	"github.com/NickBevers/iglo-home/internal/ui/artwork"
-	"github.com/NickBevers/iglo-home/internal/ui/paint"
-	"github.com/NickBevers/iglo-home/internal/ui/text"
+	"github.com/NickBevers/iglo-home/internal/ui/filmpage"
+	"github.com/NickBevers/iglo-home/internal/ui/hero"
+	"github.com/NickBevers/iglo-home/internal/ui/hints"
 )
 
 type State struct {
-	Title, Breadcrumb, Season, Metadata, Overview, Notice, ReturnHint string
-	Episode                                                           bool
-	Progress                                                          float64
-	Actions                                                           []Action
+	Title, Overview, Notice string
+	Section                 string // of the catalog
+	Breadcrumb              string // the series, or the page a film was opened from
+	ReturnHint              string // where Back goes
+	Metadata                []string
+	Left                    string // time that is still to watch
+	Episode                 bool
+	Progress                float64
+	Actions                 []Action
+	Header                  filmpage.HeaderButton // has the keys instead of the page
+	Settings                bool                  // the header has a Settings button
 }
 
 type ActionKind uint8
@@ -35,241 +41,158 @@ type Action struct {
 }
 
 type Screen struct {
-	fonts, bold *text.Fonts
+	page *filmpage.Canvas
 }
 
-func New() (*Screen, error) {
-	fonts, err := text.New()
-	if err != nil {
-		return nil, err
-	}
-	bold, err := text.NewBold()
-	if err != nil {
-		return nil, err
-	}
-	return &Screen{fonts: fonts, bold: bold}, nil
-}
+func New(page *filmpage.Canvas) *Screen { return &Screen{page: page} }
 
 func ArtworkSize(episode bool) image.Point {
 	if episode {
-		return image.Pt(theme.FilmDetailEpisodeWidth, theme.FilmDetailEpisodeHeight)
+		return image.Pt(theme.FilmStillWidth, theme.FilmStillHeight)
 	}
-	return image.Pt(theme.FilmDetailPosterWidth, theme.FilmDetailPosterHeight)
+	return image.Pt(theme.FilmPrimaryWidth, theme.FilmPrimaryHeight)
 }
 
+// Move goes along the row of buttons.
 func Move(focus int, actions []Action, kind input.Kind) int {
-	next := len(actions) - 1
-	hasNext := next >= 0 && actions[next].Kind == NextEpisode
 	switch kind {
 	case input.Left:
-		if focus == 1 && (!hasNext || focus != next) {
-			return 0
-		}
+		return max(0, focus-1)
 	case input.Right:
-		if focus == 0 && len(actions) > 1 && (!hasNext || next != 1) {
-			return 1
-		}
-	case input.Down:
-		if hasNext && focus != next {
-			return next
-		}
-	case input.Up:
-		if hasNext && focus == next {
-			return 0
-		}
+		return max(0, min(len(actions)-1, focus+1))
 	}
 	return focus
 }
 
-func (s *Screen) Draw(dst *image.RGBA, state State, focus int, poster, backdrop image.Image, now time.Time) image.Rectangle {
-	paint.Fill(dst, dst.Bounds(), theme.Background)
-	if state.Episode && backdrop == nil {
-		backdrop = poster
-	}
-	if backdrop != nil {
-		band := image.Rect(0, 0, theme.Width, theme.FilmDetailBackdropHeight)
-		artwork.FillClipped(dst, band, backdrop)
-		for y := range band.Dy() {
-			alpha := theme.FilmDetailBackdropShade + (255-theme.FilmDetailBackdropShade)*y/(band.Dy()-1)
-			shade := color.RGBA{R: uint8(int(theme.Background.R) * alpha / 255), G: uint8(int(theme.Background.G) * alpha / 255),
-				B: uint8(int(theme.Background.B) * alpha / 255), A: uint8(alpha)}
-			row := image.Rect(band.Min.X, y, band.Max.X, y+1)
-			draw.Draw(dst, row, image.NewUniform(shade), image.Point{}, draw.Over)
-		}
-	}
-	clock := now.Format(theme.ClockFormat)
-	timeAt := image.Pt(theme.SectionHeaderRight-s.bold.Width(theme.StatusSize, clock), s.bold.CenteredBaseline(theme.StatusSize, theme.SectionHeaderCenterY, clock))
-	s.bold.Draw(dst, timeAt, theme.StatusSize, theme.Text, clock)
-	s.drawBreadcrumb(dst, state)
+// layout places what is on the page from the height of its texts.
+type layout struct {
+	size, lead      int
+	title, overview []string
+	titleY, textY   int // first baselines
+	buttons         int // top
+	notice          int // baseline
+}
 
-	if state.Episode && poster == nil {
-		poster = backdrop
+func (s *Screen) layout(state State) (l layout) {
+	kit := s.page.Type
+	l.size, l.lead, l.title = kit.Title(state.Title, theme.EventTitleSizes, 2)
+	l.titleY = theme.EventMetaY + theme.EventTitleLead + l.size
+	under := l.titleY + (len(l.title)-1)*l.lead
+	// What follows the overview keeps its room, also a notice that comes late.
+	foot := theme.EventActionHeight + theme.FilmNoticeGap
+	if state.Progress > 0 || state.Left != "" {
+		foot += theme.FilmProgressGap + theme.FilmProgressTop
 	}
-	art := s.DrawPoster(dst, state, poster)
-	if state.ReturnHint != "" {
-		caption := image.Rect(art.Min.X, art.Max.Y, art.Max.X, art.Max.Y+theme.FilmEpisodeCaptionGap+theme.MinText)
-		line(s.fonts, dst, caption, art.Max.Y+theme.FilmEpisodeCaptionGap, theme.MinText, theme.Secondary, state.ReturnHint)
+	l.textY = under + theme.EventDetailGap
+	room := (theme.FilmPageBottom - foot - theme.EventActionGap - l.textY) / theme.EventDetailLine
+	if state.Overview != "" && room >= 0 {
+		l.overview = hero.Wrap(kit.Regular, theme.SummarySize, theme.EventTextWidth, room+1, state.Overview)
 	}
+	if n := len(l.overview); n > 0 {
+		under = l.textY + (n-1)*theme.EventDetailLine
+	}
+	l.buttons = under + theme.EventActionGap
+	l.notice = l.buttons + foot
+	return l
+}
 
-	body, top := content(state)
-	titleY, titleSize, titleLine := top+theme.FilmDetailTitleSize, theme.FilmDetailTitleSize, theme.FilmDetailTitleLine
-	if state.Episode {
-		titleY, titleSize, titleLine = top+theme.FilmEpisodeTitleOffset, theme.FilmEpisodeTitleSize, theme.FilmEpisodeTitleLine
-		line(s.fonts, dst, body, top, theme.MinText, theme.Focus, state.Metadata)
+func (s *Screen) buttons(state State, top int) []image.Rectangle {
+	areas := make([]image.Rectangle, len(state.Actions))
+	x := theme.Left
+	for i, action := range state.Actions {
+		areas[i] = s.page.ButtonArea(image.Pt(x, top), action.Label)
+		x = areas[i].Max.X + theme.FilmButtonGap
 	}
-	for i, title := range titleLines(s.bold, titleSize, body.Dx(), state.Title) {
-		line(s.bold, dst, body, titleY+i*titleLine, titleSize, theme.Text, title)
+	return areas
+}
+
+// Draw replaces the whole screen.
+func (s *Screen) Draw(dst *image.RGBA, state State, focus int, poster image.Image, backdrop *image.RGBA, now time.Time, animated bool) image.Rectangle {
+	l := s.layout(state)
+	row := image.Rect(theme.Left, l.buttons, theme.Left, l.buttons+theme.EventActionHeight)
+	for _, area := range s.buttons(state, l.buttons) {
+		row = row.Union(area)
 	}
-	if !state.Episode {
-		metadataY := s.actionTop(state) - theme.FilmDetailActionGap
-		line(s.fonts, dst, body, metadataY, theme.MinText, theme.Secondary, state.Metadata)
+	s.page.Show(backdrop, poster, theme.HintTop, []image.Rectangle{
+		image.Rect(0, 0, theme.GameTextEnd*theme.EventScale, theme.Height), row, filmpage.HeaderArea(),
+	}, now, animated)
+	s.page.Paint(dst, dst.Rect)
+
+	kit := s.page.Type
+	pages := []string{state.Section}
+	if state.Breadcrumb != "" {
+		pages = append(pages, state.Breadcrumb)
 	}
-	for i := range state.Actions {
-		s.drawAction(dst, state, i, i == focus)
+	meta := state.Metadata
+	if state.Episode && state.Breadcrumb != "" {
+		meta = append([]string{state.Breadcrumb}, meta...)
+	} else if !state.Episode {
+		pages = append(pages, state.Title)
 	}
-	gap, size, spacing := theme.FilmDetailGap, theme.FilmDetailTextSize, theme.FilmDetailTextLine
-	if state.Episode {
-		gap, size, spacing = theme.FilmEpisodeBodyGap, theme.FilmEpisodeSummarySize, theme.FilmEpisodeSummaryLine
+	s.page.Header(dst, pages, now)
+	s.page.Meta(dst, theme.EventMetaY, meta)
+	for i, title := range l.title {
+		kit.Bold.Draw(dst, image.Pt(theme.Left, l.titleY+i*l.lead), l.size, theme.Text, title)
 	}
-	overviewY := s.actionBox(state, len(state.Actions)-1).Max.Y + gap
+	for i, summary := range l.overview {
+		kit.Regular.Draw(dst, image.Pt(theme.Left, l.textY+i*theme.EventDetailLine), theme.SummarySize, theme.EventNote, summary)
+	}
+	for i, area := range s.buttons(state, l.buttons) {
+		s.page.Button(dst, area.Min, i == focus && state.Header == filmpage.NoButton, state.Actions[i].Label)
+	}
+	if state.Progress > 0 || state.Left != "" {
+		s.drawProgress(dst, state, l.buttons+theme.EventActionHeight+theme.FilmProgressGap)
+	}
 	if state.Notice != "" {
-		line(s.fonts, dst, body, overviewY, size, theme.Secondary, state.Notice)
-		overviewY += spacing
+		kit.Regular.Draw(dst, image.Pt(theme.Left, l.notice), theme.MinText, theme.EventNote,
+			hero.Fit(kit.Regular, theme.MinText, theme.Right-theme.Left, state.Notice))
 	}
-	lines := s.fonts.Wrap(size, body.Dx(), state.Overview)
-	if !state.Episode && len(lines) > 0 {
-		line(s.bold, dst, body, overviewY, theme.MinText, theme.Focus, "Synopsis")
-		overviewY += spacing
-	}
-	visible := max(0, (theme.Bottom-overviewY)/spacing+1)
-	for i, summary := range lines[:min(visible, len(lines))] {
-		if i+1 == visible && visible < len(lines) {
-			summary += "…"
-		}
-		line(s.fonts, dst, body, overviewY+i*spacing, size, theme.Text, summary)
-	}
-	return dst.Bounds()
+	s.drawKeys(dst, state, focus)
+	return dst.Rect
 }
 
-func (s *Screen) DrawPoster(dst *image.RGBA, state State, poster image.Image) image.Rectangle {
-	art := artRect(state.Episode)
-	if poster == nil {
-		paint.Outlined(dst, art, theme.RowRadius, 1, theme.DashboardTrack, theme.SelectedSurface)
-		line(s.fonts, dst, art.Add(image.Pt(theme.FilmDetailActionInset, 0)), art.Min.Y+art.Dy()/2,
-			theme.MinText, theme.Secondary, "No artwork")
-	} else {
-		DrawArtwork(dst, art, poster, theme.Background)
-	}
+func (s *Screen) drawProgress(dst *image.RGBA, state State, top int) {
+	bar := image.Rect(theme.Left, top, theme.Left+theme.FilmProgressBar, top+theme.FilmProgressTop)
+	textAt := bar.Max.X + theme.FilmLeftGap
 	if state.Progress > 0 {
-		bar := image.Rect(art.Min.X, art.Max.Y-theme.FilmProgressHeight, art.Max.X, art.Max.Y)
-		paint.Fill(dst, bar, theme.DashboardTrack)
-		bar.Max.X = bar.Min.X + int(float64(bar.Dx())*min(state.Progress, 1))
-		paint.Fill(dst, bar, theme.Focus)
+		hero.Progress(dst, bar, state.Progress)
+	} else {
+		textAt = theme.Left // a length that is not known has no bar
 	}
-
-	return art
-}
-
-// DrawArtwork fills a rounded artwork well shared by title and episode views.
-func DrawArtwork(dst *image.RGBA, area image.Rectangle, art image.Image, surround color.RGBA) {
-	radius := min(theme.RowRadius, area.Dx()/2, area.Dy()/2)
-	if art == nil {
-		paint.Outlined(dst, area, radius, theme.HintCapBorder, theme.DashboardBorder, theme.SelectedSurface)
-		return
-	}
-	artwork.FillClipped(dst, area, art)
-	for y := range radius {
-		for x := range radius {
-			dx, dy := radius-x-1, radius-y-1
-			if dx*dx+dy*dy <= radius*radius {
-				continue
-			}
-			dst.SetRGBA(area.Min.X+x, area.Min.Y+y, surround)
-			dst.SetRGBA(area.Max.X-x-1, area.Min.Y+y, surround)
-			dst.SetRGBA(area.Min.X+x, area.Max.Y-y-1, surround)
-			dst.SetRGBA(area.Max.X-x-1, area.Max.Y-y-1, surround)
-		}
+	if state.Left != "" {
+		fonts := s.page.Type.Regular
+		at := image.Pt(textAt, fonts.CenteredBaseline(theme.MinText, (bar.Min.Y+bar.Max.Y)/2, "0"))
+		fonts.Draw(dst, at, theme.MinText, theme.EventMuted, state.Left)
 	}
 }
 
+func (s *Screen) drawKeys(dst *image.RGBA, state State, focus int) image.Rectangle {
+	if state.Header != filmpage.NoButton {
+		return hints.DrawOn(dst, s.page.Type.Regular, theme.EventInk, filmpage.HeaderKeys(state.Header, state.Settings))
+	}
+	var keys []hints.Hint
+	if len(state.Actions) > 1 {
+		keys = append(keys, hints.Hint{Key: "Arrows", Action: "Choose"})
+	}
+	if focus >= 0 && focus < len(state.Actions) {
+		keys = append(keys, hints.Hint{Key: "OK", Action: state.Actions[focus].Label})
+	}
+	if back := strings.TrimSpace(state.ReturnHint); back != "" {
+		fonts := s.page.Type.Regular
+		keys = append(keys, hints.Hint{Key: "Back", Action: hero.Fit(fonts, theme.HintSize, theme.EventTextWidth, back)})
+	}
+	return hints.DrawOn(dst, s.page.Type.Regular, theme.EventInk, keys)
+}
+
+// DrawFocus moves from one button to another. The regions are the two buttons
+// and the keys.
 func (s *Screen) DrawFocus(dst *image.RGBA, state State, before, focus int) []image.Rectangle {
-	return []image.Rectangle{s.drawAction(dst, state, before, false), s.drawAction(dst, state, focus, true)}
-}
-
-func (s *Screen) drawBreadcrumb(dst *image.RGBA, state State) {
-	header := image.Rect(theme.Left, theme.SafeY, theme.SectionGearLeft-theme.SettingsGearGap, theme.HeaderBaseline+theme.HeaderSpacing)
-	size := theme.StatusSize
-	series := "‹ " + state.Breadcrumb
-	if state.Season != "" {
-		season := theme.Separator + state.Season
-		header.Max.X -= s.bold.Width(size, season)
-		series = s.bold.Fit(size, header.Dx(), series)
-		line(s.bold, dst, header, theme.HeaderBaseline, size, theme.Secondary, series)
-		header.Min.X += s.bold.Width(size, series)
-		header.Max.X += s.bold.Width(size, season)
-		line(s.bold, dst, header, theme.HeaderBaseline, size, theme.Text, season)
-		return
+	areas := s.buttons(state, s.layout(state).buttons)
+	var damage []image.Rectangle
+	for _, i := range []int{before, focus} {
+		s.page.Paint(dst, areas[i])
+		s.page.Button(dst, areas[i].Min, i == focus && state.Header == filmpage.NoButton, state.Actions[i].Label)
+		damage = append(damage, areas[i])
 	}
-	line(s.bold, dst, header, theme.HeaderBaseline, size, theme.Secondary, series)
-}
-
-func artRect(episode bool) image.Rectangle {
-	y := theme.FilmDetailTop
-	if episode {
-		y = theme.FilmDetailEpisodeTop
-	}
-	return image.Rectangle{Min: image.Pt(theme.Left, y), Max: image.Pt(theme.Left, y).Add(ArtworkSize(episode))}
-}
-
-func content(state State) (image.Rectangle, int) {
-	art := artRect(state.Episode)
-	top := art.Min.Y
-	if !state.Episode {
-		top += theme.FilmDetailGap * 2
-	}
-	return image.Rect(art.Max.X+theme.FilmDetailGap, theme.FilmDetailTop, theme.Right, theme.Bottom), top
-}
-
-func titleLines(fonts *text.Fonts, size, width int, title string) []string {
-	lines := fonts.Wrap(size, width, title)
-	if len(lines) > 2 {
-		lines[1] += "…"
-		lines = lines[:2]
-	}
-	return lines
-}
-
-func (s *Screen) actionTop(state State) int {
-	body, top := content(state)
-	if state.Episode {
-		extra := max(0, len(titleLines(s.bold, theme.FilmEpisodeTitleSize, body.Dx(), state.Title))-1)
-		return top + theme.FilmEpisodeActionsOffset + extra*theme.FilmEpisodeTitleLine
-	}
-	return top + max(1, len(titleLines(s.bold, theme.FilmDetailTitleSize, body.Dx(), state.Title)))*theme.FilmDetailTitleLine +
-		theme.FilmDetailTextSize + theme.FilmDetailActionGap
-}
-
-func (s *Screen) actionBox(state State, index int) image.Rectangle {
-	body, _ := content(state)
-	width, height, gap := theme.FilmDetailActionWidth, theme.FilmDetailActionHeight, theme.FilmDetailActionGap
-	if state.Episode {
-		width, height, gap = theme.FilmEpisodeActionWidth, theme.FilmEpisodeActionHeight, theme.FilmEpisodeActionGap
-	}
-	x := body.Min.X + max(index, 0)%2*(width+gap)
-	y := s.actionTop(state) + max(index, 0)/2*(height+gap)
-	if state.Episode && index >= 0 && state.Actions[index].Kind == NextEpisode {
-		x, y = body.Min.X, s.actionTop(state)+height+gap
-		width, height = theme.FilmEpisodeNextWidth, theme.FilmEpisodeNextHeight
-	}
-	return image.Rect(x, y, x+width, y+height)
-}
-
-func (s *Screen) drawAction(dst *image.RGBA, state State, index int, focused bool) image.Rectangle {
-	box := s.actionBox(state, index)
-	DrawPlaybackAction(dst, s.bold, box, state.Actions[index], index == 0, focused)
-	return box
-}
-
-func line(fonts *text.Fonts, dst *image.RGBA, area image.Rectangle, baseline, size int, ink color.RGBA, label string) {
-	fonts.Draw(dst.SubImage(area).(*image.RGBA), image.Pt(area.Min.X, baseline), size, ink, fonts.Fit(size, area.Dx(), label))
+	return append(damage, s.drawKeys(dst, state, focus))
 }

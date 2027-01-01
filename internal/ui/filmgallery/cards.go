@@ -2,81 +2,237 @@ package filmgallery
 
 import (
 	"image"
+	"image/color"
 	"image/draw"
+	"slices"
+	"strings"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
-	"github.com/NickBevers/iglo-home/internal/ui/artwork"
+	"github.com/NickBevers/iglo-home/internal/ui/artcolors"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
+	"github.com/NickBevers/iglo-home/internal/ui/hero"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
+const ringReach = theme.GameRing + theme.GameRingGap
+
+// colours are what an artwork does to the scene. They stay when its picture goes.
+type colours struct {
+	palette theme.GamePalette
+	tinted  bool
+	size    image.Point // of the artwork that gave them
+}
+
+// kept is the picture of a card.
+type kept struct {
+	source  image.Image
+	picture *image.RGBA // opaque, at most FilmPictureSpare away from size
+	size    image.Point
+	bytes   int
+}
+
+// plainLook is the scene of a title without artwork.
+func plainLook() gamescene.Look { return gamescene.LookOf(gamescene.Igloo, gamescene.Grid) }
+
+func (s *Screen) lookOf(page browser.Page, key string) (colours, bool) {
+	source := page.Thumbnails[key]
+	if key == "" || source == nil {
+		return colours{}, false
+	}
+	known, ok := s.colours[key]
+	if size := source.Bounds().Size(); !ok || known.size != size {
+		if len(s.colours) >= theme.FilmColours {
+			clear(s.colours)
+		}
+		known = colours{size: size}
+		if hues, found := artcolors.Of(source); found {
+			known.palette, known.tinted = artcolors.Recolor(gamescene.Igloo.Scene(), hues), true
+		}
+		s.colours[key] = known
+	}
+	return known, true
+}
+
+// picture is the artwork for a card of this size. The oldest pictures go when
+// they take more than their share of memory.
+func (s *Screen) picture(page browser.Page, key string, size image.Point) *image.RGBA {
+	source := page.Thumbnails[key]
+	if key == "" || source == nil {
+		return nil
+	}
+	if at := slices.Index(s.order, key); at >= 0 {
+		known := s.pictures[key]
+		s.order = slices.Delete(s.order, at, at+1)
+		if known.source == source && known.size == size {
+			s.order = append(s.order, key)
+			return known.picture
+		}
+		s.bytes -= known.bytes
+		delete(s.pictures, key)
+	}
+	art := source.Bounds()
+	known := kept{source: source, size: size}
+	near := func(got, want int) bool { return max(got-want, want-got) <= theme.FilmPictureSpare }
+	if ready, ok := source.(*image.RGBA); ok && near(art.Dx(), size.X) && near(art.Dy(), size.Y) && ready.Opaque() {
+		known.picture = ready
+		known.bytes = len(ready.Pix)
+	} else {
+		known.picture = image.NewRGBA(image.Rectangle{Max: size})
+		draw.Draw(known.picture, known.picture.Rect, image.NewUniform(theme.GameTileBack), image.Point{}, draw.Src)
+		at := image.Pt((size.X-art.Dx())/2, (size.Y-art.Dy())/2)
+		draw.Draw(known.picture, image.Rectangle{Min: at, Max: at.Add(art.Size())}, source, art.Min, draw.Over)
+		known.bytes = len(known.picture.Pix) + 4*art.Dx()*art.Dy() // the artwork stays alive too
+	}
+	s.pictures[key] = known
+	s.order = append(s.order, key)
+	s.bytes += known.bytes
+	for s.bytes > theme.FilmPictureBytes && len(s.order) > 1 {
+		oldest := s.order[0]
+		s.order = s.order[1:]
+		s.bytes -= s.pictures[oldest].bytes
+		delete(s.pictures, oldest)
+	}
+	return known.picture
+}
+
+// within is where a picture lies in a box that is a few pixels another size.
+func within(box image.Rectangle, picture *image.RGBA) image.Rectangle {
+	size := picture.Rect.Size()
+	size.X, size.Y = min(size.X, box.Dx()), min(size.Y, box.Dy())
+	from := box.Min.Add(box.Size().Sub(size).Div(2))
+	return image.Rectangle{Min: from, Max: from.Add(size)}
+}
+
+func (s *Screen) accent() color.RGBA { return color.RGBA(s.own.Palette[theme.GameAccent]) }
+
 func (s *Screen) drawCard(dst *image.RGBA, page browser.Page, layout Layout, index, first int, focused bool) image.Rectangle {
 	row := page.Rows[index]
-	cover := page.Thumbnails[row.ArtKey]
-	if layout.Series != nil {
-		return s.drawSeriesEpisode(dst, row, cover, index-first, focused)
+	box := s.cardBox(page, layout, index, first)
+	area := box.Inset(-ringReach).Intersect(shelfArea())
+	if area.Empty() {
+		return area
 	}
+	part := dst.SubImage(area).(*image.RGBA)
+	if focused {
+		hero.Ring(part, box, s.accent(), !page.HeaderFocused)
+	}
+	s.drawCover(part, page, box, row, layout.Cards == Landscape || layout.Landing != nil, focused)
+	return area
+}
+
+func (s *Screen) cardBox(page browser.Page, layout Layout, index, first int) image.Rectangle {
 	if layout.Landing != nil {
-		return s.drawLandingCard(dst, page, layout, index, focused)
+		return layout.landingBox(len(page.Rows), index, s.shown.top)
 	}
-	if layout.Results != nil {
-		return s.drawListCard(dst, resultBox(layout.Results, index, first), row, cover, focused, true)
-	}
-	columns, height, artHeight := layout.Columns(), layout.cardHeight(), theme.FilmPosterHeight
-	if layout.Cards == Landscape {
-		artHeight = theme.FilmResumeArtHeight
-	}
-	width := layout.cardWidth(columns)
-	visible := index - first
-	col, gridRow := visible%columns, visible/columns
-	x := layout.contentLeft() + col*(width+theme.FilmGap)
-	y := layout.gridTop() + theme.MinText + gridRow*(height+theme.FilmGap)
-	box := image.Rect(x, y, x+width, y+height)
-	viewport := dst.SubImage(image.Rect(layout.contentLeft(), layout.gridTop(), theme.Right, theme.FilmGridBottom)).(*image.RGBA)
-	if layout.Cards == Rows {
-		return s.drawListCard(viewport, box, row, cover, focused, false)
-	}
-	return s.drawArtCard(viewport, box, row, cover, artHeight, focused, layout.Cards == Landscape).Intersect(viewport.Bounds())
+	columns, at := layout.Columns(), index-first
+	width, height := layout.cardWidth(), layout.cardHeight()
+	x := theme.Left + at%columns*(width+theme.FilmCardGap)
+	y := theme.FilmShelfTop + at/columns*(height+theme.FilmRowGap)
+	return image.Rect(x, y, x+width, y+height)
 }
 
-func (s *Screen) drawArtCard(dst *image.RGBA, box image.Rectangle, row browser.Row, cover image.Image, artHeight int, focused, contain bool) image.Rectangle {
-	surface(dst, box, focused)
-	inner := box.Inset(theme.FilmTileInset)
-	art := image.Rect(inner.Min.X, inner.Min.Y, inner.Max.X, inner.Min.Y+artHeight)
-	placeholder := "No artwork"
-	if row.Title == "More" && row.ArtKey == "" {
-		placeholder = ""
+func (s *Screen) drawCover(dst *image.RGBA, page browser.Page, box image.Rectangle, row browser.Row, wide, focused bool) {
+	ink, second := theme.Secondary, theme.Secondary
+	if focused {
+		ink, second = theme.Text, theme.EventMuted
 	}
-	if contain && cover != nil {
-		s.drawContainedArt(dst, art, cover)
-	} else {
-		s.drawArt(dst, art, cover, placeholder)
-	}
-	s.drawProgress(dst, art, row.Progress)
-	if row.Watched {
-		label := "Watched"
-		width := s.fonts.Width(theme.MinText, label)
-		tag := image.Rect(art.Max.X-width-3*theme.FilmTileInset, art.Min.Y+theme.FilmTileInset, art.Max.X-theme.FilmTileInset, art.Min.Y+theme.MinText+2*theme.FilmTileInset)
-		paint.Rounded(dst, tag, theme.FilmTileInset, theme.MusicSurface)
-		s.fonts.Draw(dst, image.Pt(tag.Min.X+theme.FilmTileInset, tag.Max.Y-theme.FilmTileInset/2), theme.MinText, theme.MusicMint, label)
-	}
-	s.line(dst, inner, art.Max.Y+theme.FilmLabelSize+theme.FilmTileInset, theme.FilmLabelSize, row.Title, false)
-	s.line(dst, inner, art.Max.Y+theme.FilmLabelSize+theme.MinText+2*theme.FilmTileInset, theme.MinText, row.Detail, true)
-	return box.Intersect(dst.Bounds())
-}
-
-func (s *Screen) drawArt(dst *image.RGBA, area image.Rectangle, cover image.Image, placeholder string) {
-	if cover != nil {
-		if area.Size() == cover.Bounds().Size() {
-			draw.Draw(dst, area, cover, cover.Bounds().Min, draw.Src)
-		} else if !area.Intersect(dst.Bounds()).Empty() {
-			artwork.FillClipped(dst, area, cover)
-		}
+	inner := box.Inset(theme.FilmLabelPad)
+	if row.Kind == "" && row.ArtKey == "" {
+		paint.Rounded(dst, box, theme.GameTileRadius, theme.EventCard)
+		middle := box.Min.Add(box.Size().Div(2))
+		s.stencil.Draw(dst, dst.Rect, gamescene.ArrowIcon, middle.Sub(image.Pt(0, theme.GameTileIcon/2)),
+			theme.GameTileIcon, 0, moreInk(), moreInk())
+		label := hero.Fit(s.bold, theme.MinText, inner.Dx(), row.Title)
+		s.bold.Draw(dst, image.Pt(middle.X-s.bold.Width(theme.MinText, label)/2, middle.Y+theme.GameTileIcon), theme.MinText, ink, label)
 		return
 	}
-	paint.Fill(dst, area, theme.Background)
-	if placeholder != "" {
-		x := (area.Min.X + area.Max.X - s.fonts.Width(theme.MinText, placeholder)) / 2
-		s.line(dst, image.Rect(x, area.Min.Y, area.Max.X, area.Max.Y), (area.Min.Y+area.Max.Y+theme.MinText)/2, theme.MinText, placeholder, true)
+	picture := s.picture(page, row.ArtKey, box.Size())
+	if picture == nil {
+		own := color.RGBA(plainLook().Palette[theme.GameAccent])
+		paint.Rounded(dst, box, theme.GameTileRadius, paint.Blend(theme.EventCard, own, theme.GameTileTint))
+		limit := theme.FilmCardLines
+		if wide {
+			limit = 2
+		}
+		for i, line := range hero.Wrap(s.bold, theme.MinText, inner.Dx(), limit, row.Title) {
+			s.bold.Draw(dst, image.Pt(inner.Min.X, box.Min.Y+theme.FilmNameTop+i*theme.GameTileLine), theme.MinText, ink, line)
+		}
+	} else {
+		// A poster carries its own title, like a cover in Games.
+		inside := within(box, picture)
+		if inside != box {
+			paint.Rounded(dst, box, theme.GameTileRadius, theme.GameTileBack)
+		}
+		hero.Picture(dst, inside, picture, focused)
+		if wide {
+			shade(dst, inside)
+		}
 	}
+	y := box.Max.Y - theme.FilmLabelPad
+	if row.Progress > 0 {
+		s.progress(dst, image.Rect(inner.Min.X, box.Min.Y, inner.Max.X, y), row.Progress)
+		y -= theme.FilmProgressHeight + theme.FilmLabelPad
+	} else {
+		y -= 2
+	}
+	// A wide card is a still. It says its name, and where in the series it is.
+	if wide {
+		if detail := withoutWatched(row); detail != "" {
+			s.regular(dst, image.Pt(inner.Min.X, y), inner.Dx(), second, detail)
+			y -= theme.GameTileLine
+		}
+		if picture != nil {
+			s.bold.Draw(dst, image.Pt(inner.Min.X, y), theme.MinText, ink, hero.Fit(s.bold, theme.MinText, inner.Dx(), row.Title))
+		}
+	}
+	if row.Watched {
+		hero.Watched(dst, image.Pt(box.Max.X-theme.FilmLabelPad-theme.FilmBadge/2, box.Min.Y+theme.FilmLabelPad+theme.FilmBadge/2))
+	}
+}
+
+// moreInk is fixed, so that a move does not change the card of More.
+func moreInk() color.RGBA { return color.RGBA(plainLook().Palette[theme.GameAccent]) }
+
+func (s *Screen) regular(dst *image.RGBA, at image.Point, width int, ink color.RGBA, label string) {
+	s.fonts.Draw(dst, at, theme.MinText, ink, hero.Fit(s.fonts, theme.MinText, width, label))
+}
+
+// withoutWatched leaves out what the mark on the card already says.
+func withoutWatched(row browser.Row) string {
+	if !row.Watched {
+		return row.Detail
+	}
+	if row.Detail == "Watched" {
+		return ""
+	}
+	return strings.TrimSuffix(row.Detail, " · Watched")
+}
+
+// progress draws how far a title was watched along the foot of area.
+func (s *Screen) progress(dst *image.RGBA, area image.Rectangle, part float64) {
+	if part <= 0 {
+		return
+	}
+	hero.Progress(dst, image.Rect(area.Min.X, area.Max.Y-theme.FilmProgressHeight, area.Max.X, area.Max.Y), part)
+}
+
+// shade darkens the foot of a picture, so that a name stays readable.
+func shade(dst *image.RGBA, box image.Rectangle) {
+	from := box.Max.Y - theme.FilmLabelFade
+	ink := [3]int{int(theme.EventInk.R), int(theme.EventInk.G), int(theme.EventInk.B)}
+	paint.Spans(box, theme.GameTileRadius, box.Dy()-theme.FilmLabelFade, func(y, left, right int) {
+		if y < dst.Rect.Min.Y || y >= dst.Rect.Max.Y {
+			return
+		}
+		// Full strength comes well above the edge, behind two lines of text.
+		part := min(theme.FilmShadeMost, (y-from)*2*theme.FilmShadeMost/theme.FilmLabelFade)
+		row := dst.Pix[dst.PixOffset(left, y):][:4*(right-left)]
+		for i := 0; i+3 < len(row); i += 4 {
+			for channel := range ink {
+				value := int(row[i+channel])
+				row[i+channel] = uint8(value + (ink[channel]-value)*part/256)
+			}
+		}
+	})
 }

@@ -123,3 +123,16 @@ func (l Layout) Visible(focus int) (start, end int) {
 	}
 	return start, end
 }
+
+// Whole is the part of Visible that the screen shows completely.
+func (l Layout) Whole(focus int) (start, end int) {
+	scroll := l.Scroll(max(0, focus))
+	start, end = l.Visible(max(0, focus))
+	for start < end && l.cards[start].Min.Y < resultsBounds.Min.Y+scroll {
+		start++
+	}
+	for end > start && l.cards[end-1].Max.Y > resultsBounds.Max.Y+scroll {
+		end--
+	}
+	return start, end
+}

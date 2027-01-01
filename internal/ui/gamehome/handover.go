@@ -8,6 +8,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/artcolors"
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
+	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
 // What the page of a game takes over from the page that it opens from.
@@ -107,7 +108,7 @@ func (f *Front) Size() image.Point { return f.area.Size() }
 // Draw puts it on the page with rounded corners.
 func (f *Front) Draw(dst *image.RGBA, at image.Point) {
 	place := image.Rectangle{Min: at, Max: at.Add(f.area.Size())}
-	spans(place, min(theme.GamePageArtRadius, place.Dx()/2, place.Dy()/2), 0, func(y, from, to int) {
+	paint.Spans(place, min(theme.GamePageArtRadius, place.Dx()/2, place.Dy()/2), 0, func(y, from, to int) {
 		copy(dst.Pix[dst.PixOffset(from, y):][:4*(to-from)], f.art.Pix[f.art.PixOffset(f.area.Min.X+from-at.X, f.area.Min.Y+y-at.Y):])
 	})
 }

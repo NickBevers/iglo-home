@@ -199,3 +199,18 @@ func wrap(fonts *text.Fonts, size, width int, label string) []string {
 		room -= over
 	}
 }
+
+// FitMeta is a label in spaced capitals, cut so that it fits the width.
+func (t Type) FitMeta(label string, width int) string {
+	letters := []rune(strings.ToUpper(label))
+	for end := len(letters); end > 0; end-- {
+		short := string(letters[:end])
+		if end < len(letters) {
+			short += "…"
+		}
+		if t.MetaWidth(short) <= width {
+			return short
+		}
+	}
+	return ""
+}

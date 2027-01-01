@@ -9,6 +9,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/artcolors"
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
+	"github.com/NickBevers/iglo-home/internal/ui/hero"
 )
 
 // Tile is box art, ready to draw. It never changes.
@@ -38,34 +39,6 @@ func NewTile(system string, data io.Reader) (*Tile, error) {
 	return t, nil
 }
 
-// spans gives the rows of a rounded rectangle. A label only rounds its lower
-// corners, so skip leaves rows out at the top.
-func spans(area image.Rectangle, radius, skip int, paint func(y, from, to int)) {
-	for row := skip; row < area.Dy(); row++ {
-		away := max(radius-row, row-(area.Dy()-1-radius), 0) // from the straight part
-		inset := 0
-		for away > 0 && (radius-inset)*(radius-inset)+away*away > radius*radius {
-			inset++
-		}
-		paint(area.Min.Y+row, area.Min.X+inset, area.Max.X-inset)
-	}
-}
-
 func (t *Tile) draw(dst *image.RGBA, area image.Rectangle, bright bool) {
-	spans(area, theme.GameTileRadius, 0, func(y, from, to int) {
-		if y < dst.Rect.Min.Y || y >= dst.Rect.Max.Y {
-			return
-		}
-		row := dst.Pix[dst.PixOffset(from, y):][:4*(to-from)]
-		copy(row, t.art.Pix[t.art.PixOffset(from-area.Min.X, y-area.Min.Y):])
-		if bright {
-			return
-		}
-		for i := 0; i+3 < len(row); i += 4 {
-			pixel := row[i : i+3 : i+3]
-			pixel[0] = uint8(uint(pixel[0]) * theme.GameTileDim >> 8)
-			pixel[1] = uint8(uint(pixel[1]) * theme.GameTileDim >> 8)
-			pixel[2] = uint8(uint(pixel[2]) * theme.GameTileDim >> 8)
-		}
-	})
+	hero.Picture(dst, area, t.art, bright)
 }

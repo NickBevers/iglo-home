@@ -4,7 +4,6 @@ package homecards
 import (
 	"image"
 	"image/color"
-	"image/draw"
 	"slices"
 	"time"
 
@@ -17,7 +16,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
-const ringReach = theme.GameRing + theme.GameRingGap
+const ringReach = hero.RingReach
 
 var (
 	buttonsArea = image.Rect(theme.Left, theme.HomeButtonTop, theme.Right, theme.HomeButtonTop+theme.HomeButtonHeight)
@@ -80,8 +79,7 @@ func New(sections []home.Section) (*Screen, error) {
 	if err != nil {
 		return nil, err
 	}
-	rounded := image.NewRGBA(image.Rect(0, 0, theme.HomeTileWidth, theme.HomeTileHeight))
-	paint.Rounded(rounded, rounded.Rect, theme.HomeTileRadius, theme.Text)
+	rounded := hero.TileMask()
 	stage := gamescene.NewStage(&gamescene.Stills{})
 	shelf := shelfArea.Min.Y
 	stage.Layout(shelf, []image.Rectangle{
@@ -99,7 +97,7 @@ func (s *Screen) Draw(dst *image.RGBA, content Content, focus int, now time.Time
 	s.drawClock(dst, now)
 	s.drawButtons(dst)
 	s.drawLarge(dst)
-	s.kit.Bold.Draw(dst, image.Pt(theme.Left, theme.HomeHeadingY), theme.BrowserLabelSize, theme.Text, "Continue watching")
+	s.kit.Heading(dst, image.Pt(theme.Left, theme.HomeHeadingY), "Continue watching")
 	s.drawShelf(dst)
 	hints.DrawOn(dst, s.kit.Regular, theme.EventInk, s.shown.keys)
 	return dst.Rect
@@ -320,11 +318,7 @@ func place(i int) image.Rectangle {
 }
 
 // cell is a tile with its ring and its two lines.
-func cell(i int) image.Rectangle {
-	area := place(i)
-	area.Max.Y = theme.HomeTileBottom
-	return area.Inset(-ringReach)
-}
+func cell(i int) image.Rectangle { return hero.TileCell(place(i)) }
 
 func (s *Screen) drawShelf(dst *image.RGBA) {
 	for i := range s.shown.count {
@@ -361,38 +355,9 @@ func (s *Screen) drawShelf(dst *image.RGBA) {
 }
 
 func (s *Screen) drawTile(dst *image.RGBA, i int) {
-	shown, area := s.shown.tiles[i], place(i)
-	bold, regular := s.kit.Bold, s.kit.Regular
-	if shown.focused {
-		paint.Outlined(dst, area.Inset(-ringReach), theme.HomeTileRadius+ringReach, theme.GameRing, theme.Focus, theme.EventInk)
-	}
-	item := shown.item
-	if item.Artwork != nil {
-		paint.Rounded(dst, area, theme.HomeTileRadius, theme.EventCard)
-		draw.DrawMask(dst, area, item.Artwork, item.Artwork.Bounds().Min, s.rounded, image.Point{}, draw.Over)
-	} else {
-		paint.Outlined(dst, area, theme.HomeTileRadius, theme.EventCardBorder, theme.EventCardEdge, theme.EventCard)
-		lines := hero.Wrap(bold, theme.MinText, area.Dx()-2*theme.GameTilePad, 3, item.Title)
-		y := (area.Min.Y+area.Max.Y)/2 - (len(lines)-1)*theme.HomeHolderLine/2 + theme.MinText/3
-		for _, line := range lines {
-			x := area.Min.X + (area.Dx()-bold.Width(theme.MinText, line))/2
-			bold.Draw(dst, image.Pt(x, y), theme.MinText, theme.EventMuted, line)
-			y += theme.HomeHolderLine
-		}
-	}
-	if item.Progress > 0 {
-		track := image.Rect(area.Min.X+theme.HomeBarInset, area.Max.Y-theme.HomeBarBottom-theme.HomeBarHeight,
-			area.Max.X-theme.HomeBarInset, area.Max.Y-theme.HomeBarBottom)
-		paint.Rounded(dst, track, track.Dy()/2, theme.DashboardTrack)
-		track.Max.X = track.Min.X + int(float64(track.Dx())*min(1, item.Progress))
-		paint.Rounded(dst, track, track.Dy()/2, theme.Focus)
-	}
-	ink := theme.EventMuted
-	if shown.focused {
-		ink = theme.Text
-	}
-	bold.Draw(dst, image.Pt(area.Min.X, area.Max.Y+theme.HomeTileName), theme.MinText, ink,
-		hero.Fit(bold, theme.MinText, area.Dx(), item.Title))
-	regular.Draw(dst, image.Pt(area.Min.X, area.Max.Y+theme.HomeTileDetail), theme.MinText, theme.EventMuted,
-		hero.Fit(regular, theme.MinText, area.Dx(), item.Detail))
+	shown, item := s.shown.tiles[i], s.shown.tiles[i].item
+	s.kit.DrawTile(dst, place(i), s.rounded, theme.Focus, hero.Tile{
+		Art: item.Artwork, Name: item.Title, Detail: item.Detail, Progress: item.Progress,
+		Focused: shown.focused, DetailInk: theme.EventMuted,
+	})
 }

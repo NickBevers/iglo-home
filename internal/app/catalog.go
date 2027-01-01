@@ -21,6 +21,8 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/eventscene"
 	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
+	"github.com/NickBevers/iglo-home/internal/ui/filmnotice"
+	"github.com/NickBevers/iglo-home/internal/ui/filmpage"
 	"github.com/NickBevers/iglo-home/internal/ui/filmpairing"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 	"github.com/NickBevers/iglo-home/internal/ui/gamepage"
@@ -47,16 +49,18 @@ type catalogPage struct {
 	musicBrowse   *musicbrowse.Layout
 	musicAlbumArt catalogEntry
 	filmSeriesArt catalogEntry
-	gallery       *filmgallery.Layout
-	detail        *filmdetail.State
-	pairing       *filmpairing.State
-	setup         *setupcard.State
-	scene         *eventscene.State
-	gameHome      *gamehome.State
-	game          *gamePage
-	later         <-chan catalogPage // replaces this start page, with the recent games
-	detailArt     [2]catalogEntry
-	refresh       time.Duration
+	// filmSeriesBackdrop fills the screen behind a series.
+	filmSeriesBackdrop catalogEntry
+	gallery            *filmgallery.Layout
+	detail             *filmdetail.State
+	pairing            *filmpairing.State
+	setup              *setupcard.State
+	scene              *eventscene.State
+	gameHome           *gamehome.State
+	game               *gamePage
+	later              <-chan catalogPage // replaces this start page, with the recent games
+	detailArt          [2]catalogEntry
+	refresh            time.Duration
 	// reloadOnReturn loads the page again when a page above it closes.
 	reloadOnReturn bool
 	wait           pageWait
@@ -98,7 +102,6 @@ type catalogEntry struct {
 	reload     bool
 	tab        bool
 	replace    bool
-	back       bool
 	searchMore bool
 	row        browser.Row
 	open       catalogLoader
@@ -111,6 +114,8 @@ type catalogEntry struct {
 	artSize    image.Point
 	artPreview image.Point
 	art        func(context.Context) (io.ReadCloser, error)
+	veil       filmpage.Veil // of a backdrop, which the art worker fades
+	sight      string        // what it acts on, see catalogRoute.sighted
 }
 
 type catalogRoute struct {
@@ -250,7 +255,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	var detailScreen *filmdetail.Screen
 	var pairingScreen *filmpairing.Screen
 	var galleryScreen *filmgallery.Screen
+	var filmCanvas *filmpage.Canvas // behind a film, an episode or a series
+	var seriesScreen *filmgallery.SeriesPage
 	var sceneScreen *eventscene.Screen
+	var noticeScreen *filmnotice.Screen
 	var homeScreen *gamehome.Screen
 	var pageScreen *gamepage.Screen
 	stills := &gamescene.Stills{}
@@ -308,7 +316,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	var seen sight
 	var launching *starting
 	defer func() { launching.giveUp() }()
-	var switchingTab bool
+	var switchingTab, switchingSeason bool
+	// next is the list of another pill while it loads. The shown one keeps the keys.
+	var next *catalogRoute
+	var asked int // the pill of that list
 	type categoryPosition struct {
 		loader       catalogLoader
 		focus, first int
@@ -332,6 +343,31 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		searchReady, searchOf = startCatalogSearch(searchCtx, loader, delay), current().same()
 	}
 
+	seriesShown := func() bool {
+		layout := current().page.gallery
+		return layout != nil && layout.Series != nil
+	}
+	// parent names the page that Back returns to.
+	parent := func() string {
+		if len(routes) == 1 {
+			return "Home"
+		}
+		if title := routes[len(routes)-2].page.title; title != "" {
+			return title
+		}
+		return section
+	}
+
+	// headerButton is where the keys are, for the pages that draw it.
+	headerButton := func() filmpage.HeaderButton {
+		switch header {
+		case headerSettings:
+			return filmpage.AtSettings
+		case headerHome:
+			return filmpage.AtHome
+		}
+		return filmpage.NoButton
+	}
 	view := func() browser.Page {
 		route := current()
 		page := route.page
@@ -339,8 +375,19 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		if route.failed != "" {
 			notice = route.failed
 		}
-		if pending != nil && !refreshing {
+		if pending != nil && !refreshing && next == nil {
 			notice = "Loading"
+		}
+		now := c.now
+		if now == nil {
+			now = time.Now
+		}
+		if seriesShown() && seriesScreen != nil {
+			page.gallery.Series.Page = seriesScreen
+			seriesScreen.Now, seriesScreen.Back = now(), parent()
+			seriesScreen.Settings = c.settings != nil
+			seriesScreen.Header = headerButton()
+			seriesScreen.Animated = c.musicBackdrop != nil && c.musicBackdrop()
 		}
 		return browser.Page{Section: section, Title: page.title, Notice: notice, Setup: page.setup, Rows: route.rows, First: route.first, Thumbnails: art.thumbs, HeaderFocused: header != headerNone}
 	}
@@ -366,14 +413,55 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	var skipped int // ticks in a row that gave way to keys
 	// applied is a confirmed event whose animation still plays.
 	var applied *catalogResult
+	// moving is the screen of Films and series or Music whose scene can move.
+	moving := func() movingScene {
+		route := current()
+		switch {
+		case route.search != nil && route.page.gameHome == nil && searchScreen != nil:
+			return searchScreen
+		case route.page.listed() && galleryScreen != nil:
+			return galleryScreen
+		case route.page.pairing != nil && pairingScreen != nil:
+			return pairingScreen
+		case route.problem(section) && noticeScreen != nil:
+			return noticeScreen
+		}
+		return nil
+	}
+	noticeView := func() filmnotice.State {
+		return current().noticeState(section, view().Notice, header != headerNone)
+	}
+	pairingView := func() filmpairing.View {
+		route := current()
+		result := filmpairing.View{State: *route.page.pairing, Section: section, Notice: route.page.notice, Focus: route.focus}
+		if header != headerNone {
+			result.Focus = -1
+		}
+		return result
+	}
 	updateScene := func() {
 		sceneTimer.Stop()
 		sceneAt = nil
 		scene := current().page.scene
+		moves := moving()
+		// While OLED care blocks motion, an occasional look is enough.
+		still := c.allowBackdropMotion != nil && !c.allowBackdropMotion()
+		blocked := moves != nil && still
+		film := (current().page.detail != nil || seriesShown()) && filmCanvas != nil && animationEnabled() && filmCanvas.Moving()
 		switch {
+		case film && still:
+			sceneTimer.Reset(theme.HomeRestFrame)
+		case film:
+			sceneTimer.Reset(theme.EventFrame)
 		case current().page.gameHome != nil && homeScreen != nil && homeScreen.Waiting():
 			sceneTimer.Reset(theme.GameChangeFrame)
 		case current().page.gameHome != nil && (animationEnabled() || homeScreen != nil && !homeScreen.Idle()):
+			sceneTimer.Reset(theme.EventFrame)
+		case blocked && (moves.Waiting() || animationEnabled()):
+			sceneTimer.Reset(theme.HomeRestFrame)
+		case moves != nil && moves.Waiting():
+			sceneTimer.Reset(theme.GameChangeFrame)
+		case moves != nil && animationEnabled():
 			sceneTimer.Reset(theme.EventFrame)
 		case current().page.game != nil && !current().inDialog() && animationEnabled() && pageScreen.Waiting():
 			sceneTimer.Reset(theme.GameChangeFrame)
@@ -466,19 +554,23 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	detailView := func() filmdetail.State {
 		route := current()
 		state := *route.page.detail
-		if state.Breadcrumb == "" {
-			state.Breadcrumb = section
-			if len(routes) > 1 {
-				parent := routes[len(routes)-2].page.title
-				if parent != section {
-					state.Breadcrumb += theme.Separator + parent
-				}
-			}
+		state.Section = section
+		if !state.Episode && len(routes) > 1 && parent() != section {
+			state.Breadcrumb = parent()
+		}
+		if state.ReturnHint == "" {
+			state.ReturnHint = parent()
 		}
 		state.Notice = route.page.notice
+		state.Header, state.Settings = headerButton(), c.settings != nil
 		return state
 	}
 	paint := func() error {
+		// Any page but a film or series gives the backdrop back.
+		if filmCanvas != nil && current().page.detail == nil && !seriesShown() {
+			filmCanvas.Release()
+			art.backdropID, art.backdrop = "", nil
+		}
 		stopScroll()
 		updateBackdrop()
 		if current().page.gameHome != nil {
@@ -519,22 +611,39 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		}
 		if route := current(); route.search != nil {
 			if searchScreen == nil {
-				searchScreen, err = catalogsearch.New()
+				searchScreen, err = catalogsearch.New(stills)
 				if err != nil {
 					return err
 				}
+				searchScreen.Clock, searchScreen.Animated = now, animationEnabled
 			}
-			return present(searchScreen.Draw(c.frame, route.searchView(section, art.thumbs), time.Now()))
+			area := searchScreen.Draw(c.frame, route.searchView(section, art.thumbs))
+			updateScene()
+			return present(area)
 		}
 		if route := current(); route.page.pairing != nil {
 			if pairingScreen == nil {
-				pairingScreen, err = filmpairing.New()
+				pairingScreen, err = filmpairing.New(stills)
 				if err != nil {
 					return err
 				}
+				pairingScreen.Clock, pairingScreen.Animated = now, animationEnabled
 			}
-			damage := pairingScreen.Draw(c.frame, *route.page.pairing, route.page.notice, route.focus)
-			return present(damage)
+			area := pairingScreen.Draw(c.frame, pairingView())
+			updateScene()
+			return present(area)
+		}
+		if current().problem(section) {
+			if noticeScreen == nil {
+				noticeScreen, err = filmnotice.New(stills)
+				if err != nil {
+					return err
+				}
+				noticeScreen.Clock, noticeScreen.Animated = now, animationEnabled
+			}
+			area := noticeScreen.Draw(c.frame, noticeView())
+			updateScene()
+			return present(area)
 		}
 		if current().page.player != nil {
 			if playerScreen == nil {
@@ -550,27 +659,35 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			return present(playerScreen.Draw(c.frame, state, current().focus, art.poster))
 		}
-		if current().page.detail != nil {
-			if detailScreen == nil {
+		if route := current(); route.page.detail != nil || seriesShown() {
+			if filmCanvas == nil {
 				var err error
-				detailScreen, err = filmdetail.New()
-				if err != nil {
+				if filmCanvas, err = filmpage.New(stills); err != nil {
 					return err
 				}
+				detailScreen = filmdetail.New(filmCanvas)
+				seriesScreen = filmgallery.NewSeriesPage(filmCanvas)
 			}
-			route := current()
-			backdrop := art.thumbs[route.page.detailArt[1].artID]
-			return present(detailScreen.Draw(c.frame, detailView(), route.focus, art.poster, backdrop, time.Now()))
+		}
+		if route := current(); route.page.detail != nil {
+			poster := art.thumbs[route.page.detailArt[0].artID]
+			backdrop, _ := art.thumbs[route.page.detailArt[1].artID].(*image.RGBA)
+			area := detailScreen.Draw(c.frame, detailView(), route.focus, poster, backdrop, now(), animationEnabled())
+			updateScene()
+			return present(area)
 		}
 		if layout := current().page.gallery; layout != nil {
 			if galleryScreen == nil {
 				var err error
-				galleryScreen, err = filmgallery.New()
+				galleryScreen, err = filmgallery.New(stills)
 				if err != nil {
 					return err
 				}
+				galleryScreen.Clock, galleryScreen.Animated, galleryScreen.Settings = now, animationEnabled, c.settings != nil
 			}
-			return present(galleryScreen.Draw(c.frame, view(), *layout, current().focus, time.Now()))
+			area := galleryScreen.Draw(c.frame, view(), *layout, current().focus)
+			updateScene() // the scene can still have to follow
+			return present(area)
 		}
 		if layout := current().page.musicBrowse; layout != nil {
 			if musicScreen == nil {
@@ -603,7 +720,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		stopSearch()
 		current().outdate()
 		current().page.more.end()
-		switchingTab = false
+		switchingTab, next = false, nil
 		schedule(0)
 		refreshing = false
 		cancelLoad()
@@ -626,11 +743,26 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			result <- catalogResult{page, err}
 		}()
 	}
+	// switchPill loads the list of another pill behind the one on screen.
+	switchPill := func(route catalogRoute) {
+		stopSearch()
+		cancelLoad()
+		schedule(0)
+		loading, cancel := context.WithCancel(ctx)
+		cancelLoad = cancel
+		result := make(chan catalogResult, 1)
+		next, switchingTab, switchingSeason, refreshing = &route, true, false, false
+		pending, pendingOf = result, current().same()
+		go func() {
+			page, err := route.loader(loading)
+			result <- catalogResult{page, err}
+		}()
+	}
 	// signedOut drops every route and poster of the previous sign in and
 	// loads the root again, which asks to sign in or pair.
 	signedOut := func() {
 		cancelLoad()
-		pending, refreshing = nil, false
+		pending, refreshing, next = nil, false, nil
 		art.reset()
 		cache.ClearPrefix("")
 		clear(categories)
@@ -650,7 +782,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		stopSearch()
 		current().page.more.end()
 		current().page.groups.end()
-		switchingTab = false
+		switchingTab, next = false, nil
 		cancelLoad()
 		pending = nil
 		refreshing = false
@@ -926,6 +1058,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	var waitedUntil time.Time // the last answer from Wolf
 	navigation := catalogNavigation{source: c.actions, replay: make(chan input.Action, 1)}
 	for {
+		seen.unseen, seen.gallery = scrollDirty, galleryScreen
 		seen.see(len(routes), current(), display.ShownAt(c.display))
 		answer, later := pending, current().page.later
 		if launching != nil {
@@ -1031,9 +1164,25 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 			}
 		case <-sceneAt:
+			// The old series stays as it is while the next season loads.
+			if switchingTab && switchingSeason {
+				sceneAt = nil
+				continue
+			}
 			updateScene()
 			scene := current().page.scene
 			if sceneAt == nil {
+				continue
+			}
+			if current().page.detail != nil || seriesShown() {
+				if c.allowBackdropMotion != nil && !c.allowBackdropMotion() || len(c.actions)+len(navigation.replay) > 0 {
+					continue // a key goes first
+				}
+				if regions := filmCanvas.Advance(c.frame, now()); len(regions) > 0 {
+					if err := c.display.Present(c.frame, regions...); err != nil {
+						return false, err
+					}
+				}
 				continue
 			}
 			if current().page.gameHome != nil {
@@ -1046,6 +1195,27 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				skipped = 0
 				regions, page := homeScreen.Advance(c.frame, now())
+				if page {
+					err = paint()
+				} else if len(regions) > 0 {
+					// The scene stays clear of the header, so its buttons need no paint.
+					err = c.display.Present(c.frame, regions...)
+				}
+				if err != nil {
+					return false, err
+				}
+				continue
+			}
+			if moves := moving(); moves != nil {
+				if c.allowBackdropMotion != nil && !c.allowBackdropMotion() {
+					continue
+				}
+				if len(c.actions)+len(navigation.replay) > 0 && skipped < theme.GameSkips {
+					skipped++ // a key goes first
+					continue
+				}
+				skipped = 0
+				regions, page := moves.Advance(c.frame, now())
 				if page {
 					err = paint()
 				} else if len(regions) > 0 {
@@ -1135,12 +1305,24 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				clock.Reset(untilNextMinute(time.Now()))
 				continue
 			}
+			if switchingTab && switchingSeason {
+				clock.Reset(untilNextMinute(time.Now()))
+				continue
+			}
 			if current().page.gameHome != nil {
 				if err := present(homeScreen.DrawTime(c.frame, now())); err != nil {
 					return false, err
 				}
 			} else if current().search != nil {
-				if err := present(searchScreen.DrawTime(c.frame, time.Now())); err != nil {
+				if err := present(searchScreen.DrawTime(c.frame, now())); err != nil {
+					return false, err
+				}
+			} else if current().page.pairing != nil {
+				if err := present(pairingScreen.DrawTime(c.frame, now())); err != nil {
+					return false, err
+				}
+			} else if current().problem(section) {
+				if err := present(noticeScreen.DrawTime(c.frame, now())); err != nil {
 					return false, err
 				}
 			} else if current().page.game != nil {
@@ -1156,20 +1338,22 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					}
 				}
 			} else if current().page.detail != nil {
-				if err := paint(); err != nil {
+				if err := present(filmCanvas.DrawTime(c.frame, now())); err != nil {
 					return false, err
 				}
-			} else if gallery := current().page.gallery; gallery != nil {
-				if !gallery.HasResultCount() {
-					if err := present(galleryScreen.DrawTime(c.frame, time.Now())); err != nil {
-						return false, err
-					}
+			} else if seriesShown() {
+				if err := present(seriesScreen.DrawTime(c.frame, now())); err != nil {
+					return false, err
+				}
+			} else if current().page.gallery != nil {
+				if err := present(galleryScreen.DrawTime(c.frame, now())); err != nil {
+					return false, err
 				}
 			} else if current().page.musicBrowse != nil {
 				if err := present(musicScreen.DrawTime(c.frame, time.Now())); err != nil {
 					return false, err
 				}
-			} else if current().page.player == nil && current().page.pairing == nil {
+			} else if current().page.player == nil {
 				if err := present(renderer.DrawTime(c.frame, time.Now())); err != nil {
 					return false, err
 				}
@@ -1270,7 +1454,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			art.sync(ctx, route)
 			state := route.searchView(section, art.thumbs)
 			damage := searchScreen.DrawInput(c.frame, before, state, true)
-			damage = append(damage, searchScreen.DrawResults(c.frame, state))
+			damage = append(damage, searchScreen.DrawResults(c.frame, state)...)
 			if err := present(damage...); err != nil {
 				return false, err
 			}
@@ -1288,6 +1472,17 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			wasRefreshing, wasSwitchingTab := refreshing, switchingTab
 			refreshing, switchingTab = false, false
 			pending = nil
+			if next != nil {
+				if layout := current().page.gallery; layout != nil && len(routes) > 1 {
+					categories[layout.Active] = categoryPosition{loader: current().loader, focus: layout.GridFocus, first: layout.GridFirst}
+				}
+				if len(routes) == 1 {
+					routes = append(routes, *next)
+				} else {
+					routes = append(routes[:1], *next)
+				}
+				next = nil
+			}
 			route := current()
 			if scene := result.page.scene; scene != nil && scene.Step == eventscene.Review && !sceneScreen.Fits(eventscene.View{State: *scene}) {
 				// Nobody can agree to what is not on the screen.
@@ -1381,7 +1576,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				route.page = result.page
 				if scene := route.page.scene; scene != nil && oldScene != nil && !route.inDialog() && !fresh {
 					route.focus = scene.Follow(*oldScene, from, route.places)
-				} else if route.page.reloadOnReturn && !fresh {
+				} else if (route.page.reloadOnReturn || wasGallery && route.page.gallery != nil) && !fresh && from < len(entries) && entries[from].key != "" {
 					route.refocus(entries)
 				}
 				if header != headerNone && route.page.scene != nil {
@@ -1420,7 +1615,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				if layout := route.page.gallery; layout != nil {
 					switch {
-					case wasSwitchingTab && layout.SideRail:
+					case wasSwitchingTab && layout.Pills:
 						route.focus = layout.Active
 						layout.GridFocus, layout.GridFirst = route.resumeGrid, route.resumeFirst
 					case previousLayout != nil && previousLayout.Active == layout.Active:
@@ -1458,7 +1653,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				*beforePairing == *route.page.pairing && before.Notice == route.page.notice && beforeFocus == route.focus {
 				continue
 			}
-			if wasRefreshing && !wasPlayer && route.page.game == nil && route.page.player == nil && route.page.pairing == nil && beforeFocus == route.focus &&
+			if wasRefreshing && !wasPlayer && route.page.game == nil && route.page.player == nil && route.page.pairing == nil && !route.problem(section) && beforeFocus == route.focus &&
 				!wasGallery && route.page.gallery == nil && route.page.musicBrowse == nil && route.page.detail == nil && before.Title == view().Title {
 				changes := renderer.DrawChanges(c.frame, before, view(), route.focus, art.poster)
 				if oldArt != selectedArt(route) {
@@ -1473,13 +1668,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			if wasSwitchingTab && route.page.gallery != nil {
 				stopScroll()
-				if err := present(galleryScreen.DrawContents(c.frame, view(), *route.page.gallery, route.focus)...); err != nil {
+				damage := galleryScreen.DrawContents(c.frame, view(), *route.page.gallery, route.focus)
+				updateScene()
+				if err := present(damage...); err != nil {
 					return false, err
 				}
 				continue
 			}
 			show := uncover
-			if route.page.gameHome != nil || route.page.game != nil && !route.inDialog() {
+			if route.page.gameHome != nil || route.page.game != nil && !route.inDialog() || route.sighted() {
 				show = paint // what stays was on screen already
 			}
 			if err := show(); err != nil {
@@ -1553,13 +1750,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
+			if route.page.pairing != nil || route.problem(section) {
+				continue
+			}
 			if route.page.detail != nil {
-				if key == selectedArt(route) && !route.page.detail.Episode {
-					damage := detailScreen.DrawPoster(c.frame, detailView(), art.poster)
-					if err := present(damage); err != nil {
-						return false, err
-					}
-				} else if err := paint(); err != nil {
+				if err := paint(); err != nil {
 					return false, err
 				}
 				continue
@@ -1567,6 +1762,15 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if route.page.player != nil {
 				if key == selectedArt(route) {
 					if err := present(playerScreen.DrawCover(c.frame, art.poster)); err != nil {
+						return false, err
+					}
+				}
+				continue
+			}
+			if seriesShown() {
+				if damage := seriesScreen.Update(c.frame, view(), *route.page.gallery, route.focus); len(damage) > 0 {
+					updateScene()
+					if err := present(damage...); err != nil {
 						return false, err
 					}
 				}
@@ -1582,6 +1786,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					if err := present(damage...); err != nil {
 						return false, err
 					}
+				}
+				if sceneAt == nil {
+					updateScene()
 				}
 				continue
 			}
@@ -1629,6 +1836,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				return true, nil
 			case input.HomeHeld:
 				continue // the short press before it did the work
+			case input.Up, input.Down, input.Left, input.Right:
+				// The old series is still on screen. An arrow would act on the
+				// page that loads, where Left leaves.
+				if switchingTab && switchingSeason && header == headerNone {
+					continue
+				}
 			}
 			if game := route.page.game; action.Kind == input.Stop && pending != nil && game != nil && game.Words != nil {
 				action.Kind = input.Back // it ends the wait for Wolf, and leaves the music alone
@@ -1803,7 +2016,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			nextHeader := header.move(action, hasSettings, fromBody)
 			if nextHeader != header {
 				header = nextHeader
+				if route.search != nil {
+					route.search.jump = false
+				}
 				if route.tabsFocused() {
+					if err := paint(); err != nil {
+						return false, err
+					}
+					continue
+				}
+				if route.page.pairing != nil || route.problem(section) {
 					if err := paint(); err != nil {
 						return false, err
 					}
@@ -1813,14 +2035,20 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if hasSettings {
 					damage = append(damage, settingsgear.Bounds())
 				}
-				if gallerySearchFocused {
-					damage = append(damage, galleryScreen.DrawSearch(c.frame, view(), *layout, route.focus))
+				if layout != nil && layout.Series == nil {
+					damage = append(damage, galleryScreen.DrawFocus(c.frame, view(), *layout, route.focus, route.focus)...)
 				}
 				if musicSearchFocused {
 					damage = append(damage, musicScreen.DrawSearch(c.frame, view(), *musicLayout, route.focus))
 				}
 				if route.page.scene != nil {
 					damage = append(damage, sceneScreen.DrawHints(c.frame, sceneView()))
+				}
+				if route.page.detail != nil {
+					damage = append(damage, detailScreen.DrawFocus(c.frame, detailView(), route.focus, route.focus)...)
+				}
+				if seriesShown() {
+					damage = append(damage, seriesScreen.Update(c.frame, view(), *layout, route.focus)...)
 				}
 				if err := present(damage...); err != nil {
 					return false, err
@@ -1879,20 +2107,26 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
-			if layout := route.page.gallery; layout != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down || (layout.SideRail && action.Kind == input.Menu && !action.Repeat)) {
-				if pending == nil {
+			if layout := route.page.gallery; layout != nil && (action.Kind == input.Left || action.Kind == input.Right || action.Kind == input.Up || action.Kind == input.Down || (layout.Pills && action.Kind == input.Back && !action.Repeat && route.focus >= layout.Navigation)) {
+				if pending == nil || refreshing || next != nil {
 					previous, previousNavFirst := route.focus, layout.NavFirst
 					oldFirst, _ := layout.Visible(len(route.rows), previous)
 					first, end := layout.Navigation, len(route.rows)
 					if layout.Series != nil {
 						first += layout.Series.ActionCount
-					} else if layout.SideRail && previous < layout.Navigation {
+					} else if layout.Pills && previous < layout.Navigation {
 						first, end = 0, layout.SearchIndex()
 					}
 					move := func(focus int) int { return layout.Move(len(route.rows), focus, action.Kind) }
 					moved := navigation.move(route, action, move, first, end)
 					if moved == 0 {
 						continue
+					}
+					// The viewer moved on, so the list that loads is not wanted.
+					if next != nil && route.focus != asked {
+						cancelLoad()
+						next, pending, switchingTab = nil, nil, false
+						schedule(route.page.refresh)
 					}
 					art.sync(ctx, route)
 					next := route.focus
@@ -1908,6 +2142,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						}
 						if err := present(damage...); err != nil {
 							return false, err
+						}
+						if sceneAt == nil {
+							updateScene()
 						}
 						continue
 					}
@@ -1929,6 +2166,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					}
 					if err := present(damage...); err != nil {
 						return false, err
+					}
+					// A running timer goes on, or a held key would stop the scene.
+					if sceneAt == nil {
+						updateScene()
 					}
 				}
 				continue
@@ -2006,6 +2247,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						route.query, state.key = query, key
 						term := strings.TrimSpace(query)
 						jump := submit || action.Kind == input.Right && previous == key
+						// A move away from the key that asked for the matches.
+						state.jump = state.jump && state.key == previous
 						if query != beforeQuery {
 							route.clearSearch()
 							state.jump = false
@@ -2030,7 +2273,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					if redraw {
 						art.sync(ctx, route)
 						view.Art = art.thumbs
-						damage = append(damage, searchScreen.DrawResults(c.frame, view))
+						damage = append(damage, searchScreen.DrawResults(c.frame, view)...)
 					} else if focusChanged {
 						art.sync(ctx, route)
 						view.Art = art.thumbs
@@ -2087,7 +2330,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				next := route.focus
 				if route.page.pairing != nil {
-					damage := pairingScreen.DrawFocus(c.frame, c.frame.Bounds(), next)
+					damage := pairingScreen.DrawFocus(c.frame, next)
 					if err := present(damage); err != nil {
 						return false, err
 					}
@@ -2110,7 +2353,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 
 			case input.OK, input.Right:
-				if pending != nil && !refreshing && !route.page.cards() {
+				if pending != nil && !refreshing && next == nil && !route.page.cards() {
 					continue
 				}
 				if state := route.page.player; action.Kind == input.OK && !action.Repeat && state != nil && state.VideoAvailable && route.focus == musicplayer.Video {
@@ -2133,18 +2376,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				if len(route.page.entries) > 0 {
 					entry := route.page.entries[route.focus]
-					if entry.back && len(routes) > 1 {
-						for i := len(routes) - 2; i >= 0; i-- {
-							if routes[i].page.search != nil {
-								routes = routes[:i+2]
-								break
-							}
-						}
-						if err := pop(); err != nil {
-							return false, err
-						}
-						continue
-					} else if entry.reload {
+					if entry.reload {
 						if waiting := route.page.waiting; waiting != nil {
 							route.page, route.focus = *waiting, 0
 						}
@@ -2176,26 +2408,25 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							*route = catalogRoute{loader: entry.open, page: catalogPage{title: entry.row.Title}}
 							load()
 						} else if entry.tab && layout != nil && layout.Navigation > 0 {
-							if layout.SideRail {
+							if layout.Pills {
 								target := route.focus
-								if len(routes) > 1 {
-									if target == layout.Active {
-										continue
+								if target == layout.Active && len(routes) > 1 {
+									// The open list was chosen again.
+									if next != nil {
+										cancelLoad()
+										next, pending, switchingTab = nil, nil, false
+										schedule(route.page.refresh)
 									}
-									categories[layout.Active] = categoryPosition{loader: route.loader, focus: layout.GridFocus, first: layout.GridFirst}
+									continue
 								}
 								saved, ok := categories[target]
 								if !ok {
 									saved.loader = entry.open
 								}
-								if len(routes) == 1 {
-									push(saved.loader, entry.row.Title)
-									current().resumeGrid, current().resumeFirst = saved.focus, saved.first
-								} else {
-									routes = routes[:2]
-									*current() = catalogRoute{loader: saved.loader, page: catalogPage{title: entry.row.Title}, resumeGrid: saved.focus, resumeFirst: saved.first}
-									load()
-								}
+								stopScroll()
+								asked = target
+								switchPill(catalogRoute{loader: saved.loader, page: catalogPage{title: entry.row.Title}, resumeGrid: saved.focus, resumeFirst: saved.first})
+								continue
 							} else if len(routes) == 1 {
 								push(entry.open, entry.row.Title)
 							} else if route.focus != layout.Active {
@@ -2207,7 +2438,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 							// Keep the current frame while the category loads. The
 							// gallery will update its content and leave the clock alone.
 							stopScroll()
-							switchingTab = true
+							switchingTab, switchingSeason = true, layout.Series != nil
 							continue
 						} else {
 							push(entry.open, entry.row.Title)
@@ -2306,3 +2537,43 @@ func mediaArtSize(entry catalogEntry) image.Point {
 	}
 	return image.Pt(theme.BrowserPosterWidth, theme.BrowserPosterHeight)
 }
+
+// listed says that the page is a list of Films and series, over its scene.
+func (p *catalogPage) listed() bool {
+	return p.gallery != nil && p.gallery.Series == nil && p.detail == nil
+}
+
+// movingScene is a screen whose scene moves on a timer.
+type movingScene interface {
+	Waiting() bool
+	Advance(*image.RGBA, time.Time) ([]image.Rectangle, bool)
+}
+
+// problem says that a page of Films and series has no titles to show: it loads,
+// it did not load, or it only has something to say.
+func (r *catalogRoute) problem(section string) bool {
+	p := &r.page
+	if section != filmsSection || r.search != nil || p.gameHome != nil || p.game != nil || p.scene != nil || p.detail != nil ||
+		p.gallery != nil || p.musicBrowse != nil || p.player != nil || p.pairing != nil {
+		return false
+	}
+	return len(p.entries) == 0 || len(p.entries) == 1 && p.entries[0].reload
+}
+
+func (r *catalogRoute) noticeState(section, notice string, header bool) filmnotice.State {
+	state := filmnotice.State{Section: section, Title: r.page.title, Header: header}
+	switch {
+	case r.page.setup != nil:
+		state.Title, state.Headline = r.page.setup.Title, r.page.setup.Detail
+		state.Text = r.page.setup.Next
+	case len(r.page.entries) > 0:
+		state.Headline, state.Text, state.Failed = "This page did not load", notice, true
+		state.Button = r.page.entries[0].row.Title
+	default:
+		state.Text = notice
+	}
+	return state
+}
+
+// filmsSection is the name of the section on its start card.
+const filmsSection = "Films and series"

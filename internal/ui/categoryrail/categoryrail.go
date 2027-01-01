@@ -1,36 +1,15 @@
-// Package categoryrail draws the shared left navigation style and the Films and series rail.
+// Package categoryrail draws the shared left navigation style of the settings.
 package categoryrail
 
 import (
 	"image"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
-	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
-func Draw(dst *image.RGBA, fonts, bold *text.Fonts, rows []browser.Row, first, active, focus int) image.Rectangle {
-	right := theme.Left + theme.FilmRailWidth
-	divider := right + theme.FilmRailGap/2
-	area := image.Rect(theme.Left, theme.FilmRailTop, divider+1, theme.FilmGridBottom)
-	paint.Fill(dst, area, theme.Background)
-	paint.Fill(dst, image.Rect(divider, area.Min.Y, divider+1, area.Max.Y), theme.DashboardBorder)
-
-	for i := first; i < min(len(rows), first+theme.FilmRailRows); i++ {
-		y := theme.FilmRailTop + (i-first)*theme.FilmRailPitch
-		box := image.Rect(theme.Left, y, right, y+theme.FilmRailRowHeight)
-		face := fonts
-		if i == active || i == focus {
-			face = bold
-		}
-		DrawItem(dst, face, box, rows[i].Title, i == active, i == focus)
-	}
-	return area
-}
-
 // DrawItem draws one category or settings item in a rail.
-
 func DrawItem(dst *image.RGBA, face *text.Fonts, box image.Rectangle, label string, active, focused bool) {
 	fill, ink, border, edge := theme.SelectedSurface, theme.Text, theme.DashboardBorder, theme.HintCapBorder
 	if focused {

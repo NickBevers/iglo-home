@@ -2,11 +2,13 @@ package app
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/mpv"
+	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
 
@@ -30,9 +32,9 @@ func (c *seriesCatalog) Episodes(_ context.Context, _, season, _ string, _ int) 
 }
 
 func TestSeriesResumeUsesSavedEpisodeAndFreshPosition(t *testing.T) {
-	series := video.Item{ID: "show", Kind: video.Series, Title: "The Show", HasArt: true}
+	series := video.Item{ID: "show", Kind: video.Series, Title: "The Show", HasArt: true, HasBackdrop: true}
 	episode := video.Item{ID: "episode", SeriesID: series.ID, SeasonID: "season2", Kind: video.Episode, Title: "Twelve",
-		Episode: 12, Resume: 12*time.Minute + 5*time.Second}
+		Episode: 12, Resume: 12*time.Minute + 5*time.Second, Overview: "Twelve happens.", HasArt: true}
 	client := &seriesCatalog{
 		resume:   []video.Item{episode},
 		seasons:  []video.Item{{ID: "season1", Season: 1}, {ID: "season2"}},
@@ -56,7 +58,12 @@ func TestSeriesResumeUsesSavedEpisodeAndFreshPosition(t *testing.T) {
 	if client.requestedSeason != "season2" || page.gallery.Active != 1 || page.initialFocus != 2 || page.filmSeriesArt.art == nil {
 		t.Fatalf("season %q, gallery %+v, focus %d", client.requestedSeason, page.gallery, page.initialFocus)
 	}
-	for i, want := range []string{"Resume E12 at 12:05", "Play from the beginning"} {
+	state := page.gallery.Series
+	if state.Backdrop == "" || page.filmSeriesBackdrop.artSize.X != theme.FilmBackdropWidth ||
+		!slices.Equal(state.EpisodeOverviews, []string{episode.Overview}) || page.entries[4].artPreview.X != theme.HomeTileWidth {
+		t.Fatalf("series page = %+v, episode art %v", state, page.entries[4].artPreview)
+	}
+	for i, want := range []string{"Resume E12", "From the start"} {
 		entry := page.entries[page.initialFocus+i]
 		if entry.row.Title != want {
 			t.Fatalf("button %d = %q, want %q", i, entry.row.Title, want)

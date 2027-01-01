@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"testing"
+	"time"
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	"github.com/NickBevers/iglo-home/internal/input"
@@ -45,17 +46,22 @@ func TestCatalogHeldArrowStopsBeforeAControl(t *testing.T) {
 type burstDisplay struct {
 	display.Display
 	actions chan input.Action
+	key     input.Kind
 	frames  int
+	shown   time.Time
 }
+
+func (d *burstDisplay) Shown() time.Time { return d.shown }
 
 func (d *burstDisplay) Present(_ *image.RGBA, _ ...image.Rectangle) error {
 	d.frames++
+	d.shown = time.Now()
 	// Queue the whole burst as the first page replaces the loading screen.
 	if d.frames == 2 {
 		for range 3 {
-			d.actions <- input.Action{Kind: input.Down}
+			d.actions <- input.Action{Kind: d.key, At: d.shown.Add(time.Millisecond)}
 		}
-		d.actions <- input.Action{Kind: input.OK}
+		d.actions <- input.Action{Kind: input.OK, At: d.shown.Add(2 * time.Millisecond)}
 	}
 	return nil
 }
@@ -63,7 +69,10 @@ func (d *burstDisplay) Present(_ *image.RGBA, _ ...image.Rectangle) error {
 func TestCatalogQueuedTapsRedrawOnceBeforeOK(t *testing.T) {
 	for _, name := range []string{"Songs", "Film categories"} {
 		t.Run(name, func(t *testing.T) {
-			screen := &burstDisplay{actions: make(chan input.Action, 4)}
+			screen := &burstDisplay{actions: make(chan input.Action, 4), key: input.Down}
+			if name == "Film categories" {
+				screen.key = input.Right // the categories are a row
+			}
 			selected := -1
 			root := func(context.Context) (catalogPage, error) {
 				page := catalogPage{title: name}
@@ -76,7 +85,7 @@ func TestCatalogQueuedTapsRedrawOnceBeforeOK(t *testing.T) {
 				if name == "Songs" {
 					return musicPage(page, 1), nil
 				}
-				page.gallery = &filmgallery.Layout{Navigation: 8, SideRail: true}
+				page.gallery = &filmgallery.Layout{Navigation: 8, Pills: true}
 				return page, nil
 			}
 			if err := <-runCatalog(t, screen, root, screen.actions); err != nil {

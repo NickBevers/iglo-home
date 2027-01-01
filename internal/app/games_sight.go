@@ -4,6 +4,9 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
+	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 	"github.com/NickBevers/iglo-home/internal/ui/gamepage"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
@@ -25,6 +28,8 @@ type gameScreen struct {
 	save   bool
 	list   string
 	dialog *gamepage.Dialog
+	film   bool   // a film, an episode or a series
+	title  string // of that page
 }
 
 // sight knows since when the TV shows what a key acts on. A key from before that
@@ -33,6 +38,9 @@ type sight struct {
 	screen gameScreen
 	home   *gamehome.State
 	game   *gamePage
+	detail *filmdetail.State
+	series *filmgallery.Layout
+	unseen bool                // a scroll still hides the selection of a list
 	page   time.Time           // with the buttons in its header
 	layout time.Time           // since when nothing has gone or moved below the header
 	things []thing             // in the order of the entries
@@ -43,11 +51,19 @@ type sight struct {
 	typing bool                // the keyboard of the search has them
 	typed  time.Time           // since when, if no key led there
 	keyed  bool                // a key came since the last look
+	first  *catalogEntry       // of the matches of a search, which change in place
+	// gallery knows what a list of Films and series shows completely.
+	gallery *filmgallery.Screen
 }
 
 func (p *catalogPage) things() (all []thing) {
 	if p.gameHome == nil {
 		for i, entry := range p.entries {
+			// What has a name of its own stays seen wherever a reload puts it.
+			if entry.sight != "" {
+				all = append(all, thing{key: entry.sight, action: entry.row.Title})
+				continue
+			}
 			if entry.key == versionsKey {
 				i = -1 // it stays below the title when cards come
 			}
@@ -83,18 +99,27 @@ func (p *catalogPage) groupThing(i int) thing {
 // see takes note of a page that came on screen at a time.
 func (s *sight) see(depth int, r *catalogRoute, at time.Time) {
 	home, game := r.page.gameHome, r.page.game
-	if home == nil && game == nil && !r.page.confirms {
-		*s = sight{}
+	detail, series := r.page.detail, r.page.gallery
+	film := r.sighted()
+	if home == nil && game == nil && !r.page.confirms && !film {
+		*s = sight{unseen: s.unseen, gallery: s.gallery}
 		return
 	}
 	screen := gameScreen{depth: depth, home: home != nil}
+	if film {
+		screen.film, screen.title = true, r.page.title
+	}
 	if game != nil {
 		screen.visit, screen.save, screen.list, screen.dialog = game.visit, game.EventSave, game.List, game.Dialog
 	}
 	if screen != s.screen {
-		*s = sight{screen: screen, page: at, layout: at}
+		*s = sight{screen: screen, page: at, layout: at, unseen: s.unseen, gallery: s.gallery}
 	}
-	if s.since == nil || home != s.home || game != s.game {
+	var first *catalogEntry
+	if r.search != nil && len(r.page.entries) > 0 {
+		first = &r.page.entries[0]
+	}
+	if s.since == nil || home != s.home || game != s.game || detail != s.detail || series != s.series || first != s.first {
 		things, since := r.page.things(), make(map[thing]time.Time)
 		for _, one := range things {
 			since[one] = at
@@ -102,13 +127,25 @@ func (s *sight) see(depth int, r *catalogRoute, at time.Time) {
 				since[one] = before
 			}
 		}
-		for _, one := range s.things {
+		for i, one := range s.things {
+			// An arrow on Films and series or Music leads by place.
+			if film && (i >= len(things) || things[i] != one) {
+				s.layout = at
+			}
 			// Another game can take the place of the tile that loads it.
 			if _, stays := since[one]; !stays && !(home != nil && one.key == gamehome.MoreKey && one.at < len(home.Rows[one.row])) {
 				s.layout = at
 			}
 		}
-		s.home, s.game, s.things, s.since = home, game, things, since
+		s.home, s.game, s.detail, s.series, s.things, s.since = home, game, detail, series, things, since
+		s.first = first
+		if film {
+			s.view = inView{} // look again at what is there now
+		}
+	}
+	// A scroll still hides a part of a list.
+	if s.list() && s.unseen {
+		return
 	}
 	s.show(r, at)
 	var now thing
@@ -120,16 +157,22 @@ func (s *sight) see(depth int, r *catalogRoute, at time.Time) {
 			now = r.page.surpriseThing()
 		}
 	}
-	typing := home != nil && r.search != nil && !r.search.inResults
+	typing := r.search != nil && !r.search.inResults
 	if !s.keyed && now != s.focus {
 		s.since[now] = at
 	}
 	if !s.keyed && typing && !s.typing {
 		s.typed = at
 	}
+	if film && !s.keyed && !typing && s.typing {
+		s.layout = at // the matches took the keys from the keyboard
+	}
 	s.focus, s.typing = now, typing
 	s.keyed = false
 }
+
+// list says that a list of Films and series is on screen.
+func (s *sight) list() bool { return s.series != nil && s.series.Series == nil }
 
 // inView is the part of a page that is on screen.
 type inView struct {
@@ -137,6 +180,50 @@ type inView struct {
 	game       *gamePage
 	row        gamehome.Row
 	first, end int
+	list       listView
+}
+
+// listView is the entries on screen of a page that is a list: its tabs, what
+// stays below them, and the part of the rest that the scroll shows.
+type listView struct {
+	tabsFirst, tabsEnd int
+	tabs, fixed        int // how many entries each has
+	first, end         int
+}
+
+func (v listView) shows(i int) bool {
+	return i >= v.tabsFirst && i < v.tabsEnd || i >= v.tabs && i < v.tabs+v.fixed || i >= v.first && i < v.end
+}
+
+// sighted says that a key on this page of Films and series or Music does nothing
+// when it is older than what it would act on. A letter of a search always counts.
+func (r *catalogRoute) sighted() bool {
+	return r.page.detail != nil || r.page.gallery != nil || r.search != nil && r.page.gameHome == nil
+}
+
+func (r *catalogRoute) onScreen(gallery *filmgallery.Screen) (view listView) {
+	switch {
+	case r.search != nil:
+		view.first, view.end = r.search.layout.Whole(r.focus)
+	case r.page.detail != nil:
+		view.end = len(r.page.entries)
+	case r.page.gallery != nil && r.page.gallery.Series != nil:
+		layout := r.page.gallery
+		view.tabs, view.fixed = layout.Navigation, layout.Series.ActionCount
+		view.tabsFirst, view.tabsEnd = layout.NavFirst, min(layout.Navigation, layout.NavFirst+theme.FilmSeriesNavCount)
+		view.first, view.end = layout.Visible(len(r.page.entries), r.focus)
+	case r.page.gallery != nil:
+		layout := r.page.gallery
+		view.tabs, view.tabsEnd = layout.Navigation, layout.Navigation
+		view.first, view.end = layout.Visible(len(r.page.entries), r.focus)
+		if gallery != nil {
+			view.tabsFirst, view.tabsEnd, view.first, view.end = gallery.Whole(r.rows, *layout, r.focus)
+			if search := layout.SearchIndex(); layout.Pills && search >= 0 {
+				view.tabs, view.fixed = search, 1 // Search is in the header
+			}
+		}
+	}
+	return view
 }
 
 // show takes note of what came into view. A list can have more than fits.
@@ -148,6 +235,8 @@ func (s *sight) show(r *catalogRoute, at time.Time) {
 	} else if now.game != nil {
 		view := r.gameView()
 		now.first, now.end = view.Shown()
+	} else if r.sighted() {
+		now.list = r.onScreen(s.gallery)
 	}
 	if s.shown != nil && now == s.view {
 		return
@@ -158,7 +247,8 @@ func (s *sight) show(r *catalogRoute, at time.Time) {
 			i = one.at
 		}
 		always := now.home != nil && (one.key == "" || one.key == "category" || one.key == "surprise")
-		if always || now.home == nil && now.game == nil || one.row == now.row && i >= now.first && i < now.end {
+		listed := now.home == nil && now.game == nil && (!s.screen.film || now.list.shows(i))
+		if always || listed || (now.home != nil || now.game != nil) && one.row == now.row && i >= now.first && i < now.end {
 			if shown[one] = at; !s.shown[one].IsZero() {
 				shown[one] = s.shown[one]
 			}
@@ -227,6 +317,22 @@ func (s *sight) early(r *catalogRoute, action input.Action, pressed time.Time, h
 	ready := s.page
 	switch action.Kind {
 	case input.Up, input.Down, input.Left, input.Right:
+		if s.screen.film {
+			// On the keyboard only Right can leave for the matches. Without any it
+			// asks for the first of those that come.
+			if s.typing && (action.Kind != input.Right || len(r.page.entries) == 0 || searchkeys.Move(r.search.key, action.Kind) != r.search.key) {
+				return false
+			}
+			ready = s.page
+			if header == headerNone {
+				ready = s.layout
+			}
+			if pressed.Before(ready) {
+				s.since[s.focus] = latest(s.since[s.focus], ready) // and an OK that followed
+				return true
+			}
+			return false
+		}
 		if r.page.scene != nil {
 			return false
 		}
@@ -240,6 +346,13 @@ func (s *sight) early(r *catalogRoute, action input.Action, pressed time.Time, h
 		}
 		return action.Repeat && r.page.game.inDialog()
 	case input.OK:
+		if s.screen.film && s.typing {
+			return false // a letter
+		}
+		// The selection moved and the screen has not shown it yet.
+		if header == headerNone && s.list() && (r.focus >= len(s.things) || s.things[r.focus] != s.focus) {
+			return true
+		}
 		if header == headerNone {
 			// An arrow can go to what is out of view, but nobody chooses that.
 			if ready = s.ready(); !s.typing {

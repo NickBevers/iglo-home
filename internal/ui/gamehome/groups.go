@@ -48,25 +48,13 @@ func (s *Screen) groupNames(view *View) (shown []groupName, before, after bool) 
 	width := func(i int) int {
 		return s.hero.Bold.Width(theme.GameGroupText, view.Groups[i].Name) + 2*theme.GameGroupPad
 	}
-	const room = theme.GameGroupRight - theme.Left
-	first, used := 0, -theme.GameGroupGap
-	next := min(view.Group+1, len(view.Groups)-1)
-	for i := range next + 1 {
-		used += theme.GameGroupGap + width(i)
-	}
-	for ; used > room && first < view.Group; first++ {
-		used -= width(first) + theme.GameGroupGap
-	}
+	first, end := hero.Window(len(view.Groups), view.Group, width, theme.GameGroupRight-theme.Left, theme.GameGroupGap)
 	x := theme.Left
-	for i := first; i < len(view.Groups); i++ {
-		end := x + width(i)
-		if end > theme.GameGroupRight && i > first {
-			return shown, first > 0, true
-		}
-		shown = append(shown, groupName{i, image.Rect(x, theme.GameGroupTop, end, theme.GameGroupTop+theme.GameGroupHeight)})
-		x = end + theme.GameGroupGap
+	for i := first; i < end; i++ {
+		shown = append(shown, groupName{i, image.Rect(x, theme.GameGroupTop, x+width(i), theme.GameGroupTop+theme.GameGroupHeight)})
+		x += width(i) + theme.GameGroupGap
 	}
-	return shown, first > 0, false
+	return shown, first > 0, end < len(view.Groups)
 }
 
 func namesArea() image.Rectangle {
@@ -95,18 +83,9 @@ func (s *Screen) drawNames(dst *image.RGBA, view *View) {
 	accent := view.accent()
 	shown, before, after := s.groupNames(view)
 	for _, name := range shown {
-		ink := theme.Secondary
-		if name.index == view.Group {
-			ink = theme.Text
-			if view.Place.Level == OnGroups && view.Header == NoButton && !view.Place.Search {
-				paint.Outlined(dst, name.area, theme.GameGroupRadius, theme.EventCardBorder, accent, blend(theme.EventCard, accent, theme.GameKeyTint))
-			} else {
-				paint.Outlined(dst, name.area, theme.GameGroupRadius, theme.GameGroupEdge, accent, theme.EventInk)
-			}
-		}
-		middle := (name.area.Min.Y + name.area.Max.Y) / 2
-		s.hero.Bold.Draw(dst, image.Pt(name.area.Min.X+theme.GameGroupPad, s.hero.Bold.CenteredBaseline(theme.GameGroupText, middle, "R")),
-			theme.GameGroupText, ink, view.Groups[name.index].Name)
+		selected := name.index == view.Group
+		focused := selected && view.Place.Level == OnGroups && view.Header == NoButton && !view.Place.Search
+		s.hero.Pill(dst, name.area, accent, selected, focused, view.Groups[name.index].Name)
 	}
 	if before || after {
 		hero.Chevrons(dst, theme.Right-theme.GameArrowsInset, theme.GameGroupTop+theme.GameGroupHeight/2+theme.EventChevron, accent, before, after)

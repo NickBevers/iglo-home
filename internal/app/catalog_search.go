@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"image"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -70,9 +71,11 @@ func (r *catalogRoute) updateSearch(page catalogPage, err error) {
 		state.status, state.notice = "Could not load results", "Check the connection, then choose Search to retry."
 		return
 	}
-	nextFocus := 0
+	var previous []catalogEntry
+	selected := r.focus
 	if more {
-		page, nextFocus = appendSearchPage(r.page.entries, r.focus, page)
+		previous = r.page.entries
+		page = appendSearchPage(previous, page)
 	}
 	state.count = 0
 	state.partial = false
@@ -81,7 +84,10 @@ func (r *catalogRoute) updateSearch(page catalogPage, err error) {
 	if more {
 		previousScroll = state.layout.Scroll(r.focus)
 	}
-	r.focus, state.inResults = nextFocus, false
+	r.focus, state.inResults = 0, false
+	if more {
+		r.focus = sameMatch(previous, selected, entries)
+	}
 	r.page.entries = entries
 	r.rows = make([]browser.Row, len(entries))
 	for i, entry := range entries {
@@ -114,40 +120,29 @@ func (r *catalogRoute) updateSearch(page catalogPage, err error) {
 
 // Keep earlier results available when loading a cursor. Regroup both pages so
 // newly loaded titles and episodes join their existing sections.
-func appendSearchPage(previous []catalogEntry, selected int, page catalogPage) (catalogPage, int) {
-	var oldTitles, oldEpisodes, newTitles int
+func appendSearchPage(previous []catalogEntry, page catalogPage) catalogPage {
 	old := make([]catalogEntry, 0, len(previous)+len(page.entries))
 	for _, entry := range previous {
-		if entry.searchMore {
-			continue
-		}
-		if entry.row.Kind == "Episode" {
-			oldEpisodes++
-		} else {
-			oldTitles++
-		}
-		old = append(old, entry)
-	}
-	for _, entry := range page.entries {
-		if entry.back || entry.searchMore {
-			continue
-		}
-		if entry.row.Kind != "Episode" {
-			newTitles++
+		if !entry.searchMore {
+			old = append(old, entry)
 		}
 	}
 	page.entries = append(old, page.entries...)
-	next := oldTitles
-	if newTitles == 0 {
-		next += oldEpisodes
+	return page
+}
+
+// sameMatch is where the selected match went. From More it is the first new one.
+func sameMatch(previous []catalogEntry, selected int, entries []catalogEntry) int {
+	match := func(a, b catalogEntry) bool {
+		return a.key == b.key && a.row.Kind == b.row.Kind && a.row.Title == b.row.Title
 	}
-	if !previous[selected].searchMore {
-		next = selected
-		if previous[selected].row.Kind == "Episode" {
-			next += newTitles
+	was := previous[selected]
+	return max(0, slices.IndexFunc(entries, func(entry catalogEntry) bool {
+		if !was.searchMore {
+			return match(entry, was)
 		}
-	}
-	return page, next
+		return !slices.ContainsFunc(previous, func(old catalogEntry) bool { return match(entry, old) })
+	}))
 }
 
 func splitSearchResults(page catalogPage) ([]catalogsearch.Group, []catalogEntry) {
@@ -165,20 +160,26 @@ func splitSearchResults(page catalogPage) ([]catalogsearch.Group, []catalogEntry
 		}
 		return groups, entries
 	}
-	var titles, episodes, more []catalogEntry
+	var more []catalogEntry
+	kinds := [...]struct{ kind, title string }{{"Series", "Series"}, {"Film", "Movies"}, {"Season", "Seasons"}, {"Episode", "Episodes"}}
+	var matches [len(kinds)][]catalogEntry
 	for _, entry := range page.entries {
-		switch {
-		case entry.back:
-		case entry.searchMore:
+		if entry.searchMore {
 			more = append(more, entry)
-		case entry.row.Kind == "Episode":
-			episodes = append(episodes, entry)
-		default:
-			titles = append(titles, entry)
+			continue
 		}
+		// A match of no known kind is shown with the films.
+		at := 1
+		for i, kind := range kinds {
+			if entry.row.Kind == kind.kind {
+				at = i
+			}
+		}
+		matches[at] = append(matches[at], entry)
 	}
-	appendGroup("Films and series", false, titles)
-	appendGroup("Episodes", true, episodes)
+	for i, kind := range kinds {
+		appendGroup(kind.title, kind.kind == "Episode", matches[i])
+	}
 	appendGroup("", true, more)
 	return groups, entries
 }

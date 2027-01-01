@@ -3,12 +3,12 @@ package searchkeys
 
 import (
 	"image"
-	"strconv"
+	"image/color"
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/hero"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
-	"github.com/NickBevers/iglo-home/internal/ui/text"
 )
 
 var keys = [...]string{
@@ -53,12 +53,12 @@ func Move(index int, kind input.Kind) int {
 }
 
 func closest(index, row int) int {
-	current := keyRect(index)
+	current := Rect(index, theme.GameKeyTop)
 	x := current.Min.X + current.Dx()/2
 	nearest := rowStarts[row]
 	best := theme.Width
 	for i := rowStarts[row]; i < rowStarts[row+1]; i++ {
-		box := keyRect(i)
+		box := Rect(i, theme.GameKeyTop)
 		delta := x - (box.Min.X + box.Dx()/2)
 		if distance := max(delta, -delta); distance < best {
 			nearest, best = i, distance
@@ -74,55 +74,13 @@ func position(index int) (row, column int) {
 	return row, index - rowStarts[row]
 }
 
-func Draw(dst *image.RGBA, fonts *text.Fonts, focus int) {
-	for index := range keys {
-		drawKey(dst, fonts, index, index == focus)
-	}
+// FieldArea is where the typed words stand.
+func FieldArea() image.Rectangle {
+	return image.Rect(theme.Left, theme.GameFieldTop, theme.Left+theme.SearchWidth, theme.GameFieldTop+theme.GameFieldHeight)
 }
 
-func DrawQuery(dst *image.RGBA, fonts *text.Fonts, query, placeholder string, count int, partial bool) image.Rectangle {
-	box := image.Rect(theme.Left, theme.SearchFieldTop, theme.Left+theme.SearchWidth, theme.SearchFieldTop+theme.SearchKeyHeight)
-	paint.Outlined(dst, box, theme.RowRadius, theme.HintCapBorder, theme.DashboardBorder, theme.SelectedSurface)
-	ink := theme.Text
-	if query == "" {
-		query, ink = placeholder, theme.Secondary
-	}
-	inner := box.Inset(theme.FilmTileInset)
-	if count >= 0 {
-		label := strconv.Itoa(count) + " matches"
-		if partial {
-			label = strconv.Itoa(count) + "+ matches"
-		} else if count == 1 {
-			label = "1 match"
-		}
-		right := inner.Max.X - fonts.Width(theme.MinText, label)
-		fonts.Draw(dst, image.Pt(right, fonts.CenteredBaseline(theme.MinText, (box.Min.Y+box.Max.Y)/2, label)), theme.MinText, theme.Secondary, label)
-		inner.Max.X = right - theme.SearchPaneGap
-	}
-	tail := []rune(query)
-	for len(tail) > 0 && fonts.Width(theme.BrowserLabelSize, query) > inner.Dx() {
-		tail = tail[1:]
-		query = "…" + string(tail)
-	}
-	fonts.Draw(dst.SubImage(inner).(*image.RGBA), image.Pt(inner.Min.X, fonts.CenteredBaseline(theme.BrowserLabelSize, (box.Min.Y+box.Max.Y)/2, query)), theme.BrowserLabelSize, ink, query)
-	return box
-}
-
-func DrawFocus(dst *image.RGBA, fonts *text.Fonts, before, after int) []image.Rectangle {
-	if before == after {
-		return nil
-	}
-	var damage []image.Rectangle
-	if before >= 0 {
-		damage = append(damage, drawKey(dst, fonts, before, false))
-	}
-	if after >= 0 {
-		damage = append(damage, drawKey(dst, fonts, after, true))
-	}
-	return damage
-}
-
-func keyRect(index int) image.Rectangle { return Rect(index, theme.SearchKeyTop) }
+// KeyArea is where a key lies on the search page.
+func KeyArea(index int) image.Rectangle { return Rect(index, theme.GameKeyTop) }
 
 // Rect is where a key lies on a keyboard that begins at top.
 func Rect(index, top int) image.Rectangle {
@@ -141,22 +99,43 @@ func Rect(index, top int) image.Rectangle {
 	return image.Rect(x, y, x+width-theme.SearchKeyGap, y+theme.SearchKeyHeight)
 }
 
-func drawKey(dst *image.RGBA, fonts *text.Fonts, index int, focused bool) image.Rectangle {
-	bounds := keyRect(index)
-	paint.Fill(dst, bounds, theme.Background)
-	border, fill, width := theme.DashboardBorder, theme.SelectedSurface, theme.HintCapBorder
+// DrawField writes the words, or the placeholder, and what was found on the right.
+func DrawField(dst *image.RGBA, fonts hero.Type, query, placeholder, found string, accent color.RGBA) {
+	area := FieldArea()
+	paint.Outlined(dst, area, theme.GameFieldRadius, theme.GameFieldEdge, theme.EventCardEdge, theme.EventCard)
+	inner, middle := area.Inset(theme.GameFieldPad), (area.Min.Y+area.Max.Y)/2
+	line := func(size int) int { return fonts.Regular.CenteredBaseline(size, middle, "R") }
+	if found != "" {
+		inner.Max.X -= fonts.Regular.Width(theme.MinText, found)
+		fonts.Regular.Draw(dst, image.Pt(inner.Max.X, line(theme.MinText)), theme.MinText, theme.EventMuted, found)
+		inner.Max.X -= theme.GameFieldPad
+	}
+	if query == "" {
+		fonts.Regular.Draw(dst, image.Pt(inner.Min.X, line(theme.GameFieldText)), theme.GameFieldText, theme.EventMuted, placeholder)
+		return
+	}
+	// The end of a long query matters, since that is where the next letter goes.
+	room := inner.Dx() - 2*theme.GameCaretWidth
+	for letters := []rune(query); len(letters) > 1 && fonts.Bold.Reach(theme.GameFieldText, query) > room; {
+		letters = letters[1:]
+		query = "…" + string(letters)
+	}
+	fonts.Bold.Draw(dst, image.Pt(inner.Min.X, line(theme.GameFieldText)), theme.GameFieldText, theme.Text, query)
+	x := inner.Min.X + fonts.Bold.Reach(theme.GameFieldText, query) + theme.GameCaretWidth
+	top := middle - theme.GameCaretHeight/2
+	paint.Fill(dst, image.Rect(x, top, x+theme.GameCaretWidth, top+theme.GameCaretHeight), accent)
+}
+
+// DrawKey draws one key of the search page over what lies behind it.
+func DrawKey(dst *image.RGBA, fonts hero.Type, index int, focused bool, accent color.RGBA) image.Rectangle {
+	area := KeyArea(index)
+	border, edge, fill, face := 1, theme.EventCardEdge, theme.EventCard, fonts.Regular
 	if focused {
-		border, fill, width = theme.Focus, theme.FocusSurface, theme.FocusRing
+		border, edge, fill, face = theme.EventCardBorder, accent, paint.Blend(theme.EventCard, accent, theme.GameKeyTint), fonts.Bold
 	}
-	paint.Outlined(dst, bounds, theme.RowRadius, width, border, fill)
-	key := keys[index]
-	anchor := key
-	// Keep the command labels on a shared baseline despite the descender in Space.
-	if index >= rowStarts[len(rowStarts)-2] {
-		anchor = keys[Submit]
-	}
-	start := image.Pt(bounds.Min.X+(bounds.Dx()-fonts.Width(theme.MinText, key))/2,
-		fonts.CenteredBaseline(theme.MinText, (bounds.Min.Y+bounds.Max.Y)/2, anchor))
-	fonts.Draw(dst, start, theme.MinText, theme.Text, key)
-	return bounds
+	paint.Outlined(dst, area, theme.GameTileRadius, border, edge, fill)
+	label := keys[index]
+	at := image.Pt((area.Min.X+area.Max.X-face.Width(theme.GameKeyText, label))/2, face.CenteredBaseline(theme.GameKeyText, (area.Min.Y+area.Max.Y)/2, "R"))
+	face.Draw(dst, at, theme.GameKeyText, theme.Text, label)
+	return area
 }

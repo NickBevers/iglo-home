@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -636,18 +637,19 @@ func TestNaturalEndAfterPlayback(t *testing.T) {
 }
 
 func TestSearchHidesGroupsWithoutMatches(t *testing.T) {
-	edit := catalogEntry{row: browser.Row{Title: "Edit query"}}
-	first := catalogEntry{row: browser.Row{Title: "First episode", Kind: "Episode"}}
-	film := catalogEntry{row: browser.Row{Title: "A film", Kind: "Film"}}
-	second := catalogEntry{row: browser.Row{Title: "Second episode", Kind: "Episode"}}
-	entries, groups := groupSearchEntries(edit, []catalogEntry{first, film, second})
-	if len(entries) != 4 || entries[0].row != edit.row || entries[1].row != film.row ||
-		entries[2].row != first.row || entries[3].row != second.row {
-		t.Fatalf("unexpected result order %+v", entries)
+	entry := func(title, kind string) catalogEntry { return catalogEntry{row: browser.Row{Title: title, Kind: kind}} }
+	groups, entries := splitSearchResults(catalogPage{entries: []catalogEntry{
+		entry("First episode", "Episode"), entry("A film", "Film"), entry("A series", "Series"), entry("Second episode", "Episode"),
+	}})
+	var titles []string
+	for _, one := range entries {
+		titles = append(titles, one.row.Title)
 	}
-	if len(groups) != 2 || groups[0].Title != "Movies" || groups[0].Start != 1 || groups[0].End != 2 ||
-		groups[1].Title != "Episodes" || groups[1].Start != 2 || groups[1].End != 4 {
-		t.Fatalf("unexpected result groups %+v", groups)
+	if !slices.Equal(titles, []string{"A series", "A film", "First episode", "Second episode"}) {
+		t.Fatalf("result order %q", titles)
+	}
+	if len(groups) != 3 || groups[0].Title != "Series" || groups[1].Title != "Movies" || groups[2].Title != "Episodes" || groups[2].Count != 2 {
+		t.Fatalf("result groups %+v", groups)
 	}
 }
 
@@ -675,8 +677,7 @@ func TestEmptyFilmSectionsUseTheirOwnCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if search.gallery.Empty == nil || search.gallery.Empty.Title != "No matching titles" ||
-		len(search.entries) != 1 || !search.entries[0].back || search.entries[0].row.Title != "Edit search query" {
+	if search.gallery.Empty != nil || len(search.entries) != 0 {
 		t.Fatalf("unexpected empty search page %+v", search)
 	}
 }
