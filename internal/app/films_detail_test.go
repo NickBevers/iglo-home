@@ -42,9 +42,12 @@ func TestEpisodeDetailKeepsPlaybackChoices(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !page.detail.Episode || page.detail.Breadcrumb != first.SeriesTitle ||
-		!slices.Equal(page.detail.Actions, []filmdetail.Action{{Label: "Resume at 1:10", Kind: filmdetail.Play}, {Label: "Play from the beginning", Kind: filmdetail.Restart}, {Label: "Next episode", Kind: filmdetail.NextEpisode}}) ||
+		!slices.Equal(page.detail.Actions, []filmdetail.Action{{Label: "Resume", Kind: filmdetail.Play}, {Label: "From the start", Kind: filmdetail.Restart}, {Label: "Next episode", Kind: filmdetail.NextEpisode}}) ||
 		page.detailArt[0].art == nil {
 		t.Fatalf("episode details = %+v", page.detail)
+	}
+	if page.detail.Left != "49 min left" || !slices.Equal(page.detail.Metadata, []string{"Season 1", "Episode 1", "50 min"}) {
+		t.Fatalf("left %q, metadata %q", page.detail.Left, page.detail.Metadata)
 	}
 	for i := range 2 {
 		if err := page.entries[i].play(ctx, make(chan input.Action), nil); err != nil {

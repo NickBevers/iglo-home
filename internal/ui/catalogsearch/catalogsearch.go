@@ -3,16 +3,18 @@ package catalogsearch
 
 import (
 	"image"
-	"time"
+	"slices"
+	"strconv"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
+	"github.com/NickBevers/iglo-home/internal/ui/backdrop"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
+	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
+	"github.com/NickBevers/iglo-home/internal/ui/hero"
 	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
-	"github.com/NickBevers/iglo-home/internal/ui/text"
-	"github.com/NickBevers/iglo-home/internal/ui/topbar"
 )
 
 type View struct {
@@ -30,103 +32,198 @@ type View struct {
 	Layout   Layout
 }
 
+// Screen draws the search over the igloo scene, with the field and keys of Games.
 type Screen struct {
-	fonts *text.Fonts
-	bold  *text.Fonts
+	backdrop.Page
+	meta string
+	keys []hints.Hint
+	said string // the words in the place of the matches, as on screen
 }
 
-func New() (*Screen, error) {
-	fonts, err := text.New()
+// New takes the stills from outside, so that the pages share them.
+func New(stills *gamescene.Stills) (*Screen, error) {
+	page, err := backdrop.New(stills)
 	if err != nil {
 		return nil, err
 	}
-	bold, err := text.NewBold()
-	if err != nil {
-		return nil, err
-	}
-	return &Screen{fonts: fonts, bold: bold}, nil
+	return &Screen{Page: page}, nil
 }
 
-func (s *Screen) Draw(dst *image.RGBA, view View, now time.Time) image.Rectangle {
-	paint.Fill(dst, dst.Bounds(), theme.Background)
-	section, title, instruction := "Films and series", "Search films and series", "Enter a title with the remote or keyboard."
+func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
+	keys := searchkeys.KeyArea(searchkeys.Submit)
+	section := "Films and series"
 	if view.Music {
-		section, title, instruction = "Iglo Music", "Search music", "Enter a song, album or artist."
+		section = "Iglo Music"
 	}
-	topbar.DrawLocation(dst, s.fonts, section+theme.Separator+"Search")
-	s.DrawTime(dst, now)
-	s.bold.Draw(dst, image.Pt(theme.Left, theme.SearchTitleY), theme.BrowserLabelSize, theme.Text, title)
-	s.fonts.Draw(dst, image.Pt(theme.Left, theme.SearchDescriptionY), theme.MinText, theme.Secondary, instruction)
-	s.drawQuery(dst, view)
-	searchkeys.Draw(dst, s.fonts, view.Key)
-	s.DrawResults(dst, view)
-	hints.Draw(dst, s.fonts, []hints.Hint{{Key: "OK", Action: "Choose key or open"}, {Key: "Right", Action: "Jump to results"}, {Key: "Back", Action: "Return or delete"}})
+	s.Open(dst, []image.Rectangle{image.Rect(0, 0, theme.Left+theme.SearchWidth, keys.Max.Y), paneArea()}, section, "Search")
+	s.meta, s.keys = meta(view), keyHints(view)
+	s.drawMeta(dst)
+	s.drawField(dst, view)
+	for i := range searchkeys.Count {
+		searchkeys.DrawKey(dst, s.Hero, i, i == view.Key, backdrop.Accent())
+	}
+	s.drawPane(dst, view)
+	hints.DrawOn(dst, s.Hero.Regular, theme.EventInk, s.keys)
 	return dst.Bounds()
 }
 
-func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
-	return topbar.DrawCatalogTime(dst, s.fonts, s.bold, now)
+// meta is the accent line: the match that has the keys, or else what is searched.
+func meta(view View) string {
+	if view.Focus >= 0 && view.Focus < len(view.Rows) && view.Rows[view.Focus].Meta != "" {
+		return view.Rows[view.Focus].Meta
+	}
+	if view.Music {
+		return "Search music"
+	}
+	return "Search films and series"
 }
 
-func (s *Screen) DrawInput(dst *image.RGBA, before int, view View, queryChanged bool) []image.Rectangle {
-	damage := searchkeys.DrawFocus(dst, s.fonts, before, view.Key)
-	if queryChanged {
-		damage = append(damage, s.drawQuery(dst, view))
+func metaArea() image.Rectangle {
+	return image.Rect(theme.Left, theme.HeaderBaseline+theme.HeaderSpacing, theme.Left+theme.SearchWidth, theme.GameFieldTop)
+}
+
+func (s *Screen) drawMeta(dst *image.RGBA) {
+	label := s.Hero.FitMeta(s.meta, theme.SearchWidth)
+	s.Hero.Meta(dst, image.Pt(theme.Left, theme.EventMetaY), backdrop.Accent(), label)
+}
+
+func keyHints(view View) []hints.Hint {
+	if view.Focus >= 0 {
+		open := "Open"
+		if view.Focus < len(view.Rows) && view.Rows[view.Focus].Title == "More" {
+			open = "Load more"
+		}
+		return []hints.Hint{{Key: "Arrows", Action: "Choose"}, {Key: "OK", Action: open}, {Key: "Back", Action: "Keyboard"}}
+	}
+	all := []hints.Hint{{Key: "OK", Action: "Choose key"}}
+	if len(view.Rows) > 0 {
+		all = append(all, hints.Hint{Key: "Right", Action: "Jump to results"})
+	}
+	back := "Return"
+	if view.Query != "" {
+		back = "Delete"
+	}
+	return append(all, hints.Hint{Key: "Back", Action: back})
+}
+
+// renew draws again what depends on the focus and the words around the keys.
+func (s *Screen) renew(dst *image.RGBA, view View) (damage []image.Rectangle) {
+	if next := meta(view); next != s.meta {
+		s.meta = next
+		s.Clear(dst, metaArea())
+		s.drawMeta(dst)
+		damage = append(damage, metaArea())
+	}
+	if next := keyHints(view); !slices.Equal(next, s.keys) {
+		s.keys = next
+		damage = append(damage, hints.DrawOn(dst, s.Hero.Regular, theme.EventInk, next))
 	}
 	return damage
 }
 
-func (s *Screen) drawQuery(dst *image.RGBA, view View) image.Rectangle {
+func (s *Screen) DrawInput(dst *image.RGBA, before int, view View, queryChanged bool) []image.Rectangle {
+	damage := s.renew(dst, view)
+	if before != view.Key {
+		for _, key := range [...]int{before, view.Key} {
+			if key >= 0 {
+				s.Clear(dst, searchkeys.KeyArea(key))
+				damage = append(damage, searchkeys.DrawKey(dst, s.Hero, key, key == view.Key, backdrop.Accent()))
+			}
+		}
+	}
+	if queryChanged {
+		s.Clear(dst, searchkeys.FieldArea())
+		s.drawField(dst, view)
+		damage = append(damage, searchkeys.FieldArea())
+	}
+	return damage
+}
+
+func (s *Screen) drawField(dst *image.RGBA, view View) {
 	placeholder := "Type a title"
 	if view.Music {
 		placeholder = "Type a song, album or artist"
 	}
-	return searchkeys.DrawQuery(dst, s.fonts, view.Query, placeholder, view.Count, view.Partial)
+	found := ""
+	switch {
+	case view.Count < 0:
+	case view.Partial:
+		found = strconv.Itoa(view.Count) + "+ matches"
+	case view.Count == 1:
+		found = "1 match"
+	default:
+		found = strconv.Itoa(view.Count) + " matches"
+	}
+	searchkeys.DrawField(dst, s.Hero, view.Query, placeholder, found, backdrop.Accent())
 }
 
-func (s *Screen) DrawResults(dst *image.RGBA, view View) image.Rectangle {
+// paneArea is the room of the matches and the notice below them.
+func paneArea() image.Rectangle {
 	area := resultsBounds
 	area.Max.Y += theme.SearchResultNotice
-	paint.Fill(dst, area, theme.Background)
+	return area
+}
+
+func (s *Screen) DrawResults(dst *image.RGBA, view View) []image.Rectangle {
+	damage := s.renew(dst, view)
+	// Each letter asks for this, mostly while the same words still stand.
+	if said := words(view); said != "" && said == s.said {
+		return damage
+	}
+	s.Clear(dst, paneArea())
+	s.drawPane(dst, view)
+	return append(damage, paneArea())
+}
+
+// words are what stands in the place of the matches, or empty when there are some.
+func words(view View) string {
+	if len(view.Rows) > 0 || view.Status == "" {
+		return ""
+	}
+	return view.Status + "\n" + view.Notice
+}
+
+func (s *Screen) drawPane(dst *image.RGBA, view View) {
+	s.said = words(view)
+	area := paneArea()
 	clipped := dst.SubImage(resultsBounds).(*image.RGBA)
 	if len(view.Rows) == 0 && view.Status != "" {
-		y := resultsBounds.Min.Y + theme.BrowserLabelSize
-		s.bold.Draw(clipped, image.Pt(area.Min.X, y), theme.BrowserLabelSize, theme.Text, view.Status)
-		for _, line := range s.fonts.Wrap(theme.MinText, area.Dx(), view.Notice) {
+		y := area.Min.Y + theme.BrowserLabelSize
+		s.Hero.Bold.Draw(clipped, image.Pt(area.Min.X, y), theme.BrowserLabelSize, theme.Text, hero.Fit(s.Hero.Bold, theme.BrowserLabelSize, area.Dx(), view.Status))
+		for _, line := range s.Hero.Regular.Wrap(theme.MinText, area.Dx(), view.Notice) {
 			y += theme.BrowserDetailLine
-			s.fonts.Draw(clipped, image.Pt(area.Min.X, y), theme.MinText, theme.Secondary, line)
+			s.Hero.Regular.Draw(clipped, image.Pt(area.Min.X, y), theme.MinText, theme.EventMuted, line)
 		}
-		return area
+		return
 	}
 	scroll := view.Layout.Scroll(view.Selected)
 	for _, heading := range view.Layout.headings {
 		y := heading.y - scroll
 		if y >= resultsBounds.Min.Y && y < resultsBounds.Max.Y {
-			s.bold.Draw(clipped, image.Pt(resultsBounds.Min.X, y+theme.BrowserLabelSize), theme.BrowserLabelSize, theme.Text, heading.title)
+			s.Hero.Heading(clipped, image.Pt(area.Min.X, y+theme.BrowserLabelSize), heading.title)
 		}
 	}
-	s.drawCards(clipped, view, "")
+	s.drawCards(clipped, view, "", false)
 	if view.Notice != "" {
-		label := fit(s.fonts, theme.MinText, area.Dx(), view.Notice)
-		s.fonts.Draw(dst, image.Pt(area.Min.X, area.Max.Y-theme.SearchCardGap/2), theme.MinText, theme.Secondary, label)
+		label := hero.Fit(s.Hero.Regular, theme.MinText, area.Dx(), view.Notice)
+		s.Hero.Regular.Draw(dst, image.Pt(area.Min.X, area.Max.Y-theme.SearchCardGap/2), theme.MinText, theme.EventMuted, label)
 	}
-	return area
 }
 
 func (s *Screen) DrawResultFocus(dst *image.RGBA, before View, view View) []image.Rectangle {
 	if before.Layout.Scroll(before.Selected) != view.Layout.Scroll(view.Selected) {
-		return []image.Rectangle{s.DrawResults(dst, view)}
+		return s.DrawResults(dst, view)
 	}
+	damage := s.renew(dst, view)
 	if before.Focus == view.Focus {
-		return nil
+		return damage
 	}
-	var damage []image.Rectangle
 	for _, i := range []int{before.Focus, view.Focus} {
 		if i >= 0 {
 			box := view.Layout.cards[i].Sub(image.Pt(0, view.Layout.Scroll(view.Selected)))
 			if box.In(resultsBounds) {
-				row := view.Rows[i]
-				s.drawCard(dst, box, row, view.Art[row.ArtKey], i == view.Focus)
+				s.Clear(dst, box)
+				s.drawCard(dst, box, view.Rows[i], view.Art[view.Rows[i].ArtKey], i == view.Focus)
 				damage = append(damage, box)
 			}
 		}
@@ -135,10 +232,10 @@ func (s *Screen) DrawResultFocus(dst *image.RGBA, before View, view View) []imag
 }
 
 func (s *Screen) DrawArtwork(dst *image.RGBA, view View, key string) []image.Rectangle {
-	return s.drawCards(dst, view, key)
+	return s.drawCards(dst, view, key, true)
 }
 
-func (s *Screen) drawCards(dst *image.RGBA, view View, key string) []image.Rectangle {
+func (s *Screen) drawCards(dst *image.RGBA, view View, key string, clear bool) []image.Rectangle {
 	scroll := view.Layout.Scroll(view.Selected)
 	var damage []image.Rectangle
 	for i, card := range view.Layout.cards {
@@ -149,6 +246,9 @@ func (s *Screen) drawCards(dst *image.RGBA, view View, key string) []image.Recta
 		if !box.In(resultsBounds) {
 			continue
 		}
+		if clear {
+			s.Clear(dst, box)
+		}
 		s.drawCard(dst, box, view.Rows[i], view.Art[view.Rows[i].ArtKey], i == view.Focus)
 		damage = append(damage, box)
 	}
@@ -156,11 +256,11 @@ func (s *Screen) drawCards(dst *image.RGBA, view View, key string) []image.Recta
 }
 
 func (s *Screen) drawCard(dst *image.RGBA, box image.Rectangle, row browser.Row, cover image.Image, focused bool) {
-	border, fill, width := theme.DashboardBorder, theme.SelectedSurface, theme.HintCapBorder
+	border, edge, fill := 1, theme.EventCardEdge, theme.EventCard
 	if focused {
-		border, fill, width = theme.Focus, theme.FocusSurface, theme.FocusRing
+		border, edge, fill = theme.EventCardBorder, backdrop.Accent(), paint.Blend(theme.EventCard, backdrop.Accent(), theme.GameCardTint)
 	}
-	paint.Outlined(dst, box, theme.RowRadius, width, border, fill)
+	paint.Outlined(dst, box, theme.EventCardRadius, border, edge, fill)
 	content := box.Inset(theme.FilmTileInset)
 	labelX := content.Min.X
 	if row.Kind != "" || row.ArtKey != "" {
@@ -172,38 +272,25 @@ func (s *Screen) drawCard(dst *image.RGBA, box image.Rectangle, row browser.Row,
 		}
 		y := (content.Min.Y + content.Max.Y - h) / 2
 		slot := image.Rect(content.Min.X, y, content.Min.X+w, y+h)
-		paint.Rounded(dst, slot, theme.HintCapRadius, theme.Background)
+		paint.Rounded(dst, slot, theme.HintCapRadius, theme.GameTileBack)
 		if cover != nil {
 			artwork.FillClipped(dst, slot, cover)
 		}
 		if row.Progress > 0 {
-			progress := min(1, row.Progress)
-			paint.Fill(dst, image.Rect(slot.Min.X, slot.Max.Y-theme.FocusRing, slot.Min.X+int(float64(w)*progress), slot.Max.Y), theme.Focus)
+			bar := slot.Inset(2 * theme.FilmBarBack)
+			bar.Min.Y = bar.Max.Y - theme.FilmProgressHeight
+			hero.Progress(dst, bar, row.Progress)
 		}
 		labelX = slot.Max.X + theme.SearchCardGap
 	}
 	clip := dst.SubImage(image.Rect(labelX, content.Min.Y, content.Max.X, content.Max.Y)).(*image.RGBA)
-	at := image.Pt(labelX, s.fonts.CenteredBaseline(theme.StatusSize, (box.Min.Y+box.Max.Y)/2, row.Title))
+	at := image.Pt(labelX, s.Hero.Regular.CenteredBaseline(theme.StatusSize, (box.Min.Y+box.Max.Y)/2, "R"))
 	if row.Detail != "" {
 		at.Y -= theme.MinText / 2
 	}
-	s.bold.Draw(clip, at, theme.StatusSize, theme.Text, fit(s.bold, theme.StatusSize, clip.Bounds().Dx(), row.Title))
+	s.Hero.Bold.Draw(clip, at, theme.StatusSize, theme.Text, hero.Fit(s.Hero.Bold, theme.StatusSize, clip.Bounds().Dx(), row.Title))
 	if row.Detail != "" {
 		at.Y += theme.BrowserLabelSize
-		s.fonts.Draw(clip, at, theme.MinText, theme.Secondary, fit(s.fonts, theme.MinText, clip.Bounds().Dx(), row.Detail))
+		s.Hero.Regular.Draw(clip, at, theme.MinText, theme.EventMuted, hero.Fit(s.Hero.Regular, theme.MinText, clip.Bounds().Dx(), row.Detail))
 	}
-}
-
-func fit(fonts *text.Fonts, size, width int, value string) string {
-	if fonts.Width(size, value) <= width {
-		return value
-	}
-	var prefix []rune
-	for _, r := range value {
-		prefix = append(prefix, r)
-		if fonts.Width(size, string(prefix)+"…") > width {
-			return string(prefix[:len(prefix)-1]) + "…"
-		}
-	}
-	return string(prefix)
 }

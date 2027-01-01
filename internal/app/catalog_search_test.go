@@ -9,6 +9,7 @@ import (
 	imagedisplay "github.com/NickBevers/iglo-home/internal/display/image"
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/backdrop"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 )
 
@@ -41,7 +42,7 @@ func TestCatalogSearchKeepsSelectionAfterOpeningResult(t *testing.T) {
 	y := theme.SearchResultsTop + theme.SearchGroupHeight + 1
 	waitFor(t, "focus on the first result", func() bool {
 		frame := screen.Snapshot(image.Rect(x, y, x+1, y+1))
-		return frame.RGBAAt(x, y) == theme.Focus
+		return frame.RGBAAt(x, y) == backdrop.Accent()
 	})
 	actions <- input.Action{Kind: input.Down}
 	actions <- input.Action{Kind: input.OK}
@@ -74,7 +75,6 @@ func assertReceived(t *testing.T, input <-chan string, expected string) {
 
 func TestSplitSearchResultsOnlyShowsMatchingGroups(t *testing.T) {
 	page := catalogPage{entries: []catalogEntry{
-		{row: browser.Row{Title: "Edit query"}, back: true},
 		{row: browser.Row{Title: "An episode", Kind: "Episode"}},
 		{row: browser.Row{Title: "More"}, searchMore: true},
 	}}

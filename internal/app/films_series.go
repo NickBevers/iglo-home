@@ -9,7 +9,9 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
+	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
+	"github.com/NickBevers/iglo-home/internal/ui/filmpage"
 	"github.com/NickBevers/iglo-home/internal/video"
 )
 
@@ -132,7 +134,7 @@ func (f *films) seriesPage(client video.Catalog, series video.Item, seasons []vi
 	prefix := make([]catalogEntry, len(seasons), len(seasons)+2)
 	for i, season := range seasons {
 		prefix[i] = link(season.Title, "", f.season(client, series, seasons, i, ""))
-		prefix[i].tab = true
+		prefix[i].tab, prefix[i].sight = true, season.ID
 	}
 
 	hasResume := candidate.Resume >= time.Second && !candidate.Watched
@@ -144,12 +146,9 @@ func (f *films) seriesPage(client video.Catalog, series video.Item, seasons []vi
 		if candidate.Episode > 0 || candidate.Numbered {
 			label += fmt.Sprintf(" E%d", candidate.Episode)
 		}
-		if hasResume {
-			label += " at " + dashboardTime(candidate.Resume)
-		}
 		prefix = append(prefix, f.seriesAction(client, candidate, label, hasResume))
 		if hasResume {
-			prefix = append(prefix, f.seriesAction(client, candidate, "Play from the beginning", false))
+			prefix = append(prefix, f.seriesAction(client, candidate, "From the start", false))
 		}
 	}
 	if len(seasons) == 0 {
@@ -157,13 +156,18 @@ func (f *films) seriesPage(client video.Catalog, series video.Item, seasons []vi
 	} else if len(episodes.Items) == 0 && !episodes.Scanning {
 		page.notice = "No episodes available."
 	}
-	art := detailArtwork(client, series, video.Primary, series.Art, image.Pt(theme.FilmSeriesPosterWidth, theme.FilmSeriesPosterHeight))
+	// The pictures of the series are its background and its colours.
 	if series.HasArt || series.Art != "" {
+		art := detailArtwork(client, series, video.Primary, series.Art, image.Pt(theme.FilmPrimaryWidth, theme.FilmPrimaryHeight))
 		art.artPreview = art.artSize
 		page.filmSeriesArt = art
 	}
-	state := &filmgallery.Series{Poster: page.filmSeriesArt.artID, ActionCount: len(prefix) - len(seasons),
-		Metadata: seriesMetadata(series.Year, len(seasons)), Overview: series.Overview}
+	if series.HasBackdrop || series.Backdrop != "" {
+		page.filmSeriesBackdrop = backdropArtwork(client, series, filmpage.Veil{From: theme.FilmVeilFrom, End: theme.FilmVeilEnd})
+	}
+	state := &filmgallery.Series{Poster: page.filmSeriesArt.artID, Backdrop: page.filmSeriesBackdrop.artID,
+		ActionCount: len(prefix) - len(seasons), Metadata: seriesMetadata(series.Year, len(seasons)), Overview: series.Overview,
+		EpisodeOverviews: episodeOverviews(episodes.Items)}
 	page.gallery = &filmgallery.Layout{Navigation: len(seasons), Active: active, TabsOnly: true, Series: state}
 	page.gallery.FollowNav(active)
 	page.initialFocus = active
@@ -177,7 +181,7 @@ func (f *films) seriesPage(client video.Catalog, series video.Item, seasons []vi
 	return page
 }
 
-func seriesMetadata(year, seasons int) string {
+func seriesMetadata(year, seasons int) []string {
 	parts := []string{"Series"}
 	if seasons == 1 {
 		parts = append(parts, "1 season")
@@ -187,7 +191,21 @@ func seriesMetadata(year, seasons int) string {
 	if year > 0 {
 		parts = append(parts, fmt.Sprint(year))
 	}
-	return strings.Join(parts, " · ")
+	return parts
+}
+
+// episodeOverviews is in the order of the rows that items makes.
+func episodeOverviews(items []video.Item) []string {
+	var all []string
+	for _, item := range items {
+		switch item.Kind {
+		case video.Film, video.Series, video.Season:
+			all = append(all, "")
+		case video.Episode:
+			all = append(all, item.Overview)
+		}
+	}
+	return all
 }
 
 func updateSeriesRows(entries []catalogEntry, episodes []video.Item) {
@@ -200,27 +218,33 @@ func updateSeriesRows(entries []catalogEntry, episodes []video.Item) {
 		}
 		entry := &entries[row]
 		row++
+		entry.sight = episode.ID
 		if episode.Kind != video.Episode {
 			continue
+		}
+		if entry.art != nil {
+			entry.artPreview = image.Pt(theme.HomeTileWidth, theme.HomeTileHeight)
 		}
 		var meta []string
 		if episode.Numbered || episode.Episode > 0 {
 			meta = append(meta, fmt.Sprintf("Episode %d", episode.Episode))
 		}
 		if episode.Duration > 0 {
-			meta = append(meta, dashboardTime(episode.Duration))
+			meta = append(meta, fmt.Sprintf("%d min", int((episode.Duration+time.Minute-1)/time.Minute)))
 		}
 		entry.row.Detail = strings.Join(meta, " · ")
-		if episode.Resume >= time.Second && !episode.Watched {
-			entry.row.Summary = "Resume " + dashboardTime(episode.Resume)
-		} else {
-			entry.row.Summary = ""
+		// The summary is the tag on the picture of a started episode.
+		var position filmdetail.State
+		if !episode.Watched {
+			showPosition(&position, episode.Resume, episode.Duration)
 		}
+		entry.row.Summary = position.Left
 	}
 }
 
 func (f *films) seriesAction(client video.Catalog, target video.Item, label string, resume bool) catalogEntry {
 	entry := link(label, "", nil)
+	entry.sight = target.ID
 	entry.play = func(ctx context.Context, actions <-chan input.Action, poster image.Image) error {
 		item, err := client.Item(ctx, target.ID)
 		if err != nil {

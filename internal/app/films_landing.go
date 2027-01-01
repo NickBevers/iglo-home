@@ -24,7 +24,7 @@ type filmRoutes struct {
 func (r filmRoutes) tabs() []catalogEntry {
 	tab := func(label string, open catalogLoader) catalogEntry {
 		entry := link(label, "", open)
-		entry.tab = true
+		entry.tab, entry.key, entry.sight = true, "pill:"+label, "pill:"+label
 		return entry
 	}
 	tabs := []catalogEntry{
@@ -35,9 +35,11 @@ func (r filmRoutes) tabs() []catalogEntry {
 	for i, lib := range r.libraries {
 		tabs = append(tabs, tab(lib.Name, r.library(lib, i+3, "")))
 	}
-	return append(tabs, link("Search", "", searchPage(func(query string) catalogLoader {
+	search := link("Search", "", searchPage(func(query string) catalogLoader {
 		return r.searchResults(query, "")
-	})))
+	}))
+	search.key, search.sight = "pill:search", "pill:search"
+	return append(tabs, search)
 }
 
 func (r filmRoutes) searchResults(query, cursor string) catalogLoader {
@@ -46,59 +48,18 @@ func (r filmRoutes) searchResults(query, cursor string) catalogLoader {
 		if err != nil {
 			return catalogPage{}, err
 		}
-		quoted := "“" + query + "”"
-		page := r.films.items(r.client, "Results for "+quoted, "", result)
-		page.gallery = &filmgallery.Layout{Navigation: 1, Active: -1, TabsOnly: true, Cards: filmgallery.Rows,
-			Offset: result.Offset, Total: result.Total}
-		edit := catalogEntry{back: true}
-		edit.row.Title = "Edit query"
-		if len(page.entries) == 0 {
-			page.title = "Films and series"
-			page.gallery.Empty = &filmempty.State{Heading: "Search · " + quoted, Title: "No matching titles",
-				Body:   "No films, series, or episodes matched " + quoted + ". Edit your query or browse a library.",
-				Action: "Edit search query", Search: true}
-			if result.Scanning {
-				page.gallery.Empty.Title, page.gallery.Empty.Body = "Scanning the library", page.notice
-			}
-			edit.row.Title = page.gallery.Empty.Action
-			page.entries = []catalogEntry{edit}
-			return page, nil
+		page := r.films.items(r.client, "Search results", "", result)
+		page.gallery = &filmgallery.Layout{Offset: result.Offset, Total: result.Total}
+		if len(page.entries) == 0 && result.Scanning {
+			page.gallery.Empty = &filmempty.State{Title: "Scanning the library", Body: page.notice}
 		}
-		page.initialFocus = 1
-		var groups []filmgallery.ResultGroup
-		page.entries, groups = groupSearchEntries(edit, page.entries)
-		if result.Next != "" {
-			first := len(page.entries)
+		if result.Next != "" && len(page.entries) > 0 {
 			more := link("More", "", r.searchResults(query, result.Next))
 			more.searchMore = true
 			page.entries = append(page.entries, more)
-			groups = append(groups, filmgallery.ResultGroup{Start: first, End: first + 1})
-		} else if cursor == "" && page.gallery.Total == 0 {
-			page.gallery.Total = len(page.entries) - 1
 		}
-		page.gallery.Results = filmgallery.NewResultGroups(groups)
 		return page, nil
 	}
-}
-
-func groupSearchEntries(edit catalogEntry, matches []catalogEntry) ([]catalogEntry, []filmgallery.ResultGroup) {
-	entries := make([]catalogEntry, 1, len(matches)+1)
-	entries[0] = edit
-	var groups []filmgallery.ResultGroup
-	for _, kind := range []struct{ match, title string }{
-		{"Series", "Series"}, {"Film", "Movies"}, {"Season", "Seasons"}, {"Episode", "Episodes"},
-	} {
-		start := len(entries)
-		for _, match := range matches {
-			if match.row.Kind == kind.match {
-				entries = append(entries, match)
-			}
-		}
-		if len(entries) > start {
-			groups = append(groups, filmgallery.ResultGroup{Title: kind.title, Start: start, End: len(entries)})
-		}
-	}
-	return entries, groups
 }
 
 func (r filmRoutes) providerStatus() string {
@@ -117,7 +78,7 @@ func (r filmRoutes) grid(page catalogPage, active int, more bool) catalogPage {
 	tabs := r.tabs()
 	page.entries = append(tabs, page.entries...)
 	page.gallery.Navigation = len(tabs)
-	page.gallery.SideRail = true
+	page.gallery.Pills = true
 	page.gallery.Active = active
 	page.gallery.FollowNav(active)
 	page.initialFocus = active
@@ -160,7 +121,7 @@ func (r filmRoutes) drawList(title string, active int, result video.Page, next c
 	}
 	applyWideArtwork(r.client, page.entries, result.Items)
 	if next != nil && len(page.entries) > 0 {
-		page.entries = append(page.entries, link("More", "", next))
+		page.entries = append(page.entries, moreEntry(next))
 	}
 	return r.grid(page, active, more)
 }
@@ -189,10 +150,16 @@ func (r filmRoutes) library(library video.Library, active int, cursor string) ca
 		}
 		page.gallery.Offset, page.gallery.Total = result.Offset, result.Total
 		if result.Next != "" && len(result.Items) > 0 {
-			page.entries = append(page.entries, link("More", "", r.library(library, active, result.Next)))
+			page.entries = append(page.entries, moreEntry(r.library(library, active, result.Next)))
 		}
 		return r.grid(page, active, cursor != ""), nil
 	}
+}
+
+func moreEntry(next catalogLoader) catalogEntry {
+	entry := link("More", "", next)
+	entry.key, entry.sight = "more", "more"
+	return entry
 }
 
 func applyWideArtwork(client video.Catalog, entries []catalogEntry, items []video.Item) {
@@ -224,8 +191,8 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 
 	page := catalogPage{title: "Films and series", entries: r.tabs()}
 	layout := &filmgallery.Landing{ResumeEmpty: r.emptyResume()}
-	page.gallery = &filmgallery.Layout{Navigation: len(page.entries), Active: 0, SideRail: true, Landing: layout}
-	appendShelf := func(items []video.Item, preferLandscape bool) int {
+	page.gallery = &filmgallery.Layout{Navigation: len(page.entries), Active: 0, Pills: true, Landing: layout}
+	appendShelf := func(shelf int, items []video.Item, preferLandscape bool) int {
 		limit := theme.FilmResumeColumns
 		for _, item := range items[:min(len(items), limit)] {
 			entries := r.films.items(r.client, "", "", video.Page{Items: []video.Item{item}}).entries
@@ -233,6 +200,8 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 				continue
 			}
 			entry := entries[0]
+			entry.key = fmt.Sprintf("%d:%s", shelf, item.ID) // a title can be on two shelves
+			entry.sight = entry.key
 			entry.row.Detail = strings.Replace(entry.row.Detail, "Resume at ", "Resume ", 1)
 			if item.Kind == video.Episode && item.Episode > 0 && item.Resume < time.Second {
 				entry.row.Detail = fmt.Sprintf("S%d E%d", item.Season, item.Episode)
@@ -250,9 +219,9 @@ func (r filmRoutes) landing(ctx context.Context) catalogPage {
 		return len(page.entries)
 	}
 	first := page.gallery.Navigation
-	layout.ResumeEnd = appendShelf(resume.Items, true)
-	layout.NextEnd = appendShelf(next.Items, true)
-	appendShelf(recent.Items, false)
+	layout.ResumeEnd = appendShelf(0, resume.Items, true)
+	layout.NextEnd = appendShelf(1, next.Items, true)
+	appendShelf(2, recent.Items, false)
 	layout.ResumeUnavailable, layout.NextUnavailable, layout.LatestUnavailable = resumeErr != nil, nextErr != nil, recentErr != nil
 	if first < len(page.entries) {
 		page.initialFocus = first

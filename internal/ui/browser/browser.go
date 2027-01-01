@@ -18,14 +18,16 @@ import (
 )
 
 type Row struct {
-	ArtKey   string
-	Kind     string
-	Wide     bool
-	Title    string
-	Detail   string
-	Summary  string
-	Progress float64
-	Watched  bool
+	ArtKey string
+	Kind   string
+	Wide   bool
+	Title  string
+	Detail string
+	// Meta and Lead are the lines above and below the large title.
+	Meta, Lead string
+	Summary    string
+	Progress   float64
+	Watched    bool
 }
 
 type Page struct {

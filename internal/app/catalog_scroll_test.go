@@ -49,42 +49,45 @@ func TestMusicScrollWaitsForOppositeEdge(t *testing.T) {
 	}
 }
 
-func TestFilmScrollKeepsVisibleRowsThroughRailAndReverse(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		layout filmgallery.Layout
-		rows   int
+func TestSeriesScrollKeepsVisibleRowsInReverse(t *testing.T) {
+	const rows = theme.FilmSeriesRows
+	layout := &filmgallery.Layout{Navigation: 2, Series: &filmgallery.Series{ActionCount: 1}}
+	first := layout.Navigation + layout.Series.ActionCount
+	count := first + rows + 3
+	route := catalogRoute{page: catalogPage{gallery: layout}, rows: make([]browser.Row, count), focus: first + rows - 1}
+	move := func(kind input.Kind, wantFirst int) {
+		t.Helper()
+		previous := route.moveFocus(layout.Move(count, route.focus, kind))
+		if got, _ := layout.Visible(count, route.focus); got != wantFirst {
+			t.Fatalf("from %d to %d, first item = %d, want %d", previous, route.focus, got, wantFirst)
+		}
+	}
+	move(input.Right, first+1) // episodes stand side by side
+	for range rows - 1 {
+		move(input.Left, first+1)
+	}
+	move(input.Left, first)
+	move(input.Right, first)
+}
+
+// One line of cards is complete, so the shelf follows each line, and the pills
+// keep the line that the viewer left.
+func TestFilmShelfFollowsEachLine(t *testing.T) {
+	layout := &filmgallery.Layout{Navigation: 5, Pills: true, Cards: filmgallery.Landscape}
+	first, columns := layout.Navigation, layout.Columns()
+	count := first + 3*columns
+	route := catalogRoute{page: catalogPage{gallery: layout}, rows: make([]browser.Row, count), focus: first}
+	for _, step := range []struct {
+		key   input.Kind
+		first int
 	}{
-		{"Landscape", filmgallery.Layout{Navigation: 5, SideRail: true, Cards: filmgallery.Landscape}, 2},
-		{"Episodes", filmgallery.Layout{Navigation: 2, Series: &filmgallery.Series{ActionCount: 1}}, theme.FilmSeriesRows},
+		{input.Down, first + columns}, {input.Right, first + columns}, {input.Back, first + columns},
+		{input.Down, first + columns}, {input.Up, first},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			layout := &test.layout
-			first := layout.Navigation
-			if layout.Series != nil {
-				first += layout.Series.ActionCount
-			}
-			columns := layout.Columns()
-			count := first + (test.rows+3)*columns
-			route := catalogRoute{page: catalogPage{gallery: layout}, rows: make([]browser.Row, count), focus: first + (test.rows-1)*columns}
-			move := func(kind input.Kind, wantFirst int) {
-				t.Helper()
-				previous := route.moveFocus(layout.Move(count, route.focus, kind))
-				if got, _ := layout.Visible(count, route.focus); got != wantFirst {
-					t.Fatalf("from %d to %d, first item = %d, want %d", previous, route.focus, got, wantFirst)
-				}
-			}
-			move(input.Down, first+columns)
-			if layout.SideRail {
-				move(input.Left, first+columns)
-				move(input.Right, first+columns)
-			}
-			for range test.rows - 1 {
-				move(input.Up, first+columns)
-			}
-			move(input.Up, first)
-			move(input.Down, first)
-		})
+		previous := route.moveFocus(layout.Move(count, route.focus, step.key))
+		if got, _ := layout.Visible(count, route.focus); got != step.first {
+			t.Fatalf("%v from %d to %d, first item = %d, want %d", step.key, previous, route.focus, got, step.first)
+		}
 	}
 }
 

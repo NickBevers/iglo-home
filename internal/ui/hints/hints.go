@@ -43,3 +43,15 @@ func DrawOn(dst *image.RGBA, fonts *text.Fonts, background color.RGBA, hints []H
 	}
 	return damage
 }
+
+// Header are the hints while a button of the header has the keys. Below leads
+// back to the page.
+func Header(atSettings, settings bool, below, back Hint) []Hint {
+	switch {
+	case atSettings:
+		return []Hint{{Key: "OK", Action: "Settings"}, {Key: "Right", Action: "Home"}, below, back}
+	case settings:
+		return []Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Settings"}, below, back}
+	}
+	return []Hint{{Key: "OK", Action: "Home"}, below, back}
+}

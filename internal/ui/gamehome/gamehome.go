@@ -106,11 +106,8 @@ type Screen struct {
 	lent    bool // another page can have changed the scene
 	dated   bool // the header has the date and no Search
 
-	started, animated bool
-	// Without animation the stage would paint a new scene in the key handler. So
-	// the wanted one waits here until it is painted beside the page.
-	want, shown gamescene.Look
-	since       time.Time
+	scene    gamescene.Follower
+	animated bool
 	// The scenes beside the selection, which an arrow can ask for next.
 	ahead [2*theme.GameAhead + 1]gamescene.Look
 	early int // so many of them are painted or not needed
@@ -127,7 +124,8 @@ func New(stills *gamescene.Stills) (*Screen, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Screen{hero: shared, stage: gamescene.NewStage(stills)}, nil
+	stage := gamescene.NewStage(stills)
+	return &Screen{hero: shared, stage: stage, scene: gamescene.Follower{Stage: stage}}, nil
 }
 
 // Draw replaces the whole page.
@@ -231,25 +229,11 @@ func (s *Screen) follow(view *View) {
 	if page := view.kind(); page != s.page || s.lent {
 		// The page before leaves nothing to compare, so its scene goes at once. A
 		// scene that nobody painted yet follows later.
-		if s.started && s.stage.Stills.Ready(look) != nil {
-			s.stage.Cut(look, view.Now)
-			s.want, s.shown = look, look
-		} else if s.lent {
-			s.shown = s.stage.Look()
-		}
+		s.scene.Replace(look, view.Now, s.lent)
 		s.page, s.lent = page, false
 	}
-	// The first scene comes from the loader, and a switched setting only from
-	// the settings, so painting at once holds up no key.
-	if view.Animated || s.animated || !s.started {
-		s.stage.Select(look, view.Now, view.Animated)
-		s.want, s.shown = look, look
-	}
-	s.started, s.animated = true, view.Animated
-	if look != s.want {
-		s.want, s.since = look, view.Now
-		s.stage.Stills.Request(look)
-	}
+	s.scene.Follow(look, view.Now, view.Animated)
+	s.animated = view.Animated
 	s.lookAhead(view)
 }
 
@@ -257,12 +241,12 @@ func (s *Screen) follow(view *View) {
 func (s *Screen) lookAhead(view *View) {
 	items, at := view.Rows[view.row()], view.Place.at[view.row()]
 	last := len(s.ahead) - 1
-	s.ahead[last] = s.want
+	s.ahead[last] = s.scene.Wanted()
 	if view.row() == Games && at < len(items) {
 		s.ahead[last].Frame = gamescene.Page // OK opens the game in it
 	}
 	for i := range last {
-		s.ahead[i] = s.want
+		s.ahead[i] = s.scene.Wanted()
 		away := i/2 + 1
 		if i%2 == 1 {
 			away = -away
@@ -282,7 +266,7 @@ func (s *Screen) lookAhead(view *View) {
 
 // paintAhead asks for one scene at a time, after the one of the selection.
 func (s *Screen) paintAhead() {
-	if s.early == len(s.ahead) || s.stage.Stills.Ready(s.want) == nil {
+	if s.early == len(s.ahead) || s.stage.Stills.Ready(s.scene.Wanted()) == nil {
 		return
 	}
 	if look := s.ahead[s.early]; s.stage.Stills.Ready(look) == nil {
@@ -293,7 +277,7 @@ func (s *Screen) paintAhead() {
 }
 
 // Waiting says that the scene does not show the selection yet.
-func (s *Screen) Waiting() bool { return s.want != s.shown || s.animated && s.stage.Waiting() }
+func (s *Screen) Waiting() bool { return s.scene.Waiting() }
 
 // Idle says that Advance has nothing to do until the selection moves. With
 // animation there is always something.
@@ -303,30 +287,12 @@ func (s *Screen) Idle() bool { return !s.animated && !s.Waiting() && s.early == 
 // next call. When page is true a new scene begins and the page has to be drawn
 // again in full.
 func (s *Screen) Advance(dst *image.RGBA, now time.Time) (regions []image.Rectangle, page bool) {
-	if s.animated {
-		regions, page = s.stage.Tick(dst, now)
-		if len(regions) > 0 && !page {
-			s.writeLetter(dst) // the scene moves behind it
-		}
+	regions, page = s.scene.Advance(dst, now)
+	if len(regions) > 0 && !page {
+		s.writeLetter(dst) // the scene moves behind it
 	}
 	s.paintAhead()
-	if s.animated || !s.Waiting() {
-		return regions, page
-	}
-	rested := now.Sub(s.since)
-	if rested < 0 {
-		s.since = now
-	}
-	if rested < theme.GameRest {
-		return nil, false
-	}
-	if s.stage.Stills.Ready(s.want) == nil {
-		s.stage.Stills.Request(s.want)
-		return nil, false
-	}
-	s.stage.Select(s.want, now, false)
-	s.shown = s.want
-	return nil, true
+	return regions, page
 }
 
 // DrawChange shows a move of the remote, or new box art for the selected game.

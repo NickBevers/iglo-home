@@ -76,7 +76,9 @@ func (n *catalogNavigation) move(route *catalogRoute, action input.Action, next 
 	inside := func(index int) bool { return index >= first && index < end }
 	// Here one row runs from left to right.
 	paced := route.page.scene != nil || route.page.gameHome != nil || route.page.game != nil
-	batch := inside(route.focus) && (action.Kind == input.Up || action.Kind == input.Down || paced)
+	// The names above a shelf of Films and series are a row too.
+	named := route.page.gallery != nil && route.page.gallery.Pills && route.focus < route.page.gallery.Navigation
+	batch := inside(route.focus) && (action.Kind == input.Up || action.Kind == input.Down || paced || named)
 	for i := 0; i < catalogVerticalBatch; i++ {
 		for range max(1, min(3, int(action.VerticalSteps))) {
 			target := next(route.focus)

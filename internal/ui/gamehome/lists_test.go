@@ -327,7 +327,7 @@ func TestKeysLieInTheirArea(t *testing.T) {
 	view := listView(t, Matches, 3, false).typing("", 0, "", "")
 	area := heroArea(&view)
 	for i := range searchkeys.Count {
-		if key := searchkeys.Rect(i, theme.GameKeyTop); !key.In(area) || key.Overlaps(fieldArea()) {
+		if key := searchkeys.KeyArea(i); !key.In(area) || key.Overlaps(searchkeys.FieldArea()) {
 			t.Errorf("key %q lies at %v", searchkeys.Key(i), key)
 		}
 	}

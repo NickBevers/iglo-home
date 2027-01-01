@@ -4,10 +4,6 @@ import "time"
 
 const (
 	SearchWidth         = 698
-	SearchTitleY        = 209
-	SearchDescriptionY  = 250
-	SearchFieldTop      = 280
-	SearchKeyTop        = 366
 	SearchKeyHeight     = 62
 	SearchKeyGap        = 10
 	SearchSectionGap    = 16

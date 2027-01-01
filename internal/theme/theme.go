@@ -150,7 +150,6 @@ const (
 
 var (
 	DashboardBorder  = color.RGBA{R: 55, G: 63, B: 74, A: 255}
-	DashboardTrack   = color.RGBA{R: 59, G: 69, B: 83, A: 255}
 	DashboardOffline = color.RGBA{R: 236, G: 171, B: 154, A: 255}
 )
 
@@ -226,44 +225,14 @@ const (
 
 // Film galleries place artwork above two lines of readable metadata.
 const (
-	FilmColumns         = 5
-	FilmListRows        = 4
-	FilmListCardHeight  = 164
-	FilmListThumbWidth  = 220
-	FilmLandscapeHeight = 345
-	FilmResumeColumns   = 4
-	FilmNavColumns      = 6
-	FilmGap             = 24
-	FilmNavLongExtra    = 50
-	FilmNavGap          = 12
-	FilmNavTop          = 135
-	FilmNavHeight       = 58
-	FilmNavSearchWidth  = 164
-	FilmTileInset       = 12
-	FilmTileWidth       = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns
-	FilmGridTop         = 226
-	FilmGridHeight      = 530
-	FilmPosterHeight    = 400
-	FilmGridBottom      = Bottom
+	FilmColumns       = 5 // of the room for a thumbnail in the other lists
+	FilmPosterHeight  = 400
+	FilmResumeColumns = 4
+	FilmGap           = 24
+	FilmTileInset     = 12
+	FilmTileWidth     = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns
 
-	FilmResumeArtHeight = 214
-
-	FilmLabelSize           = 34
-	FilmProgressHeight      = 6
-	FilmEmptyHeight         = 186
-	FilmEmptyTop            = 374
-	FilmEmptyHeadingGap     = 27
-	FilmEmptyInset          = 48
-	FilmEmptyIconPlate      = 80
-	FilmEmptyIconSize       = 34
-	FilmEmptyTextGap        = 32
-	FilmEmptyTextLine       = 44
-	FilmEmptyActionWidth    = 300
-	FilmEmptyActionHeight   = 70
-	FilmResultCardHeight    = 244
-	FilmResultThumbHeight   = 192
-	FilmResultHeadingHeight = 48
-	FilmResultRowsPerView   = 2
+	FilmProgressHeight = 6
 )
 
 const (
@@ -295,72 +264,26 @@ const (
 
 var LoadingSpinnerTrack = color.RGBA{R: 52, G: 65, B: 80, A: 255}
 
-// Film and episode details reserve separate space for artwork and actions.
+// The sign-in has its steps and buttons on the left and the code in a card.
 const (
-	FilmDetailTop            = 174
-	FilmDetailPosterWidth    = 480
-	FilmDetailPosterHeight   = 720
-	FilmDetailEpisodeWidth   = 688
-	FilmDetailEpisodeHeight  = 387
-	FilmDetailEpisodeTop     = 306
-	FilmDetailGap            = 48
-	FilmDetailTitleSize      = 56
-	FilmDetailTitleLine      = 64
-	FilmDetailTextSize       = 34
-	FilmDetailTextLine       = 48
-	FilmDetailActionWidth    = 460
-	FilmDetailActionHeight   = 76
-	FilmDetailActionGap      = 20
-	FilmDetailActionInset    = 22
-	FilmEpisodeTitleSize     = 46
-	FilmEpisodeTitleLine     = 54
-	FilmEpisodeTitleOffset   = 62
-	FilmEpisodeActionsOffset = 104
-	FilmEpisodeActionWidth   = FilmDetailActionWidth
-	FilmEpisodeActionHeight  = 92
-	FilmEpisodeNextWidth     = 288
-	FilmEpisodeNextHeight    = 84
-	FilmEpisodeActionGap     = 24
-	FilmEpisodeBodyGap       = 60
-	FilmEpisodeSummarySize   = 28
-	FilmEpisodeSummaryLine   = 45
-	FilmEpisodeCaptionGap    = 56
-	FilmDetailIconSize       = 24
-	FilmDetailIconGap        = 20
-	FilmDetailIconStroke     = 3
-	FilmDetailBackdropHeight = 486
-	FilmDetailBackdropShade  = 223
+	PairingCardLeft    = 1064
+	PairingCardTop     = 190
+	PairingCardBottom  = 884
+	PairingInset       = 52
+	PairingCodeSize    = 104
+	PairingAddressSize = 44
+	PairingGap         = 50
+	PairingTextGap     = 16
+	PairingLeading     = 8
+	PairingButtonsTop  = 700
 )
 
-// Pairing uses a centered card with the code beside the approval controls.
+// A page of Films and series with nothing but words.
 const (
-	PairingWidth          = 960
-	PairingHeight         = 548
-	PairingInset          = 52
-	PairingCodeWidth      = 360
-	PairingCodeHeight     = 376
-	PairingCodeInset      = 44
-	PairingCodeSize       = 60
-	PairingCodeBaseline   = 27
-	PairingStatusBaseline = 89
-	PairingGap            = 50
-	PairingHeadingSize    = 34
-	PairingBodySize       = 29
-	PairingTextGap        = 12
-	PairingLeading        = 8
-	PairingButtonsTop     = 27
-	PairingButtonHeight   = 79
-	PairingButtonGap      = 18
-	PairingCheckWidth     = 352
-	PairingNewCodeWidth   = 320
-	PairingButtonSize     = 30
-	PairingIconGap        = 29
-	PairingIconRadius     = 12
-	PairingIconStroke     = 3
-	PairingHeaderGap      = 14
+	FilmNoticeTitle  = 300
+	FilmNoticeText   = 500
+	FilmNoticeButton = 700
 )
-
-var PairingPlate = color.RGBA{R: 35, G: 40, B: 47, A: 255}
 
 // Settings uses a single column under its category tabs.
 const (

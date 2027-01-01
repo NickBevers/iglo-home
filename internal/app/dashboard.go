@@ -195,7 +195,7 @@ func dashboardCopy(item video.Item) homecards.Resume {
 func dashboardLeft(left time.Duration, minute string) string {
 	minutes := int((left + time.Minute - 1) / time.Minute)
 	if minutes >= 60 {
-		return fmt.Sprintf("%d h %d min left", minutes/60, minutes%60)
+		return minutesLength(minutes) + " left"
 	}
 	if minute == "minute" && minutes != 1 {
 		minute = "minutes"

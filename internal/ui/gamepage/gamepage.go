@@ -268,16 +268,7 @@ func (s *Screen) drawGame(dst *image.RGBA, view *View) {
 }
 
 func (s *Screen) drawProblem(dst *image.RGBA, y int, problem *Problem) {
-	for i, line := range hero.Wrap(s.hero.Bold, theme.GameProblemSize, theme.EventTextWidth, 2, problem.Headline) {
-		if i > 0 {
-			y += theme.GameProblemLead
-		}
-		s.hero.Bold.Draw(dst, image.Pt(theme.Left, y), theme.GameProblemSize, theme.Pending, line)
-	}
-	y += theme.GameProblemText
-	for i, line := range hero.Wrap(s.hero.Regular, theme.GameProblemTextSize, theme.EventTextWidth, 2, problem.Text) {
-		s.hero.Regular.Draw(dst, image.Pt(theme.Left, y+i*theme.GameProblemTextLead), theme.GameProblemTextSize, theme.EventNote, line)
-	}
+	s.hero.Problem(dst, y, theme.Pending, problem.Headline, problem.Text)
 }
 
 // detailGap is from the last line of the title to the line under it.
@@ -550,12 +541,8 @@ func keys(view *View) []hints.Hint {
 	}
 	onPad := hints.Hint{Key: "Hold Home", Action: "On a controller"}
 	switch {
-	case view.Header == AtSettings:
-		return []hints.Hint{{Key: "OK", Action: "Settings"}, {Key: "Right", Action: "Home"}, below, back}
-	case view.Header == AtHome && view.Settings:
-		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Settings"}, below, back}
-	case view.Header == AtHome:
-		return []hints.Hint{{Key: "OK", Action: "Home"}, below, back}
+	case view.Header != NoButton:
+		return hints.Header(view.Header == AtSettings, view.Settings, below, back)
 	case view.Starting == Handover && view.Apps:
 		return []hints.Hint{{Key: "Back on the remote", Action: "Stop the app"}, onPad}
 	case view.Starting == Handover:

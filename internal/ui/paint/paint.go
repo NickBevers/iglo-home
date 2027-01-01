@@ -64,3 +64,22 @@ func Stroke(dst *image.RGBA, a, b image.Point, thickness int, ink color.RGBA) {
 func abs(n int) int {
 	return max(n, -n)
 }
+
+// Spans gives the rows of a rounded rectangle. A label only rounds its lower
+// corners, so skip leaves rows out at the top.
+func Spans(area image.Rectangle, radius, skip int, paint func(y, from, to int)) {
+	for row := skip; row < area.Dy(); row++ {
+		away := max(radius-row, row-(area.Dy()-1-radius), 0) // from the straight part
+		inset := 0
+		for away > 0 && (radius-inset)*(radius-inset)+away*away > radius*radius {
+			inset++
+		}
+		paint(area.Min.Y+row, area.Min.X+inset, area.Max.X-inset)
+	}
+}
+
+// Blend gives the colour that is part of the way from a to b.
+func Blend(a, b color.RGBA, part float64) color.RGBA {
+	channel := func(a, b uint8) uint8 { return uint8(float64(a) + (float64(b)-float64(a))*part + .5) }
+	return color.RGBA{R: channel(a.R, b.R), G: channel(a.G, b.G), B: channel(a.B, b.B), A: 255}
+}

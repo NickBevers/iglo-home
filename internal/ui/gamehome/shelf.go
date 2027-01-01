@@ -105,7 +105,7 @@ func (s *Screen) drawHeading(dst *image.RGBA, view *View) {
 	} else {
 		heading = headings[row]
 	}
-	s.hero.Bold.Draw(dst, image.Pt(theme.Left, view.baseline()), theme.BrowserLabelSize, theme.Text, heading)
+	s.hero.Heading(dst, image.Pt(theme.Left, view.baseline()), heading)
 }
 
 func arrowsArea() image.Rectangle {
@@ -231,11 +231,7 @@ func (s *Screen) drawCard(dst *image.RGBA, view *View, card image.Rectangle, ite
 
 func (s *Screen) drawTile(dst *image.RGBA, view *View, area image.Rectangle, item *Item, chosen bool) {
 	if chosen {
-		edge, ring := theme.EventMuted, theme.GameRingRest
-		if view.onRow() {
-			edge, ring = view.accent(), theme.GameRing
-		}
-		paint.Outlined(dst, area.Inset(-theme.GameRingGap-ring), theme.GameTileRadius+theme.GameRingGap+ring, ring, edge, theme.EventInk)
+		hero.Ring(dst, area, view.accent(), view.onRow())
 	}
 	if tile := view.Tiles[item.Art]; tile != nil {
 		tile.draw(dst, area, chosen)
@@ -245,7 +241,7 @@ func (s *Screen) drawTile(dst *image.RGBA, view *View, area image.Rectangle, ite
 	if item.Save == "" {
 		return
 	}
-	spans(area, theme.GameTileRadius, theme.GameTileSize-theme.GameTileLabel, func(y, from, to int) {
+	paint.Spans(area, theme.GameTileRadius, theme.GameTileSize-theme.GameTileLabel, func(y, from, to int) {
 		paint.Fill(dst, image.Rect(from, y, to, y+1), theme.GameTileBack)
 	})
 	ink := theme.EventNote
@@ -293,7 +289,4 @@ func (s *Screen) drawName(dst *image.RGBA, area image.Rectangle, item *Item, cho
 	}
 }
 
-func blend(a, b color.RGBA, part float64) color.RGBA {
-	channel := func(a, b uint8) uint8 { return uint8(float64(a) + (float64(b)-float64(a))*part + .5) }
-	return color.RGBA{R: channel(a.R, b.R), G: channel(a.G, b.G), B: channel(a.B, b.B), A: 255}
-}
+var blend = paint.Blend
