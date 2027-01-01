@@ -69,6 +69,9 @@ var appProblems = []knownProblem{
 	{games.ErrUnavailable, problem{headline: "Moonlight is missing on this TV", text: "It brings the picture of the apps. Install Moonlight Qt, then refresh."}},
 	{games.ErrStreamStopped, problem{headline: "The app stopped by itself", text: "Moonlight ended with an error."}},
 	{games.ErrNoPicture, problem{headline: "The picture did not come", text: "Moonlight could not open the app."}},
+	// Wolf pauses only the stream, and Moonlight then resumes the same app. Checked
+	// on 2027-01-01 against src/moonlight-server/control/control.cpp of Wolf.
+	{games.ErrLost, problem{headline: "The connection was lost", text: "The app may still be open. Start it again to go on."}},
 	{games.ErrNotPaired, problem{headline: "Wolf does not know this TV", text: "Pair this TV with it once. Then the app can start."}},
 }
 

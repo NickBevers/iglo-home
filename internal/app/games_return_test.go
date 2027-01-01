@@ -116,6 +116,50 @@ func TestHomeDuringAGameGoesToItsPage(t *testing.T) {
 	}
 }
 
+// The page says calmly that a connection was lost, and nothing after a normal
+// end by the player or the host.
+func TestLostConnection(t *testing.T) {
+	for name, tc := range map[string]struct {
+		log  string
+		says bool
+	}{
+		"lost":   {"Received first video packet\nConnection terminated: -1\nQuit event received\n", true},
+		"player": {"Received first video packet\nQuit event received\n", false},
+		"host":   {"Received first video packet\nServer notified termination reason: 0x80030023\nConnection terminated: 0\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := fullExtras()
+			g := testGames(t, f)
+			path := filepath.Join(t.TempDir(), "moonlight-qt")
+			if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf '"+tc.log+"' >&2\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			var err error
+			if g.client, err = games.New(games.Options{Host: "wolf", Executable: path}); err != nil {
+				t.Fatal(err)
+			}
+			r := startVisit(t, f, f, visitOptions{games: &g})
+			r.page(input.OK)
+			r.expect("checkpoints")
+			r.startCard(inGame)
+			r.rest()
+			r.ok()
+			r.expect("launch g auto ", "checkpoints")
+			r.startCard(inGame)
+			r.rest()
+			says := func() bool {
+				return r.writtenIn(theme.SummarySize, theme.EventMetaY, theme.GamePageCards, theme.Left, theme.EventNote, streamLost)
+			}
+			if tc.says {
+				waitFor(t, "that the connection was lost", says)
+			} else if says() {
+				t.Error("a normal end says that the connection was lost")
+			}
+			r.finishAll()
+		})
+	}
+}
+
 // Stop keeps its place in the list of checkpoints.
 func TestStopDuringAGameKeepsThePlace(t *testing.T) {
 	f := fullExtras()

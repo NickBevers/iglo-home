@@ -191,6 +191,15 @@ func TestWolfAppThatStops(t *testing.T) {
 	r.finishAll()
 }
 
+// A lost connection is no fault of the app, and that can still be open.
+func TestWolfAppIsLost(t *testing.T) {
+	r := startWolf(t, map[string]string{"streamfails": "Received first video packet\nConnection terminated: -1\nQuit event received\n"})
+	r.wait("Desktop")
+	r.ok()
+	waitFor(t, "why the app is gone", func() bool { return r.under(theme.Pending, "The connection was lost") })
+	r.finishAll()
+}
+
 func TestWolfPagesWithoutApps(t *testing.T) {
 	for name, tc := range map[string]struct {
 		files map[string]string

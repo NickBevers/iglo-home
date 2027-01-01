@@ -131,6 +131,28 @@ func TestPINPage(t *testing.T) {
 	r.left(true)
 }
 
+// The settings can hold the page for as long as they are open. The pairing goes
+// on, and what it said before its end is not shown any more.
+func TestPairingBesideTheSettings(t *testing.T) {
+	_, g := newWolf(t, map[string]string{"pairs": "", "fails": "", "pairfails": "phrase=pairchallenge\n"})
+	news, done := make(chan catalogPage, 1), make(chan error, 1)
+	go func() {
+		_, err := pairing{g: g}.pair(t.Context(), news)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the pairing waits for the page")
+	}
+	if page := <-news; page.game.Words.PIN != "" {
+		t.Error("shows a PIN that is over")
+	}
+}
+
 // A PIN typed in the last moment still counts.
 func TestExpiredPIN(t *testing.T) {
 	for title, files := range map[string]map[string]string{"This PIN has expired": unpaired(), "Desktop": nil} {
@@ -253,10 +275,12 @@ func TestPairWithTheHostOfTheGames(t *testing.T) {
 
 type lockable struct {
 	games.Catalog
-	open atomic.Bool
+	open  atomic.Bool
+	asked atomic.Int32
 }
 
 func (l *lockable) Systems(ctx context.Context) ([]games.System, error) {
+	defer l.asked.Add(1)
 	if !l.open.Load() {
 		return nil, games.ErrTVToken
 	}
@@ -280,7 +304,11 @@ func TestNoAccessToTheGames(t *testing.T) {
 	r.actions <- input.Action{Kind: input.Back}
 	r.wait(title)
 	r.tap(input.Left)
+	asked := service.asked.Load()
 	r.ok() // Refresh, and still no access
+	// The old page has the same title, and a key for that one does not count.
+	waitFor(t, "the answer", func() bool { return service.asked.Load() > asked })
+	r.rest()
 	r.wait(title)
 	service.open.Store(true)
 	r.ok()

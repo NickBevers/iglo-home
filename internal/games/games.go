@@ -75,7 +75,7 @@ type Client struct {
 type limits struct {
 	listLimit, startLimit, silentLimit, failedLimit time.Duration
 
-	pairLimit, seekLimit, saveLimit, staleLimit time.Duration // see Pair
+	pairLimit, seekLimit, knownLimit, saveLimit, staleLimit time.Duration // see Pair
 }
 
 // turn is held by the one Moonlight command that runs.
@@ -128,7 +128,7 @@ func New(options Options) (*Client, error) {
 	}
 	return &Client{options: options, busy: make(turn, 1), limits: limits{
 		listLimit: listTimeout, startLimit: startTimeout, silentLimit: silentTimeout, failedLimit: failedTimeout,
-		pairLimit: pairTimeout, seekLimit: seekTimeout, saveLimit: saveTimeout, staleLimit: staleTimeout,
+		pairLimit: pairTimeout, seekLimit: seekTimeout, knownLimit: knownTimeout, saveLimit: saveTimeout, staleLimit: staleTimeout,
 	}}, nil
 }
 
@@ -322,7 +322,7 @@ func (c *Client) stream(ctx context.Context, host string, app App, picture displ
 	switch {
 	case ctx.Err() != nil:
 	case failed.Load():
-		return display.Instead(err, log.cause)
+		return display.Instead(err, log.reason())
 	case late.Load():
 		return display.Instead(err, ErrNoPicture)
 	}
@@ -346,8 +346,8 @@ func (c *Client) runLogged(ctx context.Context, handoff func(func() error) error
 			return ctx.Err()
 		case errors.Is(err, os.ErrNotExist):
 			return ErrUnavailable
-		case log.cause != nil:
-			return log.cause
+		case log.reason() != nil:
+			return log.reason()
 		case err == nil || log.ended || errors.Is(err, exec.ErrWaitDelay):
 			return nil
 		}

@@ -262,7 +262,9 @@ and type the PIN in Iglo-OS Gaming within three minutes. The apps then
 show by themselves. Choose an app to start a 1080p60 HEVC
 stream. Use Moonlight’s quit shortcut or press Home on the remote to
 return to the list of apps. After a game, Home leads to the page of that
-game.
+game. If the connection is lost during a game, that page says so. The TV
+then asks the games service to close the game. Without a network that
+fails, and the game stays open on the host.
 
 To show just the console picker and search, pair the game server during
 setup and set `games.direct_host` to its address. Configure `games.url`,

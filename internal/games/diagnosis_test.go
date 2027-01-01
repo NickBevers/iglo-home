@@ -58,7 +58,10 @@ func TestStreamTellsWhyNoPictureCame(t *testing.T) {
 		"player ends early":    {[]string{quit, "Host returned error: gone"}, 0, nil},
 		"host ends":            {[]string{video, host, zero, quit}, 0, nil},
 		"host ends, code":      {[]string{video, host, zero}, 1, nil},
-		"lost after video":     {[]string{video, lost, quit}, 0, nil},
+		"lost after video":     {[]string{video, lost, quit}, 0, ErrLost},
+		"lost, with a code":    {[]string{video, lost}, 1, ErrLost},
+		"player, then lost":    {[]string{video, combo, quit, lost}, 0, nil},
+		"host, then lost":      {[]string{video, host, lost}, 0, nil},
 		"unknown":              {[]string{"Something new went wrong"}, 0, nil},
 		"nothing":              {nil, 0, nil},
 		"a failure, then fine": {[]string{"Failed to connect to a service", video, quit}, 0, nil},
@@ -214,7 +217,10 @@ func TestUnseenWindowEnds(t *testing.T) {
 		"hardware":       {[]string{"cannot be satisfied due to missing hardware decoding support on this PC"}, ErrNoPicture},
 		"codec":          {[]string{"This PC GPU lacks support for decoding your chosen codec."}, ErrNoPicture},
 		"no window":      {[]string{"00:00:02 - SDL Error (0): SDL_CreateWindow() failed: no mode"}, ErrNoPicture},
-		"lost later":     {[]string{video, "00:09:12 - SDL Error (0): Connection terminated: -1"}, nil},
+		"lost later":     {[]string{video, "00:09:12 - SDL Error (0): Connection terminated: -1", "Quit event received"}, ErrLost},
+		"early video":    {[]string{video, "00:00:03 - SDL Info (0): Audio stream start failed: 1"}, ErrNoPicture},
+		"video, input":   {[]string{video, "00:00:03 - SDL Info (0): Input stream start failed: 1"}, ErrNoPicture},
+		"late video":     {[]string{"00:00:03 - SDL Info (0): Audio stream start failed: 1", video}, ErrNoPicture},
 		"decoder later":  {[]string{video, "Unable to initialize video decoder. Please check your streaming settings and try again."}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -240,6 +246,7 @@ func TestSlowStartGoesOn(t *testing.T) {
 		"another service": {"Failed to connect to socket /run/dbus"},
 		"other hosts":     {"Request failed: 404 Not found", `"serverinfo" request failed with error: QNetworkReply::TimeoutError`},
 		"a second window": {"SDL_CreateWindow() failed with platform flags: no mode"},
+		"new decoder":     {video, "SDL Error (0): Recreating renderer by internal request", "SDL Error (5): Could not restore CRTC"},
 		"soon better":     {"Failed to connect to wolf.example", video},
 	} {
 		t.Run(name, func(t *testing.T) {

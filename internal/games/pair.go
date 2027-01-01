@@ -13,18 +13,23 @@ const (
 	pairTimeout = 3 * time.Minute
 	// Moonlight looks for a host for 10 seconds, after its own slow start.
 	seekTimeout = 20 * time.Second
-	// Moonlight saves a new pairing right after its last request.
-	saveTimeout = 3 * time.Second
+	// A host that answers gives its apps in a few seconds.
+	knownTimeout = 10 * time.Second
+	// The last request may take 5 seconds. Moonlight saves the pairing after that,
+	// and no line says so.
+	saveTimeout = 7 * time.Second
 	// Nobody types a PIN this fast.
 	staleTimeout = 3 * time.Second
 )
 
-// PairSteps tell how far a pairing is. They run one after another.
+// PairSteps tell how far a pairing is. They run one after another and must not
+// wait, because the time limits wait for them.
 type PairSteps struct {
 	// Waits runs when the host waits for the PIN, which works until then.
 	Waits func(pin string, until time.Time)
-	// Answered runs when the host has dealt with a PIN, right or wrong.
-	Answered func()
+	// Over runs when that PIN no longer counts. The host has dealt with it, or its
+	// time is up.
+	Over func()
 }
 
 // Pair lets Moonlight wait for a PIN that the caller shows. For the Wolf apps
@@ -52,13 +57,25 @@ func (c *Client) Pair(ctx context.Context, host Host, steps PairSteps) error {
 	if err = p.run(ctx); errors.Is(err, errPairStale) {
 		err = p.run(ctx)
 	}
-	if errors.Is(err, errPairStale) {
+	switch {
+	case errors.Is(err, errPairStale):
 		return ErrPairRefused
+	case errors.Is(err, errPairSilent):
+		// A host that knows this TV already is silent too.
+		known, cancel := context.WithTimeout(ctx, c.knownLimit)
+		defer cancel()
+		if _, err := c.list(known, p.address); err == nil || ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ErrHostOffline
 	}
 	return err
 }
 
-var errPairStale = errors.New("an earlier pairing was in the way")
+var (
+	errPairStale  = errors.New("an earlier pairing was in the way")
+	errPairSilent = errors.New("the host did not ask for a PIN")
+)
 
 type pairRun struct {
 	client  *Client
@@ -71,8 +88,8 @@ type pairRun struct {
 func (p *pairRun) run(ctx context.Context) error {
 	session, stop := context.WithCancel(ctx)
 	defer stop()
-	waits, answered, done := make(chan struct{}, 1), make(chan struct{}, 1), make(chan error, 1)
-	log := diagnosis{host: p.address, waits: signal(waits), answered: signal(answered)}
+	waits, passed, failed, done := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{}, 1), make(chan error, 1)
+	log := diagnosis{host: p.address, waits: signal(waits), passed: signal(passed), failed: signal(failed)}
 	go func() {
 		done <- p.client.runLogged(session, nil, &log, "pair", "--pin", p.pin, "--", p.address)
 	}()
@@ -85,6 +102,19 @@ func (p *pairRun) run(ctx context.Context) error {
 			p.steps.Waits(p.pin, p.until)
 		}
 		limit.Reset(time.Until(p.until))
+	}
+	answered := false
+	answer := func(limit *time.Timer, rest time.Duration) {
+		select {
+		case <-waits: // both came at once
+			wait(limit)
+		default:
+		}
+		if !answered {
+			answered = true
+			p.steps.Over()
+		}
+		limit.Reset(rest)
 	}
 	limit := time.NewTimer(p.client.seekLimit)
 	defer limit.Stop()
@@ -104,30 +134,36 @@ func (p *pairRun) run(ctx context.Context) error {
 			return log.cause
 		case <-waits:
 			wait(limit)
-		case <-answered:
-			answered = nil
+		case <-passed:
+			passed = nil
+			answer(limit, p.client.saveLimit)
+		case <-failed:
+			failed = nil
+			if stopped {
+				continue // that comes from the end
+			}
 			select {
-			case <-waits: // both came at once
+			case <-waits:
 				wait(limit)
 			default:
 			}
-			if log.refused.Load() && !began.IsZero() && time.Since(began) < p.client.staleLimit {
+			if log.refused.Load() && !answered && !began.IsZero() && time.Since(began) < p.client.staleLimit {
 				over, stopped = errPairStale, true
 				stop()
 				continue
 			}
-			p.steps.Answered()
-			limit.Reset(p.client.saveLimit)
+			answer(limit, p.client.failedLimit)
 		case <-limit.C:
 			switch {
-			case answered == nil:
+			case answered:
 			case !began.IsZero():
 				over = ErrPINExpired
+				p.steps.Over()
 			case !log.reads.Load():
 				wait(limit) // nobody can tell, so the PIN has to be there
 				continue
 			default:
-				over = ErrHostOffline
+				over = errPairSilent
 			}
 			stopped = true
 			stop()

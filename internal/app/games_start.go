@@ -20,7 +20,12 @@ type gameStart struct {
 	options func() games.LaunchOptions // read when it starts
 }
 
-const startCancelled = "Cancelled. The game did not start."
+const (
+	startCancelled = "Cancelled. The game did not start."
+	// release asks the service to close the game, but the same network may be down.
+	// Then it stays open without a limit. This just fits on its line.
+	streamLost = "The connection was lost. Your game may still be open."
+)
 
 type prepared struct {
 	launch games.Launch

@@ -15,6 +15,7 @@ var (
 	ErrPairRefused   = errors.New("Wolf refused the pairing")
 	ErrStreamStopped = errors.New("Moonlight stopped with an error")
 	ErrNoPicture     = errors.New("Moonlight could not open the game")
+	ErrLost          = errors.New("The connection to the game was lost")
 )
 
 // diagnosis reads Moonlight's log for the few lines that tell how a command
@@ -33,6 +34,8 @@ type diagnosis struct {
 	video bool  // a picture came
 	ended bool  // by the player or by the host
 	cause error // the first failure before that
+	stuck bool  // the connection gave up while it started, whatever the picture does
+	lost  bool  // the connection broke after the picture
 	asked bool  // the host waits for the PIN
 
 	// These are read while Moonlight runs.
@@ -41,10 +44,10 @@ type diagnosis struct {
 	refused atomic.Bool // the host refused a request of the pairing
 
 	// They run from Write and may be nil.
-	covered  func() // at the first picture
-	failed   func() // Moonlight may now wait for an OK, perhaps more than once
-	waits    func() // the host waits for the PIN
-	answered func() // the host has dealt with the PIN
+	covered func() // at the first picture
+	failed  func() // Moonlight may now wait for an OK, perhaps more than once
+	waits   func() // the host waits for the PIN
+	passed  func() // the PIN was right, and the last request is on its way
 }
 
 func call(f func()) {
@@ -54,20 +57,22 @@ func call(f func()) {
 }
 
 var (
-	lineEnd      = []byte("\n")
-	begins       = []byte("Compiled with SDL ")       // app/main.cpp, before any command
-	inputStarts  = []byte("Starting input stream...") // Connection.c, the last step before the host sends
-	firstVideo   = []byte("Received first video packet")
-	terminated   = []byte("Connection terminated: ")
-	normalEnd    = []byte("Connection terminated: 0")
-	hostEnded    = []byte("Server notified termination reason")
-	playerEnded  = [][]byte{[]byte("Quit event received"), []byte("Detected quit gamepad button combo")}
-	seeks        = []byte("Failed to connect to ")
-	noDecoder    = []byte("Unable to initialize video decoder")
-	pinWaits     = []byte("Pairing with server generation: ")
-	pinPassed    = []byte("phrase=pairchallenge") // the last request
-	pairRefused  = []byte(`"pair" request failed with error`)
-	pairFailed   = []byte("Request failed: ")
+	lineEnd     = []byte("\n")
+	begins      = []byte("Compiled with SDL ")       // app/main.cpp, before any command
+	inputStarts = []byte("Starting input stream...") // Connection.c, the last step before the host sends
+	firstVideo  = []byte("Received first video packet")
+	terminated  = []byte("Connection terminated: ")
+	normalEnd   = []byte("Connection terminated: 0")
+	hostEnded   = []byte("Server notified termination reason")
+	playerEnded = [][]byte{[]byte("Quit event received"), []byte("Detected quit gamepad button combo")}
+	seeks       = []byte("Failed to connect to ")
+	noDecoder   = []byte("Unable to initialize video decoder")
+	pinWaits    = []byte("Pairing with server generation: ")
+	pinPassed   = []byte("phrase=pairchallenge") // the last request
+	pairRefused = []byte(`"pair" request failed with error`)
+	// A step of the connection. Video can come before the last ones have failed,
+	// because that starts before sound and input.
+	stepFailed   = [][]byte{[]byte("SDL Info (0): failed: "), []byte("failed to resolve local addr: "), []byte("stream start failed: ")}
 	streamFailed = []struct {
 		text  []byte
 		cause error
@@ -82,9 +87,6 @@ var (
 		{[]byte("missing hardware decoding support"), ErrNoPicture},
 		{[]byte("SDL_InitSubSystem(SDL_INIT_VIDEO) failed: "), ErrNoPicture},
 		{[]byte("SDL_CreateWindow() failed: "), ErrNoPicture},
-		{[]byte("SDL Info (0): failed: "), ErrNoPicture}, // a step of the connection
-		{[]byte("failed to resolve local addr: "), ErrNoPicture},
-		{[]byte("stream start failed: "), ErrNoPicture},
 		{[]byte("Incorrect PIN"), ErrPairRefused},
 		{[]byte("Failed pairing at stage #"), ErrPairRefused},
 		{[]byte("Server likely already pairing"), ErrPairRefused},
@@ -127,14 +129,22 @@ func (d *diagnosis) follow(line []byte) {
 		d.streams.Store(true)
 	}
 	if bytes.Contains(line, firstVideo) {
-		d.streams.Store(true)
-		d.video, d.cause = true, nil
-		call(d.covered)
+		if d.streams.Store(true); !d.stuck {
+			d.video, d.cause = true, nil
+			call(d.covered)
+		}
 	}
 }
 
 func (d *diagnosis) read(line []byte) {
 	d.follow(line)
+	for _, step := range stepFailed {
+		if !d.ended && bytes.Contains(line, step) {
+			d.stuck = true
+			d.fail(ErrNoPicture)
+			return
+		}
+	}
 	if d.cause != nil {
 		return // the first reason counts, what follows comes from it
 	}
@@ -143,7 +153,10 @@ func (d *diagnosis) read(line []byte) {
 	}
 	if d.video {
 		d.ended = d.ended || bytes.Contains(line, hostEnded)
-		if at := bytes.Index(line, terminated); at >= 0 && !bytes.HasPrefix(line[at:], normalEnd) || bytes.Contains(line, noDecoder) {
+		if at := bytes.Index(line, terminated); at >= 0 && !bytes.HasPrefix(line[at:], normalEnd) {
+			d.lost = d.lost || !d.ended
+			call(d.failed)
+		} else if bytes.Contains(line, noDecoder) {
 			call(d.failed)
 		}
 	}
@@ -175,10 +188,18 @@ func (d *diagnosis) read(line []byte) {
 func (d *diagnosis) fail(cause error) {
 	d.cause = cause
 	call(d.failed)
-	call(d.answered)
 }
 
-// pairs reads a line of a pairing.
+// reason is why there is nothing to see, or nil after a normal end.
+func (d *diagnosis) reason() error {
+	if d.cause == nil && d.lost {
+		return ErrLost
+	}
+	return d.cause
+}
+
+// pairs reads a line of a pairing. "Request failed" says nothing here either.
+// The search for hosts can still wait for another one.
 func (d *diagnosis) pairs(line []byte) {
 	switch {
 	case bytes.Contains(line, pinWaits):
@@ -186,11 +207,9 @@ func (d *diagnosis) pairs(line []byte) {
 		d.waits()
 	case !d.asked: // the search for the host
 	case bytes.Contains(line, pinPassed):
-		d.answered()
+		call(d.passed)
 	case bytes.Contains(line, pairRefused):
 		d.refused.Store(true)
-		d.fail(ErrPairRefused)
-	case bytes.Contains(line, pairFailed):
 		d.fail(ErrPairRefused)
 	}
 }

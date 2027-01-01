@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/games"
@@ -81,7 +82,7 @@ var errPairStopped = errors.New("the pairing was stopped")
 
 // run pairs beside the page, because Moonlight does not need the screen.
 func (p pairing) run(context.Context, <-chan input.Action) error {
-	news := make(chan catalogPage)
+	news := make(chan catalogPage, 1)
 	looking := p.page(gamepage.Words{Heading: "Looking for " + p.name(), Text: "The PIN shows as soon as " + p.short() + " answers.", Back: "Cancel"})
 	looking.news = news
 	looking.leave = func() error { // nobody saw a PIN, so nothing is paired
@@ -97,12 +98,21 @@ func stays(page catalogPage) catalogLoader {
 	return func(context.Context) (catalogPage, error) { return page, nil }
 }
 
-func (p pairing) pair(ctx context.Context, news chan<- catalogPage) (catalogPage, error) {
+func (p pairing) pair(ctx context.Context, news chan catalogPage) (catalogPage, error) {
+	// The settings can be on screen for a long time. Only the last page waits for
+	// them, and never the pairing. There is room for one page.
+	var turn sync.Mutex
 	tell := func(ctx context.Context, page catalogPage) {
-		select {
-		case news <- page:
-		case <-ctx.Done():
+		turn.Lock()
+		defer turn.Unlock()
+		if ctx.Err() != nil {
+			return
 		}
+		select {
+		case <-news:
+		default:
+		}
+		news <- page
 	}
 	p.g.client.Settle(ctx) // an earlier command may still be ending
 	waiting, typed := context.WithCancel(ctx)
@@ -118,7 +128,7 @@ func (p pairing) pair(ctx context.Context, news chan<- catalogPage) (catalogPage
 				}
 			}()
 		},
-		Answered: func() {
+		Over: func() {
 			typed()
 			tell(ctx, p.checking())
 		},
