@@ -303,16 +303,22 @@ func TestGameEventSave(t *testing.T) {
 	f.eventSave = true
 	f.checkpoints = []games.Checkpoint{{ID: "main", Kind: "auto", Created: testNow, Compatible: true}}
 	r := startExtras(t, f)
-	r.page(input.OK)
+	// A key that is older than the page on screen does not count.
+	page := func(key input.Kind) {
+		t.Helper()
+		eventRun{extrasRun: r}.rest()
+		r.page(key)
+	}
+	page(input.OK)
 	r.expect("checkpoints")
 	r.move(input.Right, input.Right)
 	// It has no checkpoints of its own, and still waits for OK.
-	r.page(input.OK)
+	page(input.OK)
 	r.expect("checkpoints event")
 	r.quiet()
-	r.page(input.OK)
+	page(input.OK)
 	r.expect("launch g auto  event", "checkpoints event")
-	r.page(input.Back)
+	page(input.Back)
 	r.expect("checkpoints")
 	r.back(1)
 	r.finish()
@@ -322,29 +328,29 @@ func TestGameEventSave(t *testing.T) {
 	f.checkpoints = []games.Checkpoint{{ID: "main", Kind: "auto", Created: testNow, Compatible: true}}
 	f.eventPoints = []games.Checkpoint{{ID: "gift", Kind: "manual", Created: testNow, Compatible: true}}
 	r = startExtras(t, f)
-	r.page(input.OK)
+	page(input.OK)
 	r.expect("checkpoints")
 	r.move(input.Right, input.Right)
-	r.page(input.OK)
+	page(input.OK)
 	r.expect("checkpoints event")
-	r.page(input.OK)
+	page(input.OK)
 	r.expect("launch g auto  event", "checkpoints event")
 	r.move(input.Right)
-	r.page(input.OK) // its own checkpoints
+	page(input.OK) // its own checkpoints
 	r.expect("checkpoints event")
-	r.page(input.OK)
+	page(input.OK)
 	r.expect("launch g auto gift event", "checkpoints event")
-	r.page(input.Back)
+	page(input.Back)
 	r.expect("checkpoints event")
 	// Back reaches the main save, which has only main checkpoints.
-	r.page(input.Back)
+	page(input.Back)
 	r.expect("checkpoints")
 	r.move(input.Left)
-	r.page(input.OK)
+	page(input.OK)
 	r.expect("checkpoints")
-	r.page(input.OK)
+	page(input.OK)
 	r.expect("launch g auto main", "checkpoints")
-	r.page(input.Back)
+	page(input.Back)
 	r.expect("checkpoints")
 	r.back(1)
 	r.finish()
