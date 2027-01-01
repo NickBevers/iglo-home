@@ -62,6 +62,10 @@ func TestStreamTellsWhyNoPictureCame(t *testing.T) {
 		"lost, with a code":    {[]string{video, lost}, 1, ErrLost},
 		"player, then lost":    {[]string{video, combo, quit, lost}, 0, nil},
 		"host, then lost":      {[]string{video, host, lost}, 0, nil},
+		"host, late packet":    {[]string{host, video, lost}, 0, nil},
+		"host, packet, code":   {[]string{host, video, zero}, 1, nil},
+		"host, never a frame":  {[]string{host, video, "SDL Error (0): Connection terminated: -102"}, 0, ErrNoPicture},
+		"never a frame":        {[]string{video, "SDL Error (0): Connection terminated: -101", quit}, 0, ErrNoPicture},
 		"unknown":              {[]string{"Something new went wrong"}, 0, nil},
 		"nothing":              {nil, 0, nil},
 		"a failure, then fine": {[]string{"Failed to connect to a service", video, quit}, 0, nil},
@@ -221,6 +225,9 @@ func TestUnseenWindowEnds(t *testing.T) {
 		"early video":    {[]string{video, "00:00:03 - SDL Info (0): Audio stream start failed: 1"}, ErrNoPicture},
 		"video, input":   {[]string{video, "00:00:03 - SDL Info (0): Input stream start failed: 1"}, ErrNoPicture},
 		"late video":     {[]string{"00:00:03 - SDL Info (0): Audio stream start failed: 1", video}, ErrNoPicture},
+		"late packet":    {[]string{"00:00:03 - SDL Error (0): Connection terminated: -1", video}, ErrNoPicture},
+		"found, no luck": {[]string{"Failed to connect to wolf.example", "00:00:03 - SDL Error (0): Connection terminated: -1", video}, ErrNoPicture},
+		"no whole frame": {[]string{video, "00:00:13 - SDL Error (0): Connection terminated: -101"}, ErrNoPicture},
 		"decoder later":  {[]string{video, "Unable to initialize video decoder. Please check your streaming settings and try again."}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {

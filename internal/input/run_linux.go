@@ -111,25 +111,36 @@ func readDevices(ctx context.Context, wake int, devices map[string]*device, unti
 	if fds[0].Revents != 0 || ctx.Err() != nil {
 		return true, nil
 	}
-	for i, path := range paths {
-		d, revents := devices[path], fds[i+1].Revents
-		if revents != 0 {
-			var err error
-			if revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) != 0 {
-				err = unix.ENODEV
-			} else {
-				err = d.receive(ctx, actions, revents)
-			}
-			if err != nil {
-				report(path, err)
-				_ = unix.Close(d.fd)
-				delete(devices, path)
-				continue
-			}
+	read := func(path string, revents int16) {
+		if revents == 0 {
+			return
 		}
-		// After reading, because the release can have come just in time.
-		if d.held != nil && ctx.Err() == nil {
-			sendAction(ctx, actions, d.held(time.Now(), revents == 0))
+		d, err := devices[path], error(unix.ENODEV)
+		if revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) == 0 {
+			err = d.receive(ctx, actions, revents)
+		}
+		if err != nil {
+			report(path, err)
+			_ = unix.Close(d.fd)
+			delete(devices, path)
+		}
+	}
+	for i, path := range paths {
+		read(path, fds[i+1].Revents)
+	}
+	// The other devices took time. A release or an unplug that came in the
+	// meantime wins from a key that was held.
+	for path, d := range devices {
+		if d.held == nil || d.due().IsZero() || time.Now().Before(d.due()) {
+			continue
+		}
+		again := []unix.PollFd{{Fd: int32(d.fd), Events: d.events}}
+		if _, err := unix.Poll(again, 0); err != nil {
+			continue
+		}
+		read(path, again[0].Revents)
+		if devices[path] != nil && ctx.Err() == nil {
+			sendAction(ctx, actions, d.held(time.Now(), again[0].Revents == 0))
 		}
 	}
 	return false, nil

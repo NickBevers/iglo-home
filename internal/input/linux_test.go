@@ -363,6 +363,56 @@ func TestHoldHomeEnds(t *testing.T) {
 	})
 }
 
+// Another device can take so long that the end of a hold is not in the answer of
+// the poll before it.
+func TestHoldHomeEndsBesideAnotherDevice(t *testing.T) {
+	for name, tc := range map[string]struct {
+		end  func(p *pad)
+		want []Action
+	}{
+		"release":    {func(p *pad) { p.send(modeUp) }, nil},
+		"unplugged":  {func(p *pad) { _ = unix.Close(p.in) }, nil},
+		"still down": {func(*pad) {}, []Action{heldHome}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for range 20 { // the devices have no order
+				all, devices, read := pads(t, "a", "b")
+				all["a"].send(modeDown)
+				read(5 * time.Millisecond)
+				receive := devices["b"].receive
+				devices["b"].receive = func(ctx context.Context, actions chan<- Action, events int16) error {
+					all["a"].overdue()
+					tc.end(all["a"])
+					return receive(ctx, actions, events)
+				}
+				all["b"].send([3]int{evAbs, 0, 7})
+				if got := read(5 * time.Millisecond); !slices.Equal(got, tc.want) {
+					t.Fatalf("got %v", got)
+				}
+			}
+		})
+	}
+}
+
+// After lost events a button that is down can be another press.
+func TestHoldHomeAfterLostEvents(t *testing.T) {
+	all, _, read := pads(t, "a")
+	p := all["a"]
+	p.send(modeDown)
+	read(5 * time.Millisecond)
+	p.send([3]int{evSyn, synDropped, 0})
+	read(5 * time.Millisecond)
+	if !p.evt.home.due.IsZero() {
+		t.Error("still counts from the first press")
+	}
+	p.send([3]int{evSyn, synReport, 0}, modeDown)
+	read(5 * time.Millisecond)
+	p.overdue()
+	if got := read(5 * time.Millisecond); !slices.Equal(got, []Action{heldHome}) {
+		t.Errorf("a new press: %v", got)
+	}
+}
+
 func TestHoldHomeOnTwoControllers(t *testing.T) {
 	all, _, read := pads(t, "a", "b")
 	all["a"].send(modeDown)

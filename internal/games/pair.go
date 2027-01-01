@@ -13,7 +13,9 @@ const (
 	pairTimeout = 3 * time.Minute
 	// Moonlight looks for a host for 10 seconds, after its own slow start.
 	seekTimeout = 20 * time.Second
-	// A host that answers gives its apps in a few seconds.
+	// A host on the home network that answers gives its apps in a few seconds.
+	// Moonlight itself would look for 30. This is shorter by choice, because a
+	// host that is off should not take that long to report.
 	knownTimeout = 10 * time.Second
 	// The last request may take 5 seconds. Moonlight saves the pairing after that,
 	// and no line says so.
@@ -120,6 +122,26 @@ func (p *pairRun) run(ctx context.Context) error {
 	defer limit.Stop()
 	var over error // why this side ended it
 	stopped := false
+	pass := func() {
+		passed = nil
+		answer(limit, p.client.saveLimit)
+	}
+	fail := func() {
+		if failed = nil; stopped {
+			return // that comes from the end
+		}
+		select {
+		case <-waits:
+			wait(limit)
+		default:
+		}
+		if log.refused.Load() && !answered && !began.IsZero() && time.Since(began) < p.client.staleLimit {
+			over, stopped = errPairStale, true
+			stop()
+			return
+		}
+		answer(limit, p.client.failedLimit)
+	}
 	for {
 		select {
 		case err := <-done:
@@ -135,25 +157,23 @@ func (p *pairRun) run(ctx context.Context) error {
 		case <-waits:
 			wait(limit)
 		case <-passed:
-			passed = nil
-			answer(limit, p.client.saveLimit)
+			pass()
 		case <-failed:
-			failed = nil
-			if stopped {
-				continue // that comes from the end
-			}
+			fail()
+		case <-limit.C:
+			// What Moonlight has said by now came before the limit.
 			select {
 			case <-waits:
 				wait(limit)
+				continue
+			case <-passed:
+				pass()
+				continue
+			case <-failed:
+				fail()
+				continue
 			default:
 			}
-			if log.refused.Load() && !answered && !began.IsZero() && time.Since(began) < p.client.staleLimit {
-				over, stopped = errPairStale, true
-				stop()
-				continue
-			}
-			answer(limit, p.client.failedLimit)
-		case <-limit.C:
 			switch {
 			case answered:
 			case !began.IsZero():

@@ -71,18 +71,19 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, run func(se
 			}
 			return err
 		case action, ok := <-actions:
+			picture := covered.Load() // once, because it can come in between
 			switch {
 			case !ok:
 				actions = nil
 				ending = true
 				cancel()
-			case leavesGame(action), action.Kind == input.Back && action.Source == input.CEC && covered.Load():
+			case leavesGame(action), action.Kind == input.Back && action.Source == input.CEC && picture:
 				if !ending {
 					log.Printf("Games: Home requested, key %s, input %s", action.Kind, action.Source)
 				}
 				home, ending = true, true
 				cancel()
-			case action.Kind == input.Stop || action.Kind == input.Back && !covered.Load():
+			case action.Kind == input.Stop || action.Kind == input.Back && !picture:
 				if !ending {
 					log.Printf("Games: Stop requested, input %s", action.Source)
 				}

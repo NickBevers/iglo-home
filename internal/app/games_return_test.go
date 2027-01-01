@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -276,6 +278,58 @@ func TestStopDuringAGameKeepsThePlace(t *testing.T) {
 	r.finishAll()
 }
 
+// A screen that is lost with the connection stays an error. No page can follow.
+func TestLostConnectionAndScreen(t *testing.T) {
+	g := testGames(t, fullExtras())
+	path := filepath.Join(t.TempDir(), "moonlight-qt")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf 'Received first video packet\nConnection terminated: -1\n' >&2\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	g.client, err = games.New(games.Options{Host: "wolf", Executable: path, StreamHandoff: func(_ display.Picture, run func() error) error {
+		return errors.Join(run(), display.ErrRestore)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := startVisit(t, fullExtras(), fullExtras(), visitOptions{games: &g})
+	r.page(input.OK)
+	r.startCard(inGame)
+	r.rest()
+	r.ok()
+	select {
+	case err := <-r.done:
+		if !errors.Is(err, display.ErrRestore) {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("goes on without a screen")
+	}
+}
+
+// The first picture can come while Back of the remote is on its way. It ends the
+// game either way.
+func TestBackAtTheFirstPicture(t *testing.T) {
+	for n := range 40_000 {
+		actions, ended := make(chan input.Action, 1), true
+		_ = withMoonlight(t.Context(), actions, func(session context.Context, covered func()) error {
+			actions <- input.Action{Kind: input.Back, Source: input.CEC}
+			for began := time.Now(); time.Since(began) < time.Duration(n%4000); { // no sleep is this short
+			}
+			covered()
+			select {
+			case <-session.Done():
+			case <-time.After(3 * time.Second):
+				ended = false
+			}
+			return session.Err()
+		})
+		if !ended {
+			t.Fatalf("Back did nothing in round %d", n)
+		}
+	}
+}
+
 // From the start page and from a category the way back stays the same too.
 func TestHomeDuringAGameKeepsTheWayBack(t *testing.T) {
 	t.Run("recently played", func(t *testing.T) {
@@ -288,9 +342,7 @@ func TestHomeDuringAGameKeepsTheWayBack(t *testing.T) {
 		r.tap(input.Right)
 		id := (*f.list)[1].ID
 		r.playAndGoHome(s, "launch "+id+" auto ")
-		r.rest()
-		r.sendAt(time.Now(), input.Back)
-		r.rest()
+		r.leavePage()
 		r.finishAll()
 	})
 	t.Run("category", func(t *testing.T) {
@@ -303,8 +355,7 @@ func TestHomeDuringAGameKeepsTheWayBack(t *testing.T) {
 		r := startShelf(t, f.shelfFixture, shelfOptions{root: library.browse("gba")})
 		r.rest()
 		r.playAndGoHome(s, "launch all0 auto ")
-		r.sendAt(time.Now(), input.Back)
-		r.rest()
+		r.leavePage()
 		r.selects("all0")
 		r.finishAll()
 	})
@@ -321,12 +372,20 @@ func TestHomeDuringAGameKeepsTheWayBack(t *testing.T) {
 		r.rest()
 		r.tap(input.Right)
 		r.playAndGoHome(s, "")
-		r.sendAt(time.Now(), input.Back)
-		r.rest()
+		r.leavePage()
 		r.ok()
 		r.startCard(inGame) // the same match still has the focus
 		r.finishAll()
 	})
+}
+
+// leavePage goes back and waits until the page of the game is gone. A key from
+// before that does not count on the page below it.
+func (r eventRun) leavePage() {
+	r.t.Helper()
+	r.sendAt(time.Now(), input.Back)
+	waitFor(r.t, "the page below", func() bool { return !r.detailed(inGame) })
+	r.rest()
 }
 
 // playAndGoHome opens the game with the focus, starts it and presses Home.

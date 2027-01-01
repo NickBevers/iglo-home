@@ -31,8 +31,9 @@ type diagnosis struct {
 	host  string        // as Moonlight got it, for the line that names it
 	line  [1 << 10]byte // the start of a line, the rest does not matter
 	used  int
-	video bool  // a picture came
+	video bool  // a packet of the picture came
 	ended bool  // by the player or by the host
+	quits bool  // the host said that it ends
 	cause error // the first failure before that
 	stuck bool  // the connection gave up while it started, whatever the picture does
 	lost  bool  // the connection broke after the picture
@@ -62,7 +63,6 @@ var (
 	inputStarts = []byte("Starting input stream...") // Connection.c, the last step before the host sends
 	firstVideo  = []byte("Received first video packet")
 	terminated  = []byte("Connection terminated: ")
-	normalEnd   = []byte("Connection terminated: 0")
 	hostEnded   = []byte("Server notified termination reason")
 	playerEnded = [][]byte{[]byte("Quit event received"), []byte("Detected quit gamepad button combo")}
 	seeks       = []byte("Failed to connect to ")
@@ -145,32 +145,26 @@ func (d *diagnosis) read(line []byte) {
 			return
 		}
 	}
+	d.quits = d.quits || bytes.Contains(line, hostEnded)
+	d.ended = d.ended || d.quits && d.video
+	if at := bytes.Index(line, terminated); at >= 0 {
+		d.terminate(string(line[at+len(terminated):]))
+		return
+	}
 	if d.cause != nil {
 		return // the first reason counts, what follows comes from it
 	}
 	for _, end := range playerEnded {
 		d.ended = d.ended || bytes.Contains(line, end)
 	}
-	if d.video {
-		d.ended = d.ended || bytes.Contains(line, hostEnded)
-		if at := bytes.Index(line, terminated); at >= 0 && !bytes.HasPrefix(line[at:], normalEnd) {
-			d.lost = d.lost || !d.ended
-			call(d.failed)
-		} else if bytes.Contains(line, noDecoder) {
-			call(d.failed)
-		}
+	if d.video && bytes.Contains(line, noDecoder) {
+		call(d.failed)
 	}
 	if d.video || d.ended {
 		return
 	}
 	if d.waits != nil {
 		d.pairs(line)
-	}
-	if at := bytes.Index(line, terminated); at >= 0 {
-		if !bytes.HasPrefix(line[at:], normalEnd) {
-			d.fail(ErrNoPicture)
-		}
-		return
 	}
 	// Other programs have a line that begins like this one.
 	if at := bytes.Index(line, seeks); at >= 0 && strings.HasPrefix(string(line[at+len(seeks):]), d.host) {
@@ -182,6 +176,26 @@ func (d *diagnosis) read(line []byte) {
 			d.fail(known.cause)
 			return
 		}
+	}
+}
+
+// terminate reads the code of a connection that ended. Every code but 0 opens a
+// window, and a packet that comes later does not close that.
+//
+// Checked on 2027-01-01 against Limelight.h, VideoStream.c and ControlStream.c of
+// Moonlight Qt v6.2.0. With -100 no packet came, and with -101 and -102 no whole
+// frame.
+func (d *diagnosis) terminate(code string) {
+	code, _, _ = strings.Cut(strings.TrimSpace(code), " ")
+	unseen := code == "-100" || code == "-101" || code == "-102"
+	switch {
+	case code == "0":
+	case !d.video && !d.ended, unseen && (d.quits || !d.ended):
+		d.stuck = true
+		d.fail(ErrNoPicture)
+	case d.video:
+		d.lost = d.lost || !d.ended
+		call(d.failed)
 	}
 }
 

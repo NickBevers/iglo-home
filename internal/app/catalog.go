@@ -1006,7 +1006,9 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 					return decorate([]image.Rectangle{pageScreen.Draw(c.frame, current().page.game.visit.stage, gamePageView())})
 				}})
 				if start.app == nil && errors.Is(err, games.ErrLost) {
-					err, current().said = nil, streamLost // that game did start
+					if err = display.Instead(err, nil); err == nil {
+						current().said = streamLost // that game did start
+					}
 				}
 				current().returned = start.app == nil && (err == nil || errors.Is(err, errToGame))
 				if start.app == nil {

@@ -100,6 +100,28 @@ func TestPairWaitsForASlowAnswer(t *testing.T) {
 	}
 }
 
+// The limit of the PIN and the last request can come together. Then the PIN was
+// in time.
+func TestPairInTheLastMoment(t *testing.T) {
+	for range 8 {
+		client := fakeClient(t, logged(pairBegins, pairWaits, pairPassed)+": > \"$0.logged\"\n"+stays, nil)
+		client.pairLimit, client.saveLimit = 10*time.Millisecond, 50*time.Millisecond
+		err := client.Pair(t.Context(), WolfHost, PairSteps{Waits: func(_ string, until time.Time) {
+			// The reader of the log may get no turn for a while.
+			for {
+				if _, err := os.Stat(client.options.Executable + ".logged"); err == nil && time.Now().After(until) {
+					break
+				}
+				time.Sleep(time.Millisecond)
+			}
+			time.Sleep(50 * time.Millisecond)
+		}, Over: func() {}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func nobody(string, time.Time) {}
 
 // The PIN is on the TV and in the command, and nowhere else.

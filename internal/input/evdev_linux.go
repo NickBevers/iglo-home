@@ -210,17 +210,12 @@ func (e *evdevInput) device() *device {
 }
 
 // due is when the Home button has been down for long enough.
-func (e *evdevInput) due() time.Time {
-	if e.dropped {
-		return time.Time{}
-	}
-	return e.home.due
-}
+func (e *evdevInput) due() time.Time { return e.home.due }
 
 // held waits for everything that the kernel still has. quiet says that there is
 // nothing to read.
 func (e *evdevInput) held(now time.Time, quiet bool) Action {
-	if e.dropped || e.behind && !quiet || !e.home.take(now) {
+	if e.behind && !quiet || !e.home.take(now) {
 		return Action{}
 	}
 	return Action{Kind: HomeHeld, Source: ControllerMode}
@@ -270,15 +265,14 @@ func (e *evdevInput) read(ctx context.Context, actions chan<- Action, _ int16) e
 		value := int32(binary.NativeEndian.Uint32(event[20:24]))
 		if kind == evSyn && code == synDropped {
 			e.dropped = true
+			e.home.end() // the button can have been up since, also if it is down now
 			continue
 		}
 		if e.dropped {
 			// The kernel requires discarding events through SYN_REPORT and
 			// querying current state. Re-sync does not replay held buttons.
 			if kind == evSyn && code == synReport {
-				if e.syncState(); !bit(e.keys[:], btnMode) {
-					e.home.end()
-				}
+				e.syncState()
 				e.dropped = false
 			}
 			continue
