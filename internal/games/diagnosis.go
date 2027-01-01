@@ -33,7 +33,7 @@ type diagnosis struct {
 	used  int
 	video bool  // a packet of the picture came
 	ended bool  // by the player or by the host
-	quits bool  // the host said that it ends
+	quits bool  // the host said that it ends, and not for an error
 	cause error // the first failure before that
 	stuck bool  // the connection gave up while it started, whatever the picture does
 	lost  bool  // the connection broke after the picture
@@ -64,7 +64,7 @@ var (
 	inputStarts = []byte("Starting input stream...") // Connection.c, the last step before the host sends
 	firstVideo  = []byte("Received first video packet")
 	terminated  = []byte("Connection terminated: ")
-	hostEnded   = []byte("Server notified termination reason")
+	hostEnded   = []byte("Server notified termination reason: ")
 	modeSet     = []byte("CRTC size after modesetting: ") // drm.cpp, after the first buffer of SDL
 	playerEnded = [][]byte{[]byte("Quit event received"), []byte("Detected quit gamepad button combo")}
 	seeks       = []byte("Failed to connect to ")
@@ -150,7 +150,9 @@ func (d *diagnosis) read(line []byte) {
 	if bytes.Contains(line, modeSet) {
 		call(d.taken)
 	}
-	d.quits = d.quits || bytes.Contains(line, hostEnded)
+	if at := bytes.Index(line, hostEnded); at >= 0 {
+		d.quits = d.quits || intended(string(line[at+len(hostEnded):]))
+	}
 	d.ended = d.ended || d.quits && d.video
 	if at := bytes.Index(line, terminated); at >= 0 {
 		d.terminate(string(line[at+len(terminated):]))
@@ -182,6 +184,16 @@ func (d *diagnosis) read(line []byte) {
 			return
 		}
 	}
+}
+
+// intended reports whether the host ends the stream without an error. Moonlight
+// takes only these two for that, one for each form of the message. Others, such
+// as 0x800e9403 for a frame that the host cannot convert, are failures.
+//
+// Checked on 2027-01-01 in ControlStream.c of Moonlight Qt v6.2.0.
+func intended(reason string) bool {
+	reason = strings.TrimSpace(reason)
+	return reason == "0x80030023" || reason == "0x0100"
 }
 
 // terminate reads the code of a connection that ended. Every code but 0 opens a

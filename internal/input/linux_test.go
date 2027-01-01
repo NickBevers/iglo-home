@@ -229,7 +229,7 @@ func TestCECAcceleratesOnlySustainedVerticalHolds(t *testing.T) {
 // pad is a controller behind a pipe.
 type pad struct {
 	t    *testing.T
-	in   int
+	in   int // -1 once unplugged
 	evt  *evdevInput
 	last time.Time // of any action
 }
@@ -250,7 +250,13 @@ func pads(t *testing.T, names ...string) (map[string]*pad, map[string]*device, f
 		}
 		e := &evdevInput{fd: fds[0]}
 		all[name], devices[name] = &pad{t: t, in: fds[1], evt: e}, e.device()
+		t.Cleanup(all[name].unplug)
 	}
+	t.Cleanup(func() {
+		for _, d := range devices { // readDevices closes the ones it drops
+			_ = unix.Close(d.fd)
+		}
+	})
 	return all, devices, func(wait time.Duration) []Action {
 		t.Helper()
 		actions := make(chan Action, 100)
@@ -287,6 +293,15 @@ func (p *pad) send(events ...[3]int) {
 	}
 	if _, err := unix.Write(p.in, data); err != nil {
 		p.t.Fatal(err)
+	}
+}
+
+// unplug closes the end of the controller once. Its number can belong to another
+// file after that.
+func (p *pad) unplug() {
+	if p.in >= 0 {
+		_ = unix.Close(p.in)
+		p.in = -1
 	}
 }
 
@@ -331,7 +346,7 @@ func TestHoldHomeEnds(t *testing.T) {
 			}
 			p.send(modeUp)
 		},
-		"unplugged":      func(p *pad) { _ = unix.Close(p.in) },
+		"unplugged":      (*pad).unplug,
 		"dropped events": func(p *pad) { p.send([3]int{evSyn, synDropped, 0}, [3]int{evSyn, synReport, 0}) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -371,7 +386,7 @@ func TestHoldHomeEndsBesideAnotherDevice(t *testing.T) {
 		want []Action
 	}{
 		"release":    {func(p *pad) { p.send(modeUp) }, nil},
-		"unplugged":  {func(p *pad) { _ = unix.Close(p.in) }, nil},
+		"unplugged":  {(*pad).unplug, nil},
 		"still down": {func(*pad) {}, []Action{heldHome}},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -36,6 +36,10 @@ func TestStreamTellsWhyNoPictureCame(t *testing.T) {
 		host  = "00:00:08 - SDL Info (0): Server notified termination reason: 0x0100"
 		zero  = "00:00:08 - SDL Error (0): Connection terminated: 0"
 		lost  = "00:00:08 - SDL Error (0): Connection terminated: -1"
+
+		closed    = "00:00:08 - SDL Info (0): Server notified termination reason: 0x80030023"
+		convert   = "00:00:08 - SDL Info (0): Server notified termination reason: 0x800e9403"
+		protected = "00:00:08 - SDL Info (0): Server notified termination reason: 0x800e9302"
 	)
 	for name, tc := range map[string]struct {
 		lines []string
@@ -65,6 +69,13 @@ func TestStreamTellsWhyNoPictureCame(t *testing.T) {
 		"host, late packet":    {[]string{host, video, lost}, 0, nil},
 		"host, packet, code":   {[]string{host, video, zero}, 1, nil},
 		"host, never a frame":  {[]string{host, video, "SDL Error (0): Connection terminated: -102"}, 0, ErrNoPicture},
+		"host, long form":      {[]string{video, closed, zero, quit}, 0, nil},
+		"host, long, packet":   {[]string{closed, video, zero}, 1, nil},
+		"host fails":           {[]string{convert, "SDL Error (0): Connection terminated: -104", quit}, 0, ErrNoPicture},
+		"host fails, packet":   {[]string{convert, video, "SDL Error (0): Connection terminated: -104", quit}, 0, ErrLost},
+		"protected, packet":    {[]string{protected, video, "SDL Error (0): Connection terminated: -103", quit}, 0, ErrLost},
+		"other, packet":        {[]string{"SDL Info (0): Server notified termination reason: 0x80030024", video, "SDL Error (0): Connection terminated: -2147287004", quit}, 0, ErrLost},
+		"host fails later":     {[]string{video, convert, "SDL Error (0): Connection terminated: -104", quit}, 0, ErrLost},
 		"never a frame":        {[]string{video, "SDL Error (0): Connection terminated: -101", quit}, 0, ErrNoPicture},
 		"unknown":              {[]string{"Something new went wrong"}, 0, nil},
 		"nothing":              {nil, 0, nil},
