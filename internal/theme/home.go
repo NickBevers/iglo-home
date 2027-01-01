@@ -1,5 +1,11 @@
 package theme
 
+import "time"
+
+// HomeRestFrame is how often the home screen looks whether its scene can move
+// again, while OLED care covers it.
+const HomeRestFrame = time.Second
+
 // The home screen. It shares the canvas and the text column of the Games pages.
 const (
 	HomeIconSize = 52

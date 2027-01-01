@@ -71,11 +71,14 @@ func TestUpdateMatchesAFullDraw(t *testing.T) {
 		{empty, home.Films}, {offline, FirstResume}, {offline, home.Settings},
 		{Content{}, home.Films}, {Content{Library: SignIn, Service: "Iglo Video"}, FirstResume}, {full, home.Games},
 	}
-	screen := newScreen(t)
+	// The second screen runs beside the first, so its scene has the same pose.
+	screen, other := newScreen(t), newScreen(t)
 	frame, want := image.NewRGBA(display.Bounds()), image.NewRGBA(display.Bounds())
+	spare := image.NewRGBA(display.Bounds())
 	visible := image.NewRGBA(display.Bounds())
 	now := start
 	screen.Draw(frame, states[0].content, states[0].focus, now, true)
+	other.Draw(spare, states[0].content, states[0].focus, now, true)
 	copy(visible.Pix, frame.Pix)
 	present := func(regions []image.Rectangle) {
 		for _, r := range regions {
@@ -89,9 +92,14 @@ func TestUpdateMatchesAFullDraw(t *testing.T) {
 		for range 20 {
 			now = now.Add(theme.EventFrame)
 			present(screen.Advance(frame, now))
+			other.Advance(spare, now)
 		}
 		present(screen.Update(frame, next.content, next.focus))
-		screen.Draw(want, next.content, next.focus, now, true)
+		if i%3 == 0 {
+			now = now.Add(time.Minute)
+			present([]image.Rectangle{screen.DrawClock(frame, now)})
+		}
+		other.Draw(want, next.content, next.focus, now, true)
 		if n := differing(visible, want); n > 0 {
 			t.Errorf("state %d differs from a full draw in %d pixels", i+1, n)
 		}
@@ -169,6 +177,21 @@ func TestLongTitleStaysUnderTheLineAbove(t *testing.T) {
 	for i := 3; i < len(frames[0].Pix); i += 4 {
 		if frames[0].Pix[i] != 0 && frames[1].Pix[i] != 0 {
 			t.Fatal("the title touches the line above")
+		}
+	}
+}
+
+func TestOnlyAnimationMovesTheScene(t *testing.T) {
+	for _, animated := range []bool{true, false} {
+		screen := newScreen(t)
+		frame, before := image.NewRGBA(display.Bounds()), image.NewRGBA(display.Bounds())
+		screen.Draw(frame, Content{}, home.Films, start, animated)
+		copy(before.Pix, frame.Pix)
+		for i := range 40 {
+			screen.Advance(frame, start.Add(time.Duration(i+1)*theme.EventFrame))
+		}
+		if moved := differing(before, frame) > 0; moved != animated {
+			t.Errorf("animation %v, moved %v", animated, moved)
 		}
 	}
 }

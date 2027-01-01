@@ -192,7 +192,11 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 	var tick <-chan time.Time
 	updateMotion := func() {
 		if look.animated {
-			motion.Reset(theme.EventFrame)
+			wait := theme.EventFrame
+			if idle != nil && !idle.AllowMotion() {
+				wait = theme.HomeRestFrame
+			}
+			motion.Reset(wait)
 			tick = motion.C
 		} else {
 			motion.Stop()
@@ -200,9 +204,16 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		}
 	}
 	updateMotion()
-	var notice bool
+	var notice string // stays over the hints until a key dismisses it
+	showNotice := func(message string) {
+		notice = message
+		shell.DrawNotice(frame, message)
+	}
 	var filmsData dashboardFilms
-	var pressed bool // the focus no longer moves on its own
+	focus := homeFocus{wanted: true}
+	goHome := func() {
+		view, focus.wanted = homeView(content), true
+	}
 	var filmsReady <-chan dashboardFilms
 	var musicReady <-chan homecards.Music
 	var cancelFilms, cancelMusic context.CancelFunc
@@ -241,6 +252,9 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		view.Section = content.ClampFocus(view.Section)
 		remember()
 		if damage := launcher.Update(frame, content, view.Section); len(damage) > 0 {
+			if notice != "" {
+				shell.DrawNotice(frame, notice) // new hints paint over it
+			}
 			return screen.Present(frame, damage...)
 		}
 		return nil
@@ -265,7 +279,8 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		case data := <-filmsReady:
 			filmsReady = nil
 			filmsData = data
-			if content.Library == data.library && slices.Equal(content.Resume, data.items) {
+			first := focus.arrives(len(data.items), len(actions))
+			if !first && content.Library == data.library && slices.Equal(content.Resume, data.items) {
 				continue
 			}
 			if index := view.Section - homecards.FirstResume; index >= 0 && index < len(content.Resume) {
@@ -279,11 +294,15 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				}
 			}
 			content.Library, content.Resume = data.library, data.items
-			if !pressed && len(data.items) > 0 {
+			from := view.Section
+			if first {
 				view.Section = homecards.FirstResume
 			}
 			if err := presentDashboardChange(); err != nil {
 				return err
+			}
+			if first && view.Section != from {
+				focus.moved = display.ShownAt(screen)
 			}
 		case data := <-musicReady:
 			musicReady = nil
@@ -313,15 +332,17 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if !ok {
 				return nil
 			}
-			pressed = true
 			if action.Kind == input.HomeHeld {
 				continue // only a game waits for it
+			}
+			focus.wanted = false
+			if focus.early(action) {
+				continue
 			}
 			if control != nil && mediaKey(action.Kind) {
 				if err := control(ctx, action.Kind); err != nil {
 					draw()
-					shell.DrawNotice(frame, err.Error())
-					notice = true
+					showNotice(err.Error())
 					if err := screen.Present(frame); err != nil {
 						return err
 					}
@@ -338,9 +359,9 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					return nil
 				}
 				draw()
-				notice = err != nil
-				if notice {
-					shell.DrawNotice(frame, "Could not play this file. Check the terminal.")
+				notice = ""
+				if err != nil {
+					showNotice("Could not play this file. Check the terminal.")
 				}
 				if err := screen.Present(frame); err != nil {
 					return err
@@ -364,12 +385,13 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 							return nil
 						}
 						if errors.Is(err, errReturnHome) {
-							view, err = homeView(content), nil
+							goHome()
+							err = nil
 						}
 						draw()
-						notice = err != nil
-						if notice {
-							shell.DrawNotice(frame, "Could not resume this title.")
+						notice = ""
+						if err != nil {
+							showNotice("Could not resume this title.")
 						}
 						if err := screen.Present(frame); err != nil {
 							return err
@@ -411,11 +433,11 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 					return err
 				}
 				if toHome {
-					view = homeView(content)
+					goHome()
 				}
 				refreshAfterCatalog()
 				updateMotion()
-				notice = false
+				notice = ""
 				draw()
 				if err := screen.Present(frame); err != nil {
 					return err
@@ -424,18 +446,23 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				continue
 			}
 			next := navigate(view, action.Kind, content)
+			if action.Kind == input.Home {
+				focus.wanted = true
+				refreshFilms()
+			}
 			if next.InPane {
 				toHome, err := openSettings(ctx, settings.General)
 				if err != nil {
 					return err
 				}
 				if toHome {
-					view = homeView(content)
+					goHome()
+					refreshFilms()
 				}
 				if ctx.Err() != nil {
 					return nil
 				}
-				notice = false
+				notice = ""
 				updateMotion()
 				clock.Reset(untilNextMinute(now()))
 				if err := screen.Present(frame, draw()); err != nil {
@@ -443,8 +470,8 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 				}
 				continue
 			}
-			if notice {
-				notice = false
+			if notice != "" {
+				notice = ""
 				view = next
 				if err := screen.Present(frame, draw()); err != nil {
 					return err
@@ -463,6 +490,28 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			}
 		}
 	}
+}
+
+// homeFocus moves the focus to the first title when an answer brings it: once
+// after the start and once after each Home, unless another key comes first.
+type homeFocus struct {
+	wanted bool
+	moved  time.Time // when the focus that moved on its own was on the screen
+}
+
+// arrives says that the focus belongs on the first of these titles. A key that
+// still waits was pressed for what has the focus now.
+func (f *homeFocus) arrives(titles, waiting int) bool {
+	if !f.wanted || titles == 0 || waiting > 0 {
+		return false
+	}
+	f.wanted = false
+	return true
+}
+
+// early says that an OK is older than the focus that it would act on.
+func (f *homeFocus) early(action input.Action) bool {
+	return action.Kind == input.OK && !action.At.IsZero() && action.At.Before(f.moved)
 }
 
 // homeView is where Home leads: the title to continue, or the first button.

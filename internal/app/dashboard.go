@@ -158,7 +158,7 @@ func dashboardFilmArt(ctx context.Context, client video.Catalog, item video.Item
 
 func loadDashboardMusic(ctx context.Context, client *music.Client) homecards.Music {
 	state, err := client.State(ctx)
-	if err != nil || state.Track == nil {
+	if err != nil || state.Track == nil || state.State == api.Stopped {
 		return homecards.Music{}
 	}
 	item := homecards.Music{

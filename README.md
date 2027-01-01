@@ -95,8 +95,8 @@ state directory.
 
 | Remote | Web view keyboard | What it does |
 | --- | --- | --- |
-| Left, Right | Left and right arrows | Move across app cards |
-| Up, Down | Up and down arrows | Reach Settings, return to the cards, or move through a list |
+| Left, Right | Left and right arrows | Move within a row on the home screen, or a list |
+| Up, Down | Up and down arrows | Move between the home buttons and the titles, or through a list |
 | OK | Enter | Open the selected app or row |
 | Back | Backspace, Escape | Return to the previous screen |
 | Home | Home | Go back to the start. During a game, go to the page of that game |
