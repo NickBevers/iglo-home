@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -264,6 +265,8 @@ func (c *Client) stream(ctx context.Context, host string, app App, picture displ
 	}
 	defer c.busy.Unlock()
 
+	taken := make(chan struct{})
+	picture.Taken = taken
 	handoff := c.options.Handoff
 	if c.options.StreamHandoff != nil {
 		handoff = func(run func() error) error {
@@ -272,7 +275,7 @@ func (c *Client) stream(ctx context.Context, host string, app App, picture displ
 	}
 	session, stop := context.WithCancel(ctx)
 	defer stop()
-	log := diagnosis{host: host, covered: picture.Covered}
+	log := diagnosis{host: host, covered: picture.Covered, taken: sync.OnceFunc(func() { close(taken) })}
 	var late, failed atomic.Bool
 	if c.options.DRM {
 		// Its window with the reason is nowhere to be seen, so nobody closes it.

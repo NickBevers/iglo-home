@@ -36,6 +36,10 @@ func TestStreamTellsWhyNoPictureCame(t *testing.T) {
 		host  = "00:00:08 - SDL Info (0): Server notified termination reason: 0x0100"
 		zero  = "00:00:08 - SDL Error (0): Connection terminated: 0"
 		lost  = "00:00:08 - SDL Error (0): Connection terminated: -1"
+
+		closed    = "00:00:08 - SDL Info (0): Server notified termination reason: 0x80030023"
+		convert   = "00:00:08 - SDL Info (0): Server notified termination reason: 0x800e9403"
+		protected = "00:00:08 - SDL Info (0): Server notified termination reason: 0x800e9302"
 	)
 	for name, tc := range map[string]struct {
 		lines []string
@@ -65,6 +69,13 @@ func TestStreamTellsWhyNoPictureCame(t *testing.T) {
 		"host, late packet":    {[]string{host, video, lost}, 0, nil},
 		"host, packet, code":   {[]string{host, video, zero}, 1, nil},
 		"host, never a frame":  {[]string{host, video, "SDL Error (0): Connection terminated: -102"}, 0, ErrNoPicture},
+		"host, long form":      {[]string{video, closed, zero, quit}, 0, nil},
+		"host, long, packet":   {[]string{closed, video, zero}, 1, nil},
+		"host fails":           {[]string{convert, "SDL Error (0): Connection terminated: -104", quit}, 0, ErrNoPicture},
+		"host fails, packet":   {[]string{convert, video, "SDL Error (0): Connection terminated: -104", quit}, 0, ErrLost},
+		"protected, packet":    {[]string{protected, video, "SDL Error (0): Connection terminated: -103", quit}, 0, ErrLost},
+		"other, packet":        {[]string{"SDL Info (0): Server notified termination reason: 0x80030024", video, "SDL Error (0): Connection terminated: -2147287004", quit}, 0, ErrLost},
+		"host fails later":     {[]string{video, convert, "SDL Error (0): Connection terminated: -104", quit}, 0, ErrLost},
 		"never a frame":        {[]string{video, "SDL Error (0): Connection terminated: -101", quit}, 0, ErrNoPicture},
 		"unknown":              {[]string{"Something new went wrong"}, 0, nil},
 		"nothing":              {nil, 0, nil},
@@ -194,6 +205,49 @@ func TestStreamThatNeverComes(t *testing.T) {
 			err := client.Play(t.Context(), App{Name: "Garden"}, display.Picture{Covered: func() { covered.Store(true) }})
 			if err != tc.want || covered.Load() != tc.covered {
 				t.Errorf("Play = %v, covered %v", err, covered.Load())
+			}
+		})
+	}
+}
+
+// The page may only go black when the stream has the screen, which is not at the
+// first packet. Moonlight can make its renderer a second time.
+func TestPictureIsTaken(t *testing.T) {
+	const video, mode = "00:00:03 - SDL Info (0): Received first video packet after 100 ms", "00:00:03 - SDL Info (0): CRTC size after modesetting: 1920x1080"
+	for name, tc := range map[string]struct {
+		lines []string
+		taken bool
+	}{
+		"mode set":      {[]string{video, mode}, true},
+		"set twice":     {[]string{video, mode, mode}, true},
+		"before packet": {[]string{mode, video}, true},
+		"only a packet": {[]string{video}, false},
+		"nothing":       {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := fakeClient(t, logged(tc.lines...), nil)
+			client.options.StreamHandoff = func(picture display.Picture, run func() error) error {
+				select {
+				case <-picture.Taken:
+					t.Error("taken before the start")
+				default:
+				}
+				err := run()
+				taken := false
+				select {
+				case <-picture.Taken:
+					taken = true
+				default:
+				}
+				if taken != tc.taken {
+					t.Errorf("taken %v", taken)
+				}
+				return err
+			}
+			for _, play := range []func(context.Context, App, display.Picture) error{client.Play, client.PlayGame} {
+				if err := play(t.Context(), App{Name: "Garden"}, display.Picture{}); err != nil {
+					t.Error(err)
+				}
 			}
 		})
 	}
