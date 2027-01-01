@@ -59,6 +59,9 @@ type Picture struct {
 	// Covered runs once the other program shows its own picture, or when nobody
 	// can tell any more. It may be nil.
 	Covered func()
+	// Taken closes once the other program has set its own mode, and the page is
+	// off the screen. It may be nil.
+	Taken <-chan struct{}
 }
 
 // WithPicture is WithRelease for a page that stays, without a flash at the end.
@@ -72,11 +75,38 @@ func WithPicture(screen Display, picture Picture, run func() error) error {
 	changed := picture.Back(false)
 	return WithLoadingFrame(output, last, SDR, func() error {
 		output.PresentHidden(picture.Frame, changed...)
-		err := run()
+		err := clearTaken(output, picture.Taken, run)
 		// The hidden buffer takes the time before Acquire shows it.
 		output.PresentHidden(picture.Frame, picture.Back(true)...)
 		return err
 	})
+}
+
+// clearTaken blacks out the page that gave the screen away once it is taken.
+//
+// At its end Moonlight puts the plane of the menu back with the size it had in
+// the mode of the menu (restorePlane in drm.h). SDL then fails to put that mode
+// back, because the buffer is smaller than it ("Could not restore CRTC"). In the
+// smaller mode of the stream the screen would show the top left of the page.
+// Checked on 2027-01-01 in Moonlight Qt v6.2.0 and its SDL.
+//
+// The clearing ends before this returns, so it never meets Acquire or a later
+// page.
+func clearTaken(output LoadingDisplay, taken <-chan struct{}, run func() error) error {
+	ended, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case <-taken:
+			output.UpdateReleasedFrame(nil)
+		case <-ended:
+		}
+	}()
+	defer func() {
+		close(ended)
+		<-done
+	}()
+	return run()
 }
 
 // WithRelease gives run exclusive use of the screen and takes it back when

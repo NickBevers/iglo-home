@@ -199,6 +199,49 @@ func TestStreamThatNeverComes(t *testing.T) {
 	}
 }
 
+// The page may only go black when the stream has the screen, which is not at the
+// first packet. Moonlight can make its renderer a second time.
+func TestPictureIsTaken(t *testing.T) {
+	const video, mode = "00:00:03 - SDL Info (0): Received first video packet after 100 ms", "00:00:03 - SDL Info (0): CRTC size after modesetting: 1920x1080"
+	for name, tc := range map[string]struct {
+		lines []string
+		taken bool
+	}{
+		"mode set":      {[]string{video, mode}, true},
+		"set twice":     {[]string{video, mode, mode}, true},
+		"before packet": {[]string{mode, video}, true},
+		"only a packet": {[]string{video}, false},
+		"nothing":       {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := fakeClient(t, logged(tc.lines...), nil)
+			client.options.StreamHandoff = func(picture display.Picture, run func() error) error {
+				select {
+				case <-picture.Taken:
+					t.Error("taken before the start")
+				default:
+				}
+				err := run()
+				taken := false
+				select {
+				case <-picture.Taken:
+					taken = true
+				default:
+				}
+				if taken != tc.taken {
+					t.Errorf("taken %v", taken)
+				}
+				return err
+			}
+			for _, play := range []func(context.Context, App, display.Picture) error{client.Play, client.PlayGame} {
+				if err := play(t.Context(), App{Name: "Garden"}, display.Picture{}); err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+}
+
 // Nobody sees the window in which Moonlight tells what went wrong, so nobody
 // presses its OK. The start limit is too long for these to pass by it.
 func TestUnseenWindowEnds(t *testing.T) {

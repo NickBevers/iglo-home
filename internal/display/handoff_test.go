@@ -5,13 +5,15 @@ import (
 	"image"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/NickBevers/iglo-home/internal/display"
 )
 
 type steps struct {
-	did    []string
-	refuse error
+	did     []string
+	refuse  error
+	cleared chan struct{}
 }
 
 func (s *steps) add(step string) error { s.did = append(s.did, step); return nil }
@@ -22,7 +24,12 @@ func (s *steps) Acquire() error                                { return s.add("a
 func (s *steps) ReleaseWithFrame(*image.RGBA) error {
 	return errors.Join(s.add("give away"), s.refuse)
 }
-func (s *steps) UpdateReleasedFrame(*image.RGBA)               {}
+func (s *steps) UpdateReleasedFrame(frame *image.RGBA) {
+	if frame == nil {
+		s.add("clear")
+		close(s.cleared)
+	}
+}
 func (s *steps) PresentHidden(*image.RGBA, ...image.Rectangle) { s.add("hidden") }
 
 // The page to come back to is drawn before the screen is given away, goes only
@@ -48,6 +55,44 @@ func TestPictureIsReadyBeforeTheScreenReturns(t *testing.T) {
 				return nil
 			}}, func() error { s.add("run"); return tc.run })
 			if (err != nil) != (tc.refuse != nil || tc.run != nil) || !slices.Equal(s.did, tc.want) {
+				t.Errorf("%v, %q", err, s.did)
+			}
+		})
+	}
+}
+
+// The page goes black once the other program has the screen, and never while or
+// after the menu takes it back.
+func TestTakenPageIsCleared(t *testing.T) {
+	for name, tc := range map[string]struct {
+		taken bool
+		want  []string
+	}{
+		"taken": {true, []string{"give away", "hidden", "run", "clear", "end", "hidden", "acquire"}},
+		"never": {false, []string{"give away", "hidden", "run", "end", "hidden", "acquire"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, taken := &steps{cleared: make(chan struct{})}, make(chan struct{})
+			err := display.WithPicture(s, display.Picture{
+				Frame: image.NewRGBA(display.Bounds()),
+				Back:  func(bool) []image.Rectangle { return nil },
+				Taken: taken,
+			}, func() error {
+				s.add("run")
+				if tc.taken {
+					close(taken)
+					select {
+					case <-s.cleared:
+					case <-time.After(10 * time.Second):
+						t.Error("the page stays")
+					}
+				}
+				return s.add("end")
+			})
+			if !tc.taken {
+				close(taken) // too late for this page
+			}
+			if err != nil || !slices.Equal(s.did, tc.want) {
 				t.Errorf("%v, %q", err, s.did)
 			}
 		})

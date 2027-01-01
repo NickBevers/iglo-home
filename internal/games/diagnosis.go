@@ -46,6 +46,7 @@ type diagnosis struct {
 
 	// They run from Write and may be nil.
 	covered func() // at the first picture
+	taken   func() // the screen has the mode of the stream, perhaps more than once
 	failed  func() // Moonlight may now wait for an OK, perhaps more than once
 	waits   func() // the host waits for the PIN
 	passed  func() // the PIN was right, and the last request is on its way
@@ -64,6 +65,7 @@ var (
 	firstVideo  = []byte("Received first video packet")
 	terminated  = []byte("Connection terminated: ")
 	hostEnded   = []byte("Server notified termination reason")
+	modeSet     = []byte("CRTC size after modesetting: ") // drm.cpp, after the first buffer of SDL
 	playerEnded = [][]byte{[]byte("Quit event received"), []byte("Detected quit gamepad button combo")}
 	seeks       = []byte("Failed to connect to ")
 	noDecoder   = []byte("Unable to initialize video decoder")
@@ -144,6 +146,9 @@ func (d *diagnosis) read(line []byte) {
 			d.fail(ErrNoPicture)
 			return
 		}
+	}
+	if bytes.Contains(line, modeSet) {
+		call(d.taken)
 	}
 	d.quits = d.quits || bytes.Contains(line, hostEnded)
 	d.ended = d.ended || d.quits && d.video
