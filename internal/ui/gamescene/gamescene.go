@@ -23,6 +23,7 @@ const (
 	Terraces               // Super Nintendo
 	Skyline                // Nintendo Entertainment System
 	Lanterns               // Famicom Disk System
+	Theatre                // Nintendo 3DS
 	Igloo                  // search, errors and unknown consoles
 	Ridge                  // Wolf apps and pairing with Wolf
 	Places
@@ -49,6 +50,8 @@ func PlaceOf(system string) Place {
 		return Skyline
 	case "fds":
 		return Lanterns
+	case "3ds":
+		return Theatre
 	}
 	return Igloo
 }

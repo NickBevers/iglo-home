@@ -66,7 +66,7 @@ func TestSamplingTakesNoMemory(t *testing.T) {
 }
 
 func TestRecolorKeepsLightness(t *testing.T) {
-	for n, scene := range []theme.GameScene{theme.GameWindmill, theme.GameCanyon, theme.GameWaterfall, theme.GamePeaks, theme.GameHarbour, theme.GameBridge, theme.GameTerraces, theme.GameSkyline, theme.GameLanterns, theme.GameIgloo} {
+	for n, scene := range []theme.GameScene{theme.GameWindmill, theme.GameCanyon, theme.GameWaterfall, theme.GamePeaks, theme.GameHarbour, theme.GameBridge, theme.GameTerraces, theme.GameSkyline, theme.GameLanterns, theme.GameTheatre, theme.GameIgloo} {
 		for i := range 36 {
 			h := float64(i) * math.Pi / 18
 			for slot, ink := range Recolor(scene, Hues{Main: h, Second: h + 2}) {

@@ -38,6 +38,9 @@ const (
 	GameLanternSway = .0011
 	GameLanternGlow = .0017
 
+	// Radians a millisecond, for the layers of the paper theatre.
+	GameSwellSlide = .0002
+
 	// The text ends at GameTextEnd. A grid page lifts the scene and ends it
 	// above the tiles.
 	GameTextEnd   = 236
@@ -229,6 +232,12 @@ var (
 		Inks: GamePalette{GameAccent: hex(0xffcb3d), GameSkyTop: hex(0x0a1420), GameSkyHigh: hex(0x1d3a4c), GameSkyLow: hex(0x4d6a74), GameSkyEdge: hex(0xd9a98a),
 			GameSun: hex(0xfff0d2), GameFar: hex(0x2b4350), GameNear: hex(0x4a3434), GameDark: hex(0x15141c), GameMid: hex(0x4f4a4c), GameLit: hex(0x8fa3a6),
 			GameGround: hex(0x1c2830), GameDepth: hex(0x0d141c), GameOwn: hex(0xffc874), GameOwn + 1: hex(0xe2482c), GameOwn + 2: hex(0xff9d45), GameOwn + 3: hex(0x24506a), GameOwn + 4: hex(0x59301f), GameOwn + 5: hex(0x24303c), GameOwn + 6: hex(0x2c3038), GameOwn + 7: hex(0xc23a24)}}
+	// Dark, mid and lit are the curtains, far and near two hills. Own slots: four
+	// layers of the sea from back to front, white paper, its folded side, gold.
+	GameTheatre = GameScene{Main: GameSkyHigh, Second: GameMid, Light: slots(GameSkyEdge, GameSun, GameDark, GameMid, GameLit, GameOwn+4, GameOwn+5, GameOwn+6),
+		Inks: GamePalette{GameAccent: hex(0x7cf0dc), GameSkyTop: hex(0x08222c), GameSkyHigh: hex(0x1c6a70), GameSkyLow: hex(0x6cc0aa), GameSkyEdge: hex(0xf3e0a8),
+			GameSun: hex(0xfff6dc), GameFar: hex(0x52a596), GameNear: hex(0x2f8080), GameDark: hex(0x2c0b18), GameMid: hex(0xa8303c), GameLit: hex(0xf0705c),
+			GameGround: hex(0x3a2230), GameDepth: hex(0x140c16), GameOwn: hex(0x58b4b0), GameOwn + 1: hex(0x35919a), GameOwn + 2: hex(0x1f6a7c), GameOwn + 3: hex(0x12465c), GameOwn + 4: hex(0xfdf3e0), GameOwn + 5: hex(0xd9b8a0), GameOwn + 6: hex(0xe6b25a)}}
 	// Dark, mid and lit are the pines and the snow. Own slots: two colours of
 	// the northern lights, shaded snow, brick, two of the warm door.
 	GameIgloo = GameScene{Main: GameSkyHigh, Second: GameOwn + 4, Light: slots(GameAccent, GameOwn+4, GameOwn+5),
