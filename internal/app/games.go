@@ -48,7 +48,8 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, run func(se
 	defer cancel()
 	finished := make(chan error, 1)
 	// Back ends Moonlight until there is a picture. After that it can be a key of
-	// the game.
+	// the game, but not on the TV remote. Some TVs keep Home of that for
+	// themselves, so there Back does what Home does.
 	var covered atomic.Bool
 	go func() { finished <- run(session, func() { covered.Store(true) }) }()
 	home := false
@@ -75,11 +76,9 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, run func(se
 				actions = nil
 				ending = true
 				cancel()
-			case action.Kind == input.Home && action.Source == input.ControllerMode:
-				// Guide presses during a stream must not end the game.
-			case action.Kind == input.Home:
+			case leavesGame(action), action.Kind == input.Back && action.Source == input.CEC && covered.Load():
 				if !ending {
-					log.Printf("Games: Home requested, input %s", action.Source)
+					log.Printf("Games: Home requested, key %s, input %s", action.Kind, action.Source)
 				}
 				home, ending = true, true
 				cancel()
@@ -92,6 +91,12 @@ func withMoonlight(ctx context.Context, actions <-chan input.Action, run func(se
 			}
 		}
 	}
+}
+
+// leavesGame is Home during a game or its start. A short press on a controller
+// must not end a game, so there the button has to be held.
+func leavesGame(action input.Action) bool {
+	return action.Kind == input.HomeHeld || action.Kind == input.Home && action.Source != input.ControllerMode
 }
 
 func gameSessionResult(err, sessionErr error) string {

@@ -146,7 +146,7 @@ func TestWolfAppKeepsItsPlace(t *testing.T) {
 	r.tap(input.Right)
 	r.wait("Steam")
 	page := r.screen.Snapshot(image.Rect(0, theme.EventMetaY, theme.Width, theme.Height))
-	for n, key := range []input.Action{{Kind: input.Home}, {Kind: input.Stop}} {
+	for n, key := range []input.Action{{Kind: input.Home}, {Kind: input.Stop}, {Kind: input.HomeHeld, Source: input.ControllerMode}} {
 		r.ok()
 		waitFor(t, "the stream", func() bool { return r.count("stream") == n+1 })
 		r.actions <- input.Action{Kind: input.Home, Source: input.ControllerMode}

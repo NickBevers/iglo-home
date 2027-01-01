@@ -64,6 +64,7 @@ func TestRunPresentsEachMove(t *testing.T) {
 		{"General opens on the sidebar", nil, settings.View{}, false},
 		{"Appearance toggle saves", []input.Kind{input.Right, input.OK, input.OK}, settings.View{Page: settings.Appearance, InContent: true}, true},
 		{"focus moves without selecting", []input.Kind{input.Down}, settings.View{Focus: settings.Films}, false},
+		{"a held Home does nothing", []input.Kind{input.Down, input.HomeHeld}, settings.View{Focus: settings.Films}, false},
 		{"Games shows its service status", []input.Kind{input.Down, input.Down, input.Down, input.OK, input.Right}, settings.View{Selected: settings.Games, Focus: settings.Games}, false},
 		{"Remote is under General", []input.Kind{input.Right, input.Down, input.Down, input.OK}, settings.View{Page: settings.Remote, InContent: true, EntryRow: 2}, false},
 		{"Back returns to the selected General item", []input.Kind{input.Right, input.Down, input.OK, input.Back}, settings.View{InContent: true, ContentRow: 1, EntryRow: 1}, false},

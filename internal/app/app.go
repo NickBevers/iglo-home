@@ -319,6 +319,9 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 			if !ok {
 				return nil
 			}
+			if action.Kind == input.HomeHeld {
+				continue // only a game waits for it
+			}
 			if control != nil && mediaKey(action.Kind) {
 				if err := control(ctx, action.Kind); err != nil {
 					draw()

@@ -548,6 +548,7 @@ func keys(view *View) []hints.Hint {
 	} else if view.Words != nil && len(view.Items) > 0 {
 		below.Action = view.Items[0].Name
 	}
+	onPad := hints.Hint{Key: "Hold Home", Action: "On a controller"}
 	switch {
 	case view.Header == AtSettings:
 		return []hints.Hint{{Key: "OK", Action: "Settings"}, {Key: "Right", Action: "Home"}, below, back}
@@ -556,9 +557,9 @@ func keys(view *View) []hints.Hint {
 	case view.Header == AtHome:
 		return []hints.Hint{{Key: "OK", Action: "Home"}, below, back}
 	case view.Starting == Handover && view.Apps:
-		return []hints.Hint{{Key: "Home on the remote", Action: "Stop the app"}}
+		return []hints.Hint{{Key: "Back on the remote", Action: "Stop the app"}, onPad}
 	case view.Starting == Handover:
-		return []hints.Hint{{Key: "Home on the remote", Action: "Stop the game"}}
+		return []hints.Hint{{Key: "Back on the remote", Action: "Stop the game"}, onPad}
 	case view.Starting == Returned:
 		return []hints.Hint{back}
 	case view.Starting != NotStarting:

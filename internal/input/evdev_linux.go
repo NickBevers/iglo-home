@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/unix"
@@ -41,6 +42,7 @@ const (
 	dpadDown   = 0x221
 	dpadLeft   = 0x222
 	dpadRight  = 0x223
+	btnMode    = 0x13c
 )
 
 var errNotInput = errors.New("device has no supported input controls")
@@ -84,7 +86,7 @@ var evdevBindings = map[uint16]evdevBinding{
 	0x131:     {action: Back}, // BTN_EAST
 	0x13a:     {action: Back}, // BTN_SELECT
 	0x13b:     {action: Menu}, // BTN_START
-	0x13c:     {action: Home}, // BTN_MODE
+	btnMode:   {action: Home},
 	dpadUp:    {action: Up},
 	dpadDown:  {action: Down},
 	dpadLeft:  {action: Left},
@@ -154,6 +156,8 @@ type evdevInput struct {
 	dropped   bool
 	hasHat    [2]bool
 	hatValues [2]int32
+	home      homeHold
+	behind    bool // more events wait, and one can be the release
 }
 
 func openEvdev(path string, ignoreCEC bool) (_ *device, err error) {
@@ -198,7 +202,28 @@ func openEvdev(path string, ignoreCEC bool) (_ *device, err error) {
 		return nil, errNotInput
 	}
 	e.syncState()
-	return &device{fd: fd, events: unix.POLLIN, receive: e.read}, nil
+	return e.device(), nil
+}
+
+func (e *evdevInput) device() *device {
+	return &device{fd: e.fd, events: unix.POLLIN, receive: e.read, due: e.due, held: e.held}
+}
+
+// due is when the Home button has been down for long enough.
+func (e *evdevInput) due() time.Time {
+	if e.dropped {
+		return time.Time{}
+	}
+	return e.home.due
+}
+
+// held waits for everything that the kernel still has. quiet says that there is
+// nothing to read.
+func (e *evdevInput) held(now time.Time, quiet bool) Action {
+	if e.dropped || e.behind && !quiet || !e.home.take(now) {
+		return Action{}
+	}
+	return Action{Kind: HomeHeld, Source: ControllerMode}
 }
 
 func (e *evdevInput) syncState() {
@@ -225,6 +250,7 @@ func (e *evdevInput) read(ctx context.Context, actions chan<- Action, _ int16) e
 	// Limit one read so a busy device cannot starve the other input sources.
 	var data [evdevEventSize * 32]byte
 	n, err := unix.Read(e.fd, data[:])
+	e.behind = n == len(data)
 	if err == unix.EAGAIN || err == unix.EINTR {
 		return nil
 	}
@@ -250,13 +276,21 @@ func (e *evdevInput) read(ctx context.Context, actions chan<- Action, _ int16) e
 			// The kernel requires discarding events through SYN_REPORT and
 			// querying current state. Re-sync does not replay held buttons.
 			if kind == evSyn && code == synReport {
-				e.syncState()
+				if e.syncState(); !bit(e.keys[:], btnMode) {
+					e.home.end()
+				}
 				e.dropped = false
 			}
 			continue
 		}
 		switch kind {
 		case evKey:
+			// Linux repeats a key only for a device with EV_REP. xpad and the button
+			// page of HID do not set that. See input.c, hid-input.c and xpad.c of the
+			// Raspberry Pi kernel 6.18.71, checked 2027-01-01.
+			if code == btnMode {
+				e.home.key(value, time.Now())
+			}
 			sendAction(ctx, actions, e.key(code, value))
 		case evAbs:
 			sendAction(ctx, actions, e.hat(code, value))
@@ -284,7 +318,7 @@ func (e *evdevInput) key(code uint16, value int32) Action {
 	}
 	if binding.action != Text {
 		action := Action{Kind: binding.action, Repeat: value == 2}
-		if code == 0x13c {
+		if code == btnMode {
 			action.Source = ControllerMode
 		} else if action.Kind == Home || action.Kind == Stop {
 			action.Source = LinuxKey

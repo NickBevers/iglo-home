@@ -720,6 +720,8 @@ func TestGameBackWhilePreparing(t *testing.T) {
 		"stop":              {key: input.Action{Kind: input.Stop}},
 		"home":              {key: input.Action{Kind: input.Home}},
 		"controller button": {key: input.Action{Kind: input.Home, Source: input.ControllerMode}, starts: true},
+		"held home":         {key: input.Action{Kind: input.HomeHeld, Source: input.ControllerMode}},
+		"queued held home":  {key: input.Action{Kind: input.HomeHeld, Source: input.ControllerMode}, queued: true},
 		"queued back":       {key: input.Action{Kind: input.Back}, queued: true},
 		"queued home":       {key: input.Action{Kind: input.Home}, queued: true},
 	} {
@@ -752,7 +754,7 @@ func TestGameBackWhilePreparing(t *testing.T) {
 					waitFor(t, "the key to be read", func() bool { return len(r.actions) == 0 })
 				}
 				close(f.gate)
-				if test.key.Kind == input.Home && !test.starts {
+				if (test.key.Kind == input.Home || test.key.Kind == input.HomeHeld) && !test.starts {
 					r.left(true)
 				} else {
 					r.expect("checkpoints") // the page of the game again
@@ -766,15 +768,26 @@ func TestGameBackWhilePreparing(t *testing.T) {
 	}
 }
 
-// Once there is a picture, Back belongs to the game. Before that it ends it.
+// Once there is a picture, Back belongs to the game, except on the TV remote.
+// Before that it ends it.
 func TestGameBackWhileStreaming(t *testing.T) {
-	for name, covered := range map[string]bool{"picture": true, "no picture yet": false} {
+	for name, test := range map[string]struct {
+		covered bool
+		source  input.Source
+		stops   bool
+		leads   error
+	}{
+		"picture":                {covered: true},
+		"no picture yet":         {stops: true},
+		"remote, picture":        {covered: true, source: input.CEC, stops: true, leads: errToGame},
+		"remote, no picture yet": {source: input.CEC, stops: true},
+	} {
 		t.Run(name, func(t *testing.T) {
 			g := testGames(t, testExtras())
 			streaming, end := make(chan struct{}), make(chan struct{})
 			var stopped error
 			client, err := games.New(games.Options{Host: "wolf", Executable: "true", StreamHandoff: func(picture display.Picture, run func() error) error {
-				if covered {
+				if test.covered {
 					picture.Covered()
 				}
 				close(streaming)
@@ -790,11 +803,12 @@ func TestGameBackWhileStreaming(t *testing.T) {
 			done := make(chan error, 1)
 			go func() { done <- playNow(t.Context(), actions, plainStart(g, "g")) }()
 			<-streaming
-			actions <- input.Action{Kind: input.Back}
-			waitFor(t, "the key to be read", func() bool { return len(actions) == 0 })
+			actions <- input.Action{Kind: input.Back, Source: test.source}
+			actions <- input.Action{Kind: input.Back, Source: test.source, Repeat: true}
+			waitFor(t, "the keys to be read", func() bool { return len(actions) == 0 })
 			time.Sleep(20 * time.Millisecond)
 			close(end)
-			if err := <-done; err != nil || (stopped == nil) != covered {
+			if err := <-done; err != test.leads || (stopped != nil) != test.stops {
 				t.Fatal(err, stopped)
 			}
 		})

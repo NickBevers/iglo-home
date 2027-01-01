@@ -983,7 +983,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if stop {
 				launching = nil
 				game.done <- reply
-				if game.abandon(); key.Kind == input.Home {
+				if game.abandon(); leavesGame(key) {
 					return true, nil
 				}
 				if start.app == nil {
@@ -1611,7 +1611,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				start := launching.gameStart
 				launching.giveUp()
-				if launching = nil; action.Kind == input.Home {
+				if launching = nil; leavesGame(action) {
 					return true, nil
 				}
 				if start.app == nil {
@@ -1622,8 +1622,11 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				continue
 			}
-			if action.Kind == input.Home {
+			switch action.Kind {
+			case input.Home:
 				return true, nil
+			case input.HomeHeld:
+				continue // the short press before it did the work
 			}
 			if game := route.page.game; action.Kind == input.Stop && pending != nil && game != nil && game.Words != nil {
 				action.Kind = input.Back // it ends the wait for Wolf, and leaves the music alone

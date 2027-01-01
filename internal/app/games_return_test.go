@@ -116,6 +116,93 @@ func TestHomeDuringAGameGoesToItsPage(t *testing.T) {
 	}
 }
 
+// On a controller Home has to be held to end a game. On any page that does
+// nothing more than the short press before it.
+func TestHeldHome(t *testing.T) {
+	f := fullExtras()
+	g := testGames(t, f)
+	var s stream
+	g.client, s = longStream(t)
+	r := startVisit(t, f, f, visitOptions{games: &g})
+	r.page(input.OK)
+	r.expect("checkpoints")
+	r.startCard(inGame)
+	r.rest()
+	r.ok()
+	r.expect("launch g auto ")
+	assertReceived(t, s.began, "stream")
+	r.actions <- input.Action{Kind: input.Home, Source: input.ControllerMode}
+	r.quiet()
+	if len(s.ended) != 0 {
+		t.Fatal("a short press ended the game")
+	}
+	held := input.Action{Kind: input.HomeHeld, Source: input.ControllerMode}
+	r.actions <- held
+	assertReceived(t, s.ended, "stream")
+	r.expect("checkpoints")
+	r.startCard(inGame)
+	r.rest()
+	page := r.screen.Shown()
+	r.actions <- held // from a second controller
+	r.rest()
+	if r.screen.Shown() != page {
+		t.Error("the page was drawn again")
+	}
+	select {
+	case <-r.home:
+		t.Fatal("left the games")
+	default:
+	}
+	r.finishAll()
+}
+
+// Back on the TV remote ends a game once, also when it is held, and stays on the
+// page of that game.
+func TestBackOnTheRemoteDuringAGame(t *testing.T) {
+	f := fullExtras()
+	g := testGames(t, f)
+	path := filepath.Join(t.TempDir(), "moonlight-qt")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nexec sleep 30\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	began, ended := make(chan string, 1), make(chan string, 1)
+	var err error
+	g.client, err = games.New(games.Options{Host: "wolf", Executable: path, StreamHandoff: func(picture display.Picture, run func() error) error {
+		picture.Covered()
+		began <- "stream"
+		defer func() { ended <- "stream" }()
+		return run()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := startVisit(t, f, f, visitOptions{games: &g})
+	r.page(input.OK)
+	r.expect("checkpoints")
+	r.startCard(inGame)
+	r.rest()
+	r.ok()
+	r.expect("launch g auto ")
+	assertReceived(t, began, "stream")
+	r.actions <- input.Action{Kind: input.Back}
+	r.quiet()
+	if len(ended) != 0 {
+		t.Fatal("Back of a controller ended the game")
+	}
+	back := input.Action{Kind: input.Back, Source: input.CEC}
+	r.actions <- back
+	back.Repeat = true
+	r.actions <- back
+	assertReceived(t, ended, "stream")
+	r.expect("checkpoints")
+	r.startCard(inGame)
+	r.rest()
+	if !r.detailed(inGame) {
+		t.Error("left the page of the game")
+	}
+	r.finishAll()
+}
+
 // The page says calmly that a connection was lost, and nothing after a normal
 // end by the player or the host.
 func TestLostConnection(t *testing.T) {

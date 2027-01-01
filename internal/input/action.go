@@ -13,6 +13,7 @@ const (
 	OK        Kind = "ok"
 	Back      Kind = "back"
 	Home      Kind = "home"
+	HomeHeld  Kind = "home held" // follows the Home of a controller after a second
 	Menu      Kind = "menu"
 	PlayPause Kind = "play-pause"
 	Stop      Kind = "stop"

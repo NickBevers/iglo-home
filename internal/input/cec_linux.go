@@ -344,7 +344,7 @@ func (held *cecPress) press(code byte, timestamp uint64) Action {
 	}
 	*held = cecPress{code: code, pressed: true, seen: timestamp, started: timestamp}
 	action := Action{Kind: kind}
-	if kind == Home || kind == Stop {
+	if kind == Home || kind == Stop || kind == Back {
 		action.Source = CEC
 	}
 	return action

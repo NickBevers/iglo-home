@@ -98,7 +98,12 @@ state directory.
 | Up, Down | Up and down arrows | Reach Settings, return to the cards, or move through a list |
 | OK | Enter | Open the selected app or row |
 | Back | Backspace, Escape | Return to the previous screen |
-| Home | Home | Go back to the start |
+| Home | Home | Go back to the start. During a game, go to the page of that game |
+
+During a game, Back on the TV remote does the same as Home, because some TVs
+keep Home for themselves. Back on a controller or a keyboard belongs to the
+game. A short press of Home on a controller does nothing during a game. Hold
+it for one second instead.
 
 Jellyfin rows display posters or episode stills when available. Music rows
 show cover art when the music library provides it.
@@ -260,11 +265,12 @@ Gaming in Iglo-OS. To use a Moonlight executable outside your PATH, set
 the TV yet, the page lists the steps to pair it. Select **Show the PIN**
 and type the PIN in Iglo-OS Gaming within three minutes. The apps then
 show by themselves. Choose an app to start a 1080p60 HEVC
-stream. Use Moonlight’s quit shortcut or press Home on the remote to
-return to the list of apps. After a game, Home leads to the page of that
-game. If the connection is lost during a game, that page says so. The TV
-then asks the games service to close the game. Without a network that
-fails, and the game stays open on the host.
+stream. Use Moonlight’s quit shortcut or press Back or Home on the TV remote
+to return to the list of apps. On a controller, hold Home for one second.
+From a game, the same keys lead to the page of that game. If the connection
+is lost during a game, that page says so. The TV then asks the games service
+to close the game. Without a network that fails, and the game stays open on
+the host.
 
 To show just the console picker and search, pair the game server during
 setup and set `games.direct_host` to its address. Configure `games.url`,

@@ -121,11 +121,7 @@ func (s *gameStart) tell(err error) error {
 
 // endsStart says that a key gives up a game before Moonlight has the screen.
 func endsStart(action input.Action) bool {
-	// The controller mode button does not end a game, also before it starts.
-	if action.Kind == input.Home {
-		return action.Source != input.ControllerMode
-	}
-	return action.Kind == input.Back || action.Kind == input.Stop
+	return leavesGame(action) || action.Kind == input.Back || action.Kind == input.Stop
 }
 
 // cancelled takes the keys that wait, and gives the one that ends a start.
