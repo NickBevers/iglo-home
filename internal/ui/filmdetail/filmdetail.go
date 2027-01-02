@@ -109,7 +109,7 @@ func (s *Screen) Draw(dst *image.RGBA, state State, focus int, poster image.Imag
 	for _, area := range s.buttons(state, l.buttons) {
 		row = row.Union(area)
 	}
-	s.page.Show(backdrop, poster, theme.Height, []image.Rectangle{
+	s.page.Show(dst, state.Breadcrumb+"/"+state.Title, backdrop, poster, theme.Height, []image.Rectangle{
 		image.Rect(0, 0, theme.GameTextEnd*theme.EventScale, theme.Height), row, filmpage.HeaderArea(),
 	}, now, animated)
 	s.page.Paint(dst, dst.Rect)

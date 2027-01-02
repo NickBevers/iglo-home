@@ -96,17 +96,17 @@ func (p *SeriesPage) state(page browser.Page, layout Layout, focus int) (v serie
 }
 
 // show picks the background and says whether all of it changed.
-func (p *SeriesPage) show(page browser.Page, layout Layout) bool {
+func (p *SeriesPage) show(dst *image.RGBA, page browser.Page, layout Layout) bool {
 	series := layout.Series
 	backdrop, _ := page.Thumbnails[series.Backdrop].(*image.RGBA)
-	return p.canvas.Show(backdrop, page.Thumbnails[series.Poster], theme.FilmSeriesSeasonY, []image.Rectangle{
+	return p.canvas.Show(dst, page.Title, backdrop, page.Thumbnails[series.Poster], theme.FilmSeriesSeasonY, []image.Rectangle{
 		image.Rect(0, 0, theme.GameTextEnd*theme.EventScale, theme.Height), seriesButtons, filmpage.HeaderArea(),
 	}, p.Now, p.Animated)
 }
 
 // Draw replaces the whole screen.
 func (p *SeriesPage) Draw(dst *image.RGBA, page browser.Page, layout Layout, focus int) image.Rectangle {
-	p.show(page, layout)
+	p.show(dst, page, layout)
 	p.full(dst, p.state(page, layout, focus))
 	return dst.Rect
 }
@@ -124,7 +124,7 @@ func (p *SeriesPage) full(dst *image.RGBA, state seriesState) {
 // Update draws the parts that differ from what is on the screen. The regions
 // are valid until the next call.
 func (p *SeriesPage) Update(dst *image.RGBA, page browser.Page, layout Layout, focus int) []image.Rectangle {
-	full := p.show(page, layout)
+	full := p.show(dst, page, layout)
 	before, after := p.shown, p.state(page, layout, focus)
 	p.damage = p.damage[:0]
 	if full || !slices.Equal(before.crumbs, after.crumbs) {

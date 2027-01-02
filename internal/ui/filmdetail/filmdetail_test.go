@@ -162,3 +162,41 @@ func TestCancelledFadeGivesNothing(t *testing.T) {
 		t.Fatal("a cancelled fade finished")
 	}
 }
+
+// A page comes back from the player with other buttons and with artwork that is
+// new to it. Only the background may wait: OK already acts on the new buttons.
+func TestNewButtonsShowAtOnceWhileTheBackgroundFades(t *testing.T) {
+	stills := &gamescene.Stills{}
+	screen := func() *Screen {
+		canvas, err := filmpage.New(stills)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return New(canvas)
+	}
+	state := pages()["episode"]
+	before := state
+	before.Actions = before.Actions[:1]
+	red, blue := picture(color.RGBA{220, 60, 0, 255}), picture(color.RGBA{0, 90, 220, 255})
+	now := time.Unix(1_700_000_000, 0)
+	shown, full := image.NewRGBA(display.Bounds()), image.NewRGBA(display.Bounds())
+	page := screen()
+	page.Draw(shown, before, 0, red, nil, now, true)
+	page.Draw(shown, state, 0, blue, nil, now, true)
+	if !page.page.Fading() {
+		t.Fatal("late artwork does not fade")
+	}
+	stills.Settle(shown, shown.Rect)
+	// Another stills cache, so that this draw leaves the fade alone.
+	stills = &gamescene.Stills{}
+	screen().Draw(full, state, 0, blue, nil, now, true)
+	for _, area := range page.buttons(state, page.layout(state).buttons) {
+		for y := area.Min.Y + 20; y < area.Max.Y-20; y++ {
+			for x := area.Min.X + 20; x < area.Max.X-20; x++ {
+				if shown.RGBAAt(x, y) != full.RGBAAt(x, y) {
+					t.Fatalf("a button is not there yet at %d,%d", x, y)
+				}
+			}
+		}
+	}
+}

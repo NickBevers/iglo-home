@@ -56,6 +56,15 @@ type Stills struct {
 	paint   func(Look, *atomic.Bool) *Scene // for tests, paintScene when nil
 	// Beside runs the painter, in a goroutine when nil. A test can hold it.
 	Beside func(work func())
+	fading *fade // of the page's goroutine, nil until a scene is asked for
+}
+
+// room takes the memory of a fade, once.
+func (s *Stills) room() *fade {
+	if s.fading == nil {
+		s.fading = newFade()
+	}
+	return s.fading
 }
 
 // Get paints the scene here when it is not in the cache.
@@ -115,6 +124,7 @@ func (s *Stills) keep(scene *Scene) {
 // It stops the painter of another scene, also when this one is ready.
 func (s *Stills) Request(look Look) {
 	look = look.valid()
+	s.room() // here, so that no tick of a fade takes memory
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.find(look) != nil {

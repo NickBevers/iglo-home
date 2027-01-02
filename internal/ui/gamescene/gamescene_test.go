@@ -8,6 +8,7 @@ import (
 	"image/draw"
 	"math"
 	"runtime"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ type play struct {
 	now     time.Time
 	shelf   int
 	covered []image.Rectangle
-	bare    bool // the page draws nothing over the scene
+	before  *image.RGBA // the screen when the last fade began
 }
 
 func newPlay(look Look, animated bool) *play {
@@ -48,9 +49,6 @@ func newPlay(look Look, animated bool) *play {
 
 func (p *play) page(dst *image.RGBA) {
 	p.Paint(dst, dst.Rect)
-	if p.bare {
-		return
-	}
 	for _, area := range p.covered {
 		draw.Draw(dst, area, paper, image.Point{}, draw.Src)
 	}
@@ -184,10 +182,10 @@ func TestTicksStayInTheirRegions(t *testing.T) {
 
 func TestMoversDrawInsideTheirBox(t *testing.T) {
 	t.Parallel()
-	flags := new([width * height]uint8)
+	flags := new([width * height]bool)
 	veil := new([width * height]uint8)
 	for i := range flags {
-		flags[i], veil[i] = open|fresh, 255
+		flags[i], veil[i] = true, 255
 	}
 	for place := range Places {
 		for i, m := range places[place].move(&places[place].scene.Inks) {
@@ -195,7 +193,7 @@ func TestMoversDrawInsideTheirBox(t *testing.T) {
 				at := m.at(ms)
 				dst := image.NewRGBA(screen(at.box.Inset(-3)).Intersect(tv))
 				before := image.NewRGBA(dst.Rect)
-				m.draw(&pen{dst: dst, clip: dst.Rect, flags: flags, want: open | fresh, veil: veil}, at)
+				m.draw(&pen{dst: dst, clip: dst.Rect, open: flags, veil: veil}, at)
 				area := screen(at.box)
 				for y := dst.Rect.Min.Y; y < dst.Rect.Max.Y; y++ {
 					for x := dst.Rect.Min.X; x < dst.Rect.Max.X; x++ {
@@ -209,60 +207,6 @@ func TestMoversDrawInsideTheirBox(t *testing.T) {
 	}
 }
 
-func TestChangeOfScene(t *testing.T) {
-	from, to := LookOf(Canyon, Page), LookOf(Bridge, Page)
-	p := newPlay(from, true)
-	p.Stills.Get(to)
-	if p.Select(to, p.now, true) {
-		t.Fatal("the scene did not wait for the selection to rest")
-	}
-	for page := false; !page; {
-		_, page = p.tick()
-		if rested := p.now.Sub(start); page != (rested >= theme.GameRest) {
-			t.Fatalf("after %v: new page %v", rested, page)
-		}
-	}
-	p.page(p.dst)
-	began := p.now
-	before, again := image.NewRGBA(tv), image.NewRGBA(tv)
-	var most int
-	var longest time.Duration
-	for p.Changing() {
-		copy(before.Pix, p.dst.Pix)
-		from := time.Now()
-		regions, page := p.tick()
-		longest, most = max(longest, time.Since(from)), max(most, pixels(regions))
-		if page || len(regions) > theme.GameRegions || 16*pixels(regions) > theme.Width*theme.Height {
-			t.Fatalf("a step of the change has %d pixels in %d regions", pixels(regions), len(regions))
-		}
-		if count := strays(before, p.dst, regions); count > 0 {
-			t.Fatalf("a step changes %d pixels outside its regions", count)
-		}
-		if p.page(again); !bytes.Equal(again.Pix, p.dst.Pix) {
-			t.Fatal("a paint during the change gives another picture")
-		}
-	}
-	if took := p.now.Sub(began); took != theme.GameChange {
-		t.Error("the change took", took)
-	}
-	t.Logf("busiest tick: %d pixels, %v", most, longest)
-	still := p.now
-	for range 5 {
-		p.tick()
-	}
-	fresh := newPlay(to, true)
-	fresh.elapsed = p.elapsed
-	fresh.now, fresh.Stage.last = still, still
-	fresh.Stage.now.show(fresh.Stage.now.scene, fresh.moment())
-	// Postponed parts may still show their last pose, so compare the still only.
-	p.Stage.now.poses, fresh.Stage.now.poses = nil, nil
-	p.page(p.dst)
-	fresh.page(fresh.dst)
-	if !bytes.Equal(p.dst.Pix, fresh.dst.Pix) {
-		t.Error("the change did not end in the new scene")
-	}
-}
-
 func TestHeldKeyStartsNoChange(t *testing.T) {
 	p := newPlay(LookOf(Windmill, Page), true)
 	for i := range 40 {
@@ -270,104 +214,6 @@ func TestHeldKeyStartsNoChange(t *testing.T) {
 		if _, page := p.tick(); page {
 			t.Fatal("a change began while the selection moved")
 		}
-	}
-}
-
-func TestSelectionDuringAChange(t *testing.T) {
-	p := newPlay(LookOf(Windmill, Page), true)
-	looks := []Look{LookOf(Harbour, Page), LookOf(Igloo, Grid), LookOf(Peaks, Page)}
-	for _, look := range looks {
-		p.Stills.Get(look)
-		p.Select(look, p.now, true)
-		for range 5 {
-			if _, page := p.tick(); page {
-				p.page(p.dst)
-			}
-		}
-	}
-	for range 60 {
-		if _, page := p.tick(); page {
-			p.page(p.dst)
-		}
-	}
-	if p.Changing() || p.Stage.now.scene.look != looks[2] {
-		t.Error("the stage did not settle on the last selection")
-	}
-}
-
-// A new selection takes over from a change that did not end. The scene with most
-// of the screen stays behind the new one.
-func TestNewSelectionTakesOver(t *testing.T) {
-	from, to, other := LookOf(Windmill, Page), LookOf(Harbour, Page), LookOf(Peaks, Page)
-	for steps := range int(theme.GameChange / theme.GameChangeFrame) {
-		for _, next := range []Look{other, from} {
-			p := startChange(t, from, to)
-			for range steps {
-				p.tick()
-			}
-			// What a viewer sees most of counts, not how many runs have landed.
-			behind, shown, all := from, 0, 0
-			for _, flag := range p.flags {
-				if flag&open != 0 {
-					all++
-					shown += int(flag&fresh) / int(fresh)
-				}
-			}
-			if 2*shown >= all {
-				behind = to
-			}
-			p.Stills.Get(next)
-			last := p.now
-			p.Select(next, last, true)
-			for ticks := 0; p.Waiting(); ticks++ {
-				if ticks > 20 {
-					t.Fatalf("after %d steps the new scene does not come", steps)
-				}
-				_, page := p.tick()
-				if page {
-					p.page(p.dst)
-					if p.Changing() && p.Stage.old.scene.look != behind || p.Stage.now.scene.look != next || !p.Changing() && behind != next {
-						t.Fatalf("after %d steps the wrong scene stays", steps)
-					}
-				}
-				if !p.Changing() && p.Stage.now.scene.look != next {
-					t.Fatalf("after %d steps the old target ends first", steps)
-				}
-				p.same(t, "during the second change")
-			}
-			if took := p.now.Sub(last); took > 450*time.Millisecond {
-				t.Errorf("after %d steps the new scene took %v", steps, took)
-			}
-		}
-	}
-	// Back to the scene that comes in: the change goes on.
-	p := startChange(t, from, to)
-	p.tick()
-	p.Select(other, p.now, true)
-	p.Select(to, p.now, true)
-	for p.Changing() {
-		if _, page := p.tick(); page {
-			t.Fatal("the same change began again")
-		}
-	}
-	p.same(t, "after a tap there and back")
-}
-
-// Late ticks do not make the change longer than their own delay.
-func TestLateTicksEndInTime(t *testing.T) {
-	p := startChange(t, LookOf(Windmill, Page), LookOf(Bridge, Grid))
-	for range 3 {
-		if !p.Changing() {
-			t.Fatal("the change ended early")
-		}
-		p.now = p.now.Add(140 * time.Millisecond)
-		if regions, _ := p.Tick(p.dst, p.now); len(regions) > theme.GameRegions {
-			t.Fatal("too many regions", len(regions))
-		}
-		p.same(t, "after a late tick")
-	}
-	if p.Changing() {
-		t.Error("the change waits for more ticks")
 	}
 }
 
@@ -383,6 +229,9 @@ func TestWithoutAnimation(t *testing.T) {
 	if !p.Select(look, p.now, false) || p.Changing() || p.Stage.now.scene.look != look {
 		t.Fatal("the scene did not switch at once")
 	}
+	if p.Fade(p.dst, LookOf(Canyon, Page), p.now, false, true, nil); p.Changing() {
+		t.Fatal("something fades")
+	}
 	p.Select(LookOf(Canyon, Page), p.now.Add(time.Hour), false)
 	if p.page(p.dst); !bytes.Equal(first, p.dst.Pix) {
 		t.Error("the same scene stands in another way")
@@ -397,9 +246,7 @@ func TestTicksNeedNoMemory(t *testing.T) {
 			t.Errorf("place %d: %v allocations a tick", place, n)
 		}
 	}
-	p := newPlay(LookOf(Canyon, Page), true)
-	p.want = LookOf(Harbour, Page)
-	p.begin(p.Stills.Get(p.want))
+	p := startChange(t, LookOf(Canyon, Page), LookOf(Harbour, Page))
 	if n := testing.AllocsPerRun(5, func() { p.tick() }); n > 0 || !p.Changing() {
 		t.Errorf("%v allocations in a step of the change", n)
 	}
@@ -597,24 +444,151 @@ func TestNewAccentOnTheOldScene(t *testing.T) {
 	t.Logf("lowest contrast: %.3v", lowest)
 }
 
-// startChange stops at the tick where the change begins.
+// startChange stops at the tick where the change begins, with the new page
+// drawn and on its way to the display, as the app does it.
 func startChange(t *testing.T, from, to Look) *play {
 	t.Helper()
 	p := newPlay(from, true)
+	p.turn2(t, to)
+	return p
+}
+
+// turn2 selects another look and waits for its fade to begin.
+func (p *play) turn2(t *testing.T, to Look) {
+	t.Helper()
 	p.Stills.Get(to)
 	p.Select(to, p.now, true)
-	for range 10 {
+	p.before = image.NewRGBA(tv)
+	for range 20 {
+		copy(p.before.Pix, p.dst.Pix)
 		if _, page := p.tick(); page {
 			p.page(p.dst)
-			return p
+			p.Stills.Settle(p.dst)
+			return
 		}
 	}
 	t.Fatal("the change never began")
-	return nil
 }
 
-func TestLayoutDuringAChange(t *testing.T) {
-	t.Parallel()
+// full is the page as it draws itself, in another buffer.
+func (p *play) full() *image.RGBA {
+	again := image.NewRGBA(tv)
+	p.page(again)
+	return again
+}
+
+// finish ticks a fade to its end.
+func (p *play) finish(t *testing.T) {
+	t.Helper()
+	for n := 0; p.Changing(); n++ {
+		if n > 40 {
+			t.Fatal("the fade does not end")
+		}
+		p.tick()
+	}
+}
+
+// towards counts the channels that did not stay between what they were and
+// where they go.
+func towards(before, after, target *image.RGBA) (wrong int) {
+	for i, was := range before.Pix {
+		if is, goal := after.Pix[i], target.Pix[i]; is < min(was, goal) || is > max(was, goal) {
+			wrong++
+		}
+	}
+	return wrong
+}
+
+func TestFade(t *testing.T) {
+	for name, looks := range map[string][2]Look{
+		"another place":   {LookOf(Canyon, Page), LookOf(Bridge, Page)},
+		"other colours":   {LookOf(Canyon, Page), tinted(LookOf(Canyon, Page))},
+		"a grid of tiles": {LookOf(Windmill, Page), LookOf(Igloo, Grid)},
+	} {
+		from, to := looks[0], looks[1]
+		p := newPlay(from, true)
+		p.tick()
+		p.turn2(t, to)
+		if !bytes.Equal(p.before.Pix, p.dst.Pix) {
+			t.Fatalf("%s: the fade does not start at the old frame", name)
+		}
+		target, before := p.full(), image.NewRGBA(tv)
+		began, steps := p.now, 0
+		for ; p.Changing(); steps++ {
+			copy(before.Pix, p.dst.Pix)
+			regions, page := p.tick()
+			if page || len(regions) > theme.GameRegions || strays(before, p.dst, regions) > 0 {
+				t.Fatalf("%s: step %d leaves its regions", name, steps)
+			}
+			if wrong := towards(before, p.dst, target); wrong > 0 {
+				t.Fatalf("%s: step %d takes %d channels away from their new colour", name, steps, wrong)
+			}
+			for _, area := range append(slices.Clone(texts), image.Rect(0, shelf, theme.Width, theme.Height)) {
+				for y := area.Min.Y; y < area.Max.Y; y++ {
+					row := p.dst.Pix[p.dst.PixOffset(area.Min.X, y):p.dst.PixOffset(area.Max.X, y)]
+					if !bytes.Equal(row, target.Pix[target.PixOffset(area.Min.X, y):target.PixOffset(area.Max.X, y)]) {
+						t.Fatalf("%s: step %d changes text or a card", name, steps)
+					}
+				}
+			}
+		}
+		if took := p.now.Sub(began); took < theme.GameChange || took >= theme.GameChange+theme.GameChangeFrame || steps < 10 {
+			t.Errorf("%s: the fade took %v in %d steps", name, took, steps)
+		}
+		if !bytes.Equal(target.Pix, p.dst.Pix) {
+			t.Errorf("%s: the fade ends %d pixels away from a full draw", name, strays(target, p.dst, nil))
+		}
+	}
+}
+
+func tinted(look Look) Look {
+	look.Palette = artcolors.Recolor(look.Place.Scene(), artcolors.Hues{Main: 2, Second: 4})
+	return look
+}
+
+func TestNewChoiceHalfway(t *testing.T) {
+	from, to, other := LookOf(Windmill, Page), LookOf(Harbour, Page), LookOf(Peaks, Page)
+	for steps := range int(theme.GameChange / theme.GameChangeFrame) {
+		for _, next := range []Look{other, from} {
+			p := startChange(t, from, to)
+			for range steps {
+				p.tick()
+			}
+			p.Stills.Get(next)
+			chosen := p.now
+			p.Select(next, p.now, true)
+			before := image.NewRGBA(tv)
+			began := false
+			for n := 0; n < 10 && !began; n++ {
+				copy(before.Pix, p.dst.Pix)
+				_, began = p.tick()
+			}
+			if !began {
+				t.Fatal("the second fade never began")
+			}
+			// The first fade went on while the choice rested.
+			copy(before.Pix, p.dst.Pix)
+			p.page(p.dst)
+			p.Stills.Settle(p.dst)
+			if !bytes.Equal(before.Pix, p.dst.Pix) {
+				t.Fatalf("after %d steps the screen jumps by %d pixels", steps, strays(before, p.dst, nil))
+			}
+			p.finish(t)
+			p.same(t, "after the second fade")
+			if p.Look() != next {
+				t.Errorf("after %d steps another scene than the chosen one stays", steps)
+			}
+			// The rest, the fade, and a tick at each end that rounds up.
+			if took := p.now.Sub(chosen); took > theme.GameRest+theme.GameChange+2*theme.GameChangeFrame {
+				t.Errorf("after %d steps the chosen scene took %v", steps, took)
+			}
+		}
+	}
+}
+
+// A page draws during a fade as always. What it draws is there at once, the
+// background stays as far as it has come, and the end is a full draw.
+func TestPageDrawsDuringAFade(t *testing.T) {
 	cover := append([]image.Rectangle{image.Rect(1500, 190, 1760, 480)}, texts...)
 	for name, change := range map[string]func(p *play){
 		"higher shelf": func(p *play) { p.layout(200, nil) },
@@ -625,24 +599,31 @@ func TestLayoutDuringAChange(t *testing.T) {
 	} {
 		for _, after := range []int{0, 2, 5} {
 			p := startChange(t, LookOf(Windmill, Page), LookOf(Canyon, Page))
-			p.bare = true // cards leave gaps, so what lies under them counts too
-			p.page(p.dst)
 			for range after {
 				p.tick()
 			}
+			before := image.NewRGBA(tv)
+			copy(before.Pix, p.dst.Pix)
 			change(p)
-			p.same(t, name+" at once")
-			for n := 1; p.Changing(); n++ {
-				for _, region := range first(p.tick()) {
-					if region.Empty() {
-						t.Errorf("%s: an empty region", name)
-					}
+			p.Stills.Settle(p.dst)
+			for _, area := range p.covered {
+				if got := p.dst.RGBAAt(area.Min.X+5, area.Min.Y+5); got != paper.C {
+					t.Errorf("%s: a new card shows %v", name, got)
 				}
-				if n%2 == 0 {
-					p.same(t, name+" during the change")
-				}
-				if t.Failed() {
-					break
+			}
+			// A paint of the same layout changes nothing.
+			copy(before.Pix, p.dst.Pix)
+			p.page(p.dst)
+			p.Stills.Settle(p.dst)
+			if !bytes.Equal(before.Pix, p.dst.Pix) {
+				t.Errorf("%s after %d: a second paint changes %d pixels", name, after, strays(before, p.dst, nil))
+			}
+			target := p.full()
+			for p.Changing() {
+				copy(before.Pix, p.dst.Pix)
+				p.tick()
+				if wrong := towards(before, p.dst, target); wrong > 0 {
+					t.Fatalf("%s after %d: %d channels go the wrong way", name, after, wrong)
 				}
 			}
 			p.same(t, name+" at the end")
@@ -653,8 +634,6 @@ func TestLayoutDuringAChange(t *testing.T) {
 		}
 	}
 }
-
-func first(regions []image.Rectangle, _ bool) []image.Rectangle { return regions }
 
 func TestOddClock(t *testing.T) {
 	t.Parallel()
@@ -679,15 +658,7 @@ func TestOddClock(t *testing.T) {
 		p = startChange(t, LookOf(Windmill, Page), to)
 		p.tick()
 		p.now = p.now.Add(jump)
-		steps := 0
-		for ; p.Changing() && steps < 60; steps++ {
-			if regions, _ := p.tick(); len(regions) > theme.GameRegions {
-				t.Fatal("too many regions", len(regions))
-			}
-		}
-		if p.Changing() {
-			t.Errorf("%s: the change froze", name)
-		}
+		p.finish(t)
 		p.same(t, name)
 		for range 5 {
 			p.tick()
@@ -696,6 +667,23 @@ func TestOddClock(t *testing.T) {
 			t.Errorf("%s: the movement stands at %v", name, p.elapsed)
 		}
 	}
+}
+
+// Time decides how far a fade is, so a slow frame does not make it longer.
+func TestSlowFramesEndInTime(t *testing.T) {
+	p := startChange(t, LookOf(Windmill, Page), LookOf(Bridge, Grid))
+	p.tick()
+	for range 3 {
+		if !p.Changing() {
+			t.Fatal("the fade ended early")
+		}
+		p.now = p.now.Add(140 * time.Millisecond)
+		p.Tick(p.dst, p.now)
+	}
+	if p.Changing() {
+		t.Error("the fade waits for more ticks")
+	}
+	p.same(t, "after slow frames")
 }
 
 func TestPaintClipsToTheScreen(t *testing.T) {
@@ -938,23 +926,130 @@ func BenchmarkTick(b *testing.B) {
 	}
 }
 
-func BenchmarkChange(b *testing.B) {
-	p, sum, steps := newPlay(LookOf(Canyon, Page), true), 0, 0
-	next := [2]*Scene{p.Stills.Get(LookOf(Harbour, Page)), p.Stills.Get(LookOf(Canyon, Page))}
-	for b.Loop() {
-		if !p.Changing() {
-			p.begin(next[steps%2])
-			steps++
-		}
-		regions, _ := p.tick()
-		sum += pixels(regions)
-	}
-	b.ReportMetric(float64(sum)/float64(b.N), "px/op")
-}
-
 func BenchmarkPage(b *testing.B) {
 	p := newPlay(LookOf(Waterfall, Page), true)
 	for b.Loop() {
 		p.Paint(p.dst, p.dst.Rect)
+	}
+}
+
+// fadeNow starts a fade that only takes the background, as a page of a film does.
+func (p *play) fadeNow(to Look) {
+	p.Fade(p.dst, to, p.now, true, true, nil)
+	p.page(p.dst)
+	p.Stills.Settle(p.dst, p.dst.Rect)
+}
+
+// Two paints of one button in one go must not keep a step of the fade.
+func TestOverlappingPaints(t *testing.T) {
+	p := startChange(t, LookOf(Windmill, Page), LookOf(Canyon, Page))
+	p.tick()
+	p.tick()
+	p.tick()
+	area := image.Rect(1200, 300, 1500, 400)
+	p.Paint(p.dst, area)
+	p.Paint(p.dst, area)
+	p.Stills.Settle(p.dst, area)
+	p.finish(t)
+	p.same(t, "after two paints of one area")
+}
+
+// A page also draws straight on the frame, as the header buttons do.
+func TestDrawingWithoutAPaint(t *testing.T) {
+	button := image.Rect(1700, 200, 1800, 260)
+	for _, after := range []int{0, 3, 11} {
+		p := startChange(t, LookOf(Windmill, Page), LookOf(Canyon, Page))
+		for range after {
+			p.tick()
+		}
+		draw.Draw(p.dst, button, paper, image.Point{}, draw.Src)
+		p.Stills.Settle(p.dst, button)
+		p.finish(t)
+		want := p.full()
+		draw.Draw(want, button, paper, image.Point{}, draw.Src)
+		if !bytes.Equal(want.Pix, p.dst.Pix) {
+			t.Errorf("after %d steps the button is wrong in %d pixels", after, strays(want, p.dst, nil))
+		}
+	}
+}
+
+// A page that only fades its background shows new text and buttons at once.
+func TestFadeBehindThePage(t *testing.T) {
+	p := newPlay(LookOf(Windmill, Page), true)
+	p.Stills.Get(LookOf(Canyon, Page))
+	p.covered = []image.Rectangle{image.Rect(1500, 200, 1700, 300)}
+	p.Layout(p.shelf, p.covered)
+	p.fadeNow(LookOf(Canyon, Page))
+	if !p.Changing() {
+		t.Fatal("nothing fades")
+	}
+	target := p.full()
+	for _, at := range []image.Point{{100, 100}, {1600, 250}, {100, p.shelf + 10}} {
+		want := target.RGBAAt(at.X, at.Y)
+		if got := p.dst.RGBAAt(at.X, at.Y); got != want {
+			t.Errorf("%v shows %v at once, want %v", at, got, want)
+		}
+	}
+	if bytes.Equal(target.Pix, p.dst.Pix) {
+		t.Error("the background did not wait")
+	}
+	p.finish(t)
+	p.same(t, "at the end")
+}
+
+func TestFadeKeepsToItsFrame(t *testing.T) {
+	p := startChange(t, LookOf(Windmill, Page), LookOf(Canyon, Page))
+	p.tick()
+	old, other := bytes.Clone(p.dst.Pix), image.NewRGBA(tv)
+	p.now = p.now.Add(theme.GameChangeFrame)
+	if _, page := p.Tick(other, p.now); !page || p.Changing() || !bytes.Equal(old, p.dst.Pix) {
+		t.Errorf("another frame: full paint %v, still fading %v", page, p.Changing())
+	}
+	if f := p.Stills.fading; f.frame != nil || f.opening {
+		t.Error("the fade keeps its frame")
+	}
+	wide := image.NewRGBA(image.Rect(0, 0, theme.Width+8, theme.Height)).SubImage(tv).(*image.RGBA)
+	if p.Fade(wide, LookOf(Bridge, Page), p.now, true, true, nil); p.Changing() {
+		t.Error("a frame with longer rows fades")
+	}
+}
+
+// The first step after a slow paint of the page is no larger than another.
+func TestFirstStepAfterASlowPage(t *testing.T) {
+	var steps [2]int
+	for i, late := range []time.Duration{theme.GameChangeFrame, 110 * time.Millisecond} {
+		p := startChange(t, LookOf(Windmill, Page), LookOf(Canyon, Page))
+		p.now = p.now.Add(late)
+		p.Tick(p.dst, p.now)
+		steps[i] = strays(p.before, p.dst, nil)
+		if w := p.Stills.fading.weight; w != ease(theme.GameChangeFrame) {
+			t.Errorf("after %v the first step has weight %d", late, w)
+		}
+	}
+	if steps[0] != steps[1] {
+		t.Error("the first steps differ:", steps)
+	}
+}
+
+func TestFinish(t *testing.T) {
+	p := startChange(t, LookOf(Windmill, Page), LookOf(Canyon, Page))
+	p.tick()
+	if area := p.Stills.Finish(p.dst); area.Empty() || p.Changing() {
+		t.Fatal("the fade goes on", area)
+	}
+	p.same(t, "after an early end")
+}
+
+// A page with a picture of its own pays for no scene that nobody sees.
+func TestFadeBehindAPicturePaintsNoScene(t *testing.T) {
+	p := newPlay(LookOf(Windmill, Page), true)
+	painted := 0
+	p.Stills.paint = func(look Look, stop *atomic.Bool) *Scene {
+		painted++
+		return paintScene(look, stop)
+	}
+	p.Fade(p.dst, LookOf(Canyon, Page), p.now, true, false, func(into *image.RGBA) { p.Paint(into, into.Rect) })
+	if !p.Changing() || painted != 0 {
+		t.Fatalf("fading %v, %d scenes painted", p.Changing(), painted)
 	}
 }

@@ -10,8 +10,8 @@ const (
 	GameHistoryWait  = time.Second            // the consoles wait this long for the recent games
 	GameLoadingAfter = 300 * time.Millisecond // a shorter load does not say so
 	GameRest         = 60 * time.Millisecond  // a selection rests before its scene follows
-	GameChange       = 320 * time.Millisecond // from the old scene to the new one
-	GameChangeFrame  = 40 * time.Millisecond  // a tick while a scene waits or changes
+	GameChange       = 400 * time.Millisecond // a fade to another background
+	GameChangeFrame  = 33 * time.Millisecond  // a tick while a scene waits or fades
 	GameMoreRows     = 3                      // this close to the end a list loads its next part
 	GameEmptyPages   = 5                      // in a row, before a list asks what to do
 	GameSkips        = 2                      // ticks in a row that waiting keys may take
@@ -21,13 +21,8 @@ const (
 	GameRegions      = 8                      // the web display sends full frames above this
 	GameTickArea     = EventCanvasWidth * EventCanvasHeight / 32
 
-	// A change of scene lands in short runs of tiles, right of the text.
-	GameTile       = 16
-	GameRunMin     = 2
-	GameRunMax     = 4
-	GameTileSpread = 96
-	GameMoverJump  = 8    // a part that moves further leaves its old place first
-	GameSunLight   = 0.86 // the disc is toned down for the OLED
+	GameMoverJump = 8    // a part that moves further leaves its old place first
+	GameSunLight  = 0.86 // the disc is toned down for the OLED
 
 	// Milliseconds for one canvas pixel, and for one position of the wings.
 	GameHeronStep = 140
@@ -43,12 +38,10 @@ const (
 
 	// The text ends at GameTextEnd. A grid page lifts the scene and ends it
 	// above the tiles.
-	GameTextEnd   = 236
-	GameChangeTop = 31
-	GameChangeEnd = 171
-	GameGridLift  = 30
-	GameGridEnd   = 116
-	GameGridFade  = 30
+	GameTextEnd  = 236
+	GameGridLift = 30
+	GameGridEnd  = 116
+	GameGridFade = 30
 	// On a grid page the moon, clouds, balloons and the highest peak stay below the
 	// date and the clock.
 	GameGridSun   = 84
