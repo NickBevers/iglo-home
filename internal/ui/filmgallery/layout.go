@@ -97,7 +97,11 @@ func (l Layout) Visible(count, focus int) (start, end int) {
 	total := (count - l.Navigation + columns - 1) / columns
 	first := viewport.Reveal((l.GridFirst-l.Navigation)/columns, row, row+1, complete, total)
 	start = l.Navigation + first*columns
-	return start, min(start+(complete+1)*columns, count)
+	lines := complete
+	if l.gridTop()+complete*(l.cardHeight()+theme.FilmRowGap) < theme.FilmShelfBottom {
+		lines++
+	}
+	return start, min(start+lines*columns, count)
 }
 
 func (l Layout) completeRows() int {

@@ -16,6 +16,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
+	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
 )
 
@@ -46,7 +47,7 @@ func cards(t testing.TB) View {
 	tile := art(t, "gba", color.RGBA{R: 210, G: 40, B: 30, A: 255}, image.Pt(300, 200))
 	subject := &Subject{Title: "Harbor Trail: Letters from the Lighthouse Keeper", Console: "Game Boy Advance",
 		Look: tile.Tint(gamescene.LookOf(gamescene.Waterfall, gamescene.Page)), Art: tile.Front()}
-	return View{State: &State{Subject: subject, Detail: "Choose where to start", Items: allSix}, Section: "Games", Settings: true, Now: evening, Animated: true}
+	return View{State: &State{Subject: subject, Detail: "Choose where to start", Items: allSix}, Section: "Games", Now: evening, Animated: true}
 }
 
 func points(t testing.TB, count int) View {
@@ -60,7 +61,7 @@ func points(t testing.TB, count int) View {
 
 func failed(t testing.TB) View {
 	view := cards(t)
-	view.State = &State{Subject: view.Subject, Problem: &Problem{Headline: "The games service does not answer", Text: "Check that gaming is on in Iglo-OS. Then try again.", Back: "To the game"},
+	view.State = &State{Subject: view.Subject, Problem: &Problem{Headline: "The games service does not answer", Text: "Check that gaming is on in Iglo-OS. Then try again."},
 		Items: []Item{{gamescene.RefreshIcon, "Try again", "Start it once more", "Try again", ""}, {gamescene.StartIcon, "Back to the game", "Choose another start", "Back to the game", ""}}}
 	return view
 }
@@ -70,7 +71,7 @@ func wolfApps(count int) View {
 	if count > theme.GameTilesShown {
 		frame = gamescene.Grid
 	}
-	view := View{State: &State{Subject: &Subject{Title: "Wolf apps", Console: "Wolf apps", Look: gamescene.LookOf(gamescene.Ridge, frame)}, Apps: true}, Section: "Games", Settings: true, Now: evening, Animated: true}
+	view := View{State: &State{Subject: &Subject{Title: "Wolf apps", Console: "Wolf apps", Look: gamescene.LookOf(gamescene.Ridge, frame)}, Apps: true}, Section: "Games", Now: evening, Animated: true}
 	for i := range count {
 		view.Items = append(view.Items, Item{Name: fmt.Sprint([]string{"Steam ", "Living room computer with a keyboard ", "EmulationStation", "Kodi"}[i%4], i), Action: "Start"})
 	}
@@ -465,47 +466,36 @@ func TestMove(t *testing.T) {
 	}
 }
 
-func TestHints(t *testing.T) {
-	page, list := cards(t), points(t, 2)
-	opening := page
-	opening.Opening = true
-	settings, home := page, list
-	settings.Header, home.Header = AtSettings, AtHome
-	starting := page
-	starting.Starting = Pressed
-	one, onlyOne := points(t, 1), failed(t)
-	alone := *onlyOne.State
-	alone.Items = alone.Items[1:]
-	onlyOne.State = &alone
-	game, app := page, wolfApps(5)
-	game.Starting, app.Starting = Handover, Handover
-	for name, test := range map[string]struct {
-		view View
-		want string
-	}{
-		"game":     {game, "Back on the remote Stop the game, Hold Home On a controller"},
-		"app":      {app, "Back on the remote Stop the app, Hold Home On a controller"},
-		"start":    {page, "Arrows Move, OK Start, Back Return"},
-		"card":     {page.on(3), "Arrows Move, OK Open, Back Return"},
-		"opening":  {opening, "Back Return"},
-		"starting": {starting, "Back Cancel"},
-		"apps":     {wolfApps(5), "Left and Right Browse, OK Start, Back Return"},
-		"grid":     {wolfApps(8), "Arrows Browse, OK Start, Back Return"},
-		"words":    {words(), "OK Show the PIN, Back Return"},
-		"problem":  {failed(t), "Left and Right Move, OK Try again, Back To the game"},
-		"way out":  {onlyOne, "OK Back to the game, Back Return"},
-		"list":     {list, "Up and Down Move, OK Continue, Back Return"},
-		"one row":  {one, "OK Continue, Back Return"},
-		"none":     {points(t, 0), "Back Return"},
-		"settings": {settings, "OK Settings, Right Home, Down Choices, Back Return"},
-		"home":     {home, "OK Home, Left Settings, Down Checkpoints, Back Return"},
-	} {
-		var all []string
-		for _, hint := range keys(&test.view) {
-			all = append(all, hint.Key+" "+hint.Action)
+// Only a running game or app shows keys, and they go when it stops.
+func TestKeysShowOnlyWhileSomethingRuns(t *testing.T) {
+	for name, page := range map[string]View{"game": cards(t), "app": wolfApps(5)} {
+		running := page
+		running.Starting, running.Step = Handover, theme.GameStartSteps
+		closing := running
+		closing.Starting = Closing
+		s, stage, dst := newScreen(t)
+		shows := func() bool {
+			return dst.RGBAAt(theme.Left, theme.HintTop+theme.HintHeight/2) == theme.KeyBorder
 		}
-		if got := strings.Join(all, ", "); got != test.want {
-			t.Errorf("%s: %s", name, got)
+		what := map[string]string{"game": "Stop the game", "app": "Stop the app"}[name]
+		want := []hints.Hint{{Key: "Back on the remote", Action: what}, {Key: "Hold Home", Action: "On a controller"}}
+		if got := padHints(&running); !slices.Equal(got, want) {
+			t.Errorf("%s says %v", name, got)
+		}
+		s.Draw(dst, stage, running)
+		if !shows() {
+			t.Error(name, "does not say how to stop")
+		}
+		s.DrawChange(dst, running, closing)
+		full := image.NewRGBA(tv)
+		s.Draw(full, stage, closing)
+		strip := dst.SubImage(hints.Bounds()).(*image.RGBA)
+		for y := strip.Rect.Min.Y; y < strip.Rect.Max.Y; y++ {
+			for x := strip.Rect.Min.X; x < strip.Rect.Max.X; x++ {
+				if dst.RGBAAt(x, y) != full.RGBAAt(x, y) {
+					t.Fatalf("%s keeps the keys at %d, %d", name, x, y)
+				}
+			}
 		}
 	}
 }

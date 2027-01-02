@@ -12,7 +12,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 	"github.com/NickBevers/iglo-home/internal/ui/headersearch"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
 )
 
@@ -33,7 +32,6 @@ type View struct {
 	Section  string
 	Notice   string // takes the place of the note
 	Header   Header
-	Settings bool // the header has a settings button
 	Tiles    map[string]*Tile
 	Now      time.Time
 	Animated bool
@@ -151,7 +149,6 @@ func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
 	}
 	s.drawStatus(dst, &view)
 	s.drawLetter(dst, &view)
-	hints.DrawOn(dst, s.hero.Regular, theme.EventInk, keys(&view))
 	return dst.Rect
 }
 
@@ -196,6 +193,9 @@ func (s *Screen) layout(view *View) {
 		}
 	}
 	s.covered = append(s.covered, image.Rect(0, 0, theme.GameTextEnd*theme.EventScale, shelf))
+	if view.over() && len(view.Groups) >= 2 {
+		s.covered = append(s.covered, namesArea()) // they reach further right than the text
+	}
 	s.stage.Layout(shelf, s.covered)
 	if s.names != view.State {
 		s.names, s.nameSize = view.State, s.sizeOf(view.Names)
@@ -351,10 +351,6 @@ func (s *Screen) drawChange(dst *image.RGBA, before, after View) []image.Rectang
 	if before.Place.Search != after.Place.Search || before.Header != after.Header {
 		s.damage = append(s.damage, s.drawSearch(dst, &after))
 	}
-	if before.Place.Search != after.Place.Search || before.Header != after.Header || before.open() != after.open() ||
-		after.row() == Games && before.FirstLine(before.Place) != after.FirstLine(after.Place) {
-		s.damage = append(s.damage, hints.DrawOn(dst, s.hero.Regular, theme.EventInk, keys(&after)))
-	}
 	return s.damage
 }
 
@@ -440,7 +436,7 @@ func heroArea(view *View) image.Rectangle {
 	bottom := theme.GameHeroBottom
 	switch {
 	case view.over():
-		bottom = theme.GameGridTop - ringReach
+		bottom = theme.GameGroupTop
 	case view.row() == Games, view.Typing != nil:
 		bottom = view.strip().Min.Y
 	}
@@ -507,7 +503,11 @@ func (s *Screen) drawHero(dst *image.RGBA, view *View) {
 		return
 	}
 	item, accent, row := view.selected(), view.accent(), view.row()
-	y := theme.EventMetaY
+	top := theme.EventMetaY
+	if row == Games {
+		top = theme.ListMetaY
+	}
+	y := top
 	s.hero.Meta(dst, image.Pt(theme.Left, y), accent, s.fitMeta(view.meta()))
 	title := item.Headline
 	if title == "" {
@@ -595,65 +595,4 @@ func (s *Screen) fitMeta(label string) string {
 		}
 	}
 	return ""
-}
-
-func keys(view *View) []hints.Hint {
-	row := view.row()
-	below := "Games"
-	if row < Choices {
-		below = headings[row]
-	}
-	if row == Matches {
-		return searchHints(view)
-	}
-	if view.over() {
-		below = "Categories"
-	}
-	down := hints.Hint{Key: "Down or Back", Action: below}
-	next := "Home"
-	if view.Settings {
-		next = "Settings"
-	}
-	switch {
-	case view.Header == AtSettings:
-		return []hints.Hint{{Key: "OK", Action: "Settings"}, {Key: "Left", Action: "Search"}, {Key: "Right", Action: "Home"}, down}
-	case view.Header == AtHome && view.Settings:
-		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Settings"}, down}
-	case view.Header == AtHome:
-		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Search"}, down}
-	case view.Place.Search:
-		return []hints.Hint{{Key: "OK", Action: "Search"}, {Key: "Right", Action: next}, down}
-	}
-	if view.over() {
-		return groupHints(view)
-	}
-	var all []hints.Hint
-	if row == Games && len(view.Rows[row]) > 1 {
-		all = append(all, hints.Hint{Key: "Arrows", Action: "Browse"})
-	} else if len(view.Rows[row]) > 1 {
-		all = append(all, hints.Hint{Key: "Left and Right", Action: "Browse"})
-	}
-	up, back := hints.Hint{Key: "Up", Action: "Search"}, hints.Hint{Key: "Back", Action: "Return"}
-	if view.Surprises() {
-		up.Action = surprise
-	}
-	if len(view.Groups) > 1 {
-		up.Action, back.Action = "Categories", "Categories"
-	}
-	other, lower, ok := view.Other(view.Place)
-	switch {
-	case ok && lower:
-		all = append(all, hints.Hint{Key: "Down", Action: headings[other]})
-	case ok:
-		up.Action = headings[other]
-	}
-	if row != Games || view.FirstLine(view.Place) {
-		all = append(all, up)
-	} else if view.ByLetter() && view.selected().Key != MoreKey {
-		all = append(all, hints.Hint{Key: "Hold Down", Action: "Next letter"})
-	}
-	if view.selected().Action != "" {
-		all = append(all, hints.Hint{Key: "OK", Action: view.open()})
-	}
-	return append(all, back)
 }

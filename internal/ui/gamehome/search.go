@@ -5,7 +5,6 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 )
 
@@ -80,39 +79,5 @@ func (s *Screen) drawTyping(dst *image.RGBA, before, after *View) []image.Rectan
 		s.drawStatus(dst, after)
 		s.damage = append(s.damage, bar, strip)
 	}
-	if before.Header != after.Header || len(before.Rows[Matches]) == 0 != (len(after.Rows[Matches]) == 0) {
-		s.damage = append(s.damage, hints.DrawOn(dst, s.hero.Regular, theme.EventInk, keys(after)))
-	}
 	return s.damage
-}
-
-func searchHints(view *View) []hints.Hint {
-	down := hints.Hint{Key: "Down or Back", Action: "Keyboard"}
-	back := hints.Hint{Key: "Back", Action: "Return"}
-	switch {
-	case view.Header == AtSettings:
-		return []hints.Hint{{Key: "OK", Action: "Settings"}, {Key: "Right", Action: "Home"}, down}
-	case view.Header == AtHome && view.Settings:
-		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Settings"}, down}
-	case view.Header == AtHome:
-		return []hints.Hint{{Key: "OK", Action: "Home"}, down}
-	case view.Typing == nil && view.selected().Action == "":
-		return []hints.Hint{{Key: "Left and Right", Action: "Browse"}, {Key: "Up", Action: "Keyboard"}, back}
-	case view.Typing == nil:
-		return []hints.Hint{{Key: "Left and Right", Action: "Browse"}, {Key: "Up", Action: "Keyboard"}, {Key: "OK", Action: view.open()}, back}
-	case len(view.Rows[Matches]) > 0:
-		return []hints.Hint{{Key: "OK", Action: "Choose key"}, {Key: "Down", Action: "Matches"}, back}
-	}
-	return []hints.Hint{{Key: "OK", Action: "Choose key"}, back}
-}
-
-// open is what OK does with the selection.
-func (v *View) open() string {
-	switch item := v.selected(); {
-	case item.Key == MoreKey:
-		return "Load more"
-	case item.Headline != "":
-		return item.Action
-	}
-	return "Open"
 }

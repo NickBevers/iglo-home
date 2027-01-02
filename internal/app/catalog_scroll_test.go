@@ -70,19 +70,19 @@ func TestSeriesScrollKeepsVisibleRowsInReverse(t *testing.T) {
 	move(input.Right, first)
 }
 
-// One line of cards is complete, so the shelf follows each line, and the pills
-// keep the line that the viewer left.
-func TestFilmShelfFollowsEachLine(t *testing.T) {
+// Two lines of cards are complete, so the shelf follows from the third line, and
+// the pills keep the line that the viewer left.
+func TestFilmShelfFollowsPastTheSecondLine(t *testing.T) {
 	layout := &filmgallery.Layout{Navigation: 5, Pills: true, Cards: filmgallery.Landscape}
 	first, columns := layout.Navigation, layout.Columns()
-	count := first + 3*columns
+	count := first + 4*columns
 	route := catalogRoute{page: catalogPage{gallery: layout}, rows: make([]browser.Row, count), focus: first}
 	for _, step := range []struct {
 		key   input.Kind
 		first int
 	}{
-		{input.Down, first + columns}, {input.Right, first + columns}, {input.Back, first + columns},
-		{input.Down, first + columns}, {input.Up, first},
+		{input.Down, first}, {input.Down, first + columns}, {input.Right, first + columns}, {input.Back, first + columns},
+		{input.Down, first + columns}, {input.Up, first + columns}, {input.Up, first},
 	} {
 		previous := route.moveFocus(layout.Move(count, route.focus, step.key))
 		if got, _ := layout.Visible(count, route.focus); got != step.first {

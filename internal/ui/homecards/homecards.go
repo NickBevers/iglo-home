@@ -4,14 +4,12 @@ package homecards
 import (
 	"image"
 	"image/color"
-	"slices"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/home"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
@@ -56,7 +54,6 @@ type page struct {
 	count   int // tiles on screen
 	tiles   [theme.DashboardTiles]tile
 	card    card
-	keys    []hints.Hint
 }
 
 type Screen struct {
@@ -99,7 +96,6 @@ func (s *Screen) Draw(dst *image.RGBA, content Content, focus int, now time.Time
 	s.drawLarge(dst)
 	s.kit.Heading(dst, image.Pt(theme.Left, theme.HomeHeadingY), "Continue watching")
 	s.drawShelf(dst)
-	hints.DrawOn(dst, s.kit.Regular, theme.EventInk, s.shown.keys)
 	return dst.Rect
 }
 
@@ -127,9 +123,6 @@ func (s *Screen) Update(dst *image.RGBA, content Content, focus int) []image.Rec
 				renew(cell(i), func() { s.drawTile(dst, i) })
 			}
 		}
-	}
-	if !slices.Equal(before.keys, after.keys) {
-		s.damage = append(s.damage, hints.DrawOn(dst, s.kit.Regular, theme.EventInk, after.keys))
 	}
 	return s.damage
 }
@@ -187,7 +180,6 @@ func (s *Screen) page(content Content, focus int) (p page) {
 	if p.count == 0 {
 		p.card = content.card(focus == FirstResume)
 	}
-	choose := hints.Hint{Key: "Arrows", Action: "Choose"}
 	switch {
 	case focus >= FirstResume:
 		action := p.card.action
@@ -199,7 +191,6 @@ func (s *Screen) page(content Content, focus int) (p page) {
 			detail, ink := s.status(content, home.Films)
 			p.large = large{title: s.sections[home.Films].Label, detail: detail, ink: ink}
 		}
-		p.keys = []hints.Hint{choose, {Key: "OK", Action: action}, {Key: "Up", Action: "Apps"}}
 		return p
 	case focus == NowPlaying:
 		p.large = large{title: content.Music.Title, detail: content.Music.Artist, action: "Open player", ink: theme.EventMuted}
@@ -209,13 +200,6 @@ func (s *Screen) page(content Content, focus int) (p page) {
 		if s.sections[focus].Ready {
 			p.large.action = "Open"
 		}
-	}
-	p.keys = []hints.Hint{choose}
-	if p.large.action != "" {
-		p.keys = append(p.keys, hints.Hint{Key: "OK", Action: p.large.action})
-	}
-	if content.shelfCount() > 0 {
-		p.keys = append(p.keys, hints.Hint{Key: "Down", Action: "Continue watching"})
 	}
 	return p
 }

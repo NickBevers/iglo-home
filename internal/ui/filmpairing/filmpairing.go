@@ -8,7 +8,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/backdrop"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
@@ -47,7 +46,7 @@ func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
 	if view.Title != view.Section && view.Title != "" {
 		path = append(path, view.Title)
 	}
-	left := image.Rect(0, 0, theme.Left+theme.EventTextWidth, theme.HintTop)
+	left := image.Rect(0, 0, theme.Left+theme.EventTextWidth, theme.Height)
 	s.Open(dst, []image.Rectangle{left, card()}, path...)
 	s.Hero.Meta(dst, image.Pt(theme.Left, theme.EventMetaY), backdrop.Accent(), "Sign in")
 	size, lead, lines := s.Hero.Title("Approve on your phone or computer", theme.FilmEmptyTitles, 2)
@@ -61,7 +60,6 @@ func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
 	}
 	s.drawCode(dst, view)
 	s.drawButtons(dst, view.Focus)
-	s.drawHints(dst, view.Focus)
 	return dst.Bounds()
 }
 
@@ -123,14 +121,6 @@ func (s *Screen) drawButtons(dst *image.RGBA, focus int) (damage image.Rectangle
 		damage = damage.Union(area)
 	}
 	return damage
-}
-
-func (s *Screen) drawHints(dst *image.RGBA, focus int) image.Rectangle {
-	keys := []hints.Hint{{Key: "Up and Down", Action: "Choose"}, {Key: "OK", Action: "Select"}, {Key: "Back", Action: "Return"}}
-	if focus < 0 {
-		keys = []hints.Hint{{Key: "Left and Right", Action: "Buttons"}, {Key: "OK", Action: "Open"}, {Key: "Down or Back", Action: "Return"}}
-	}
-	return hints.DrawOn(dst, s.Hero.Regular, theme.EventInk, keys)
 }
 
 // DrawFocus shows a move between the two buttons.

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/list"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
@@ -22,18 +21,6 @@ type View struct {
 	Group   int
 	InPane  bool
 }
-
-var keyHints = [...][]hints.Hint{
-	railHints: {{Key: "Arrows", Action: "Move"}},
-	openHints: {{Key: "Arrows", Action: "Move"}, {Key: "OK", Action: "Open"}},
-	paneHints: {{Key: "Arrows", Action: "Move"}, {Key: "Back", Action: "Close"}},
-}
-
-const (
-	railHints = iota
-	openHints
-	paneHints
-)
 
 // Screen draws the shell into a caller-owned frame.
 type Screen struct {
@@ -64,7 +51,6 @@ func (s *Screen) Draw(dst *image.RGBA, view View, now time.Time) image.Rectangle
 		s.drawRailRow(dst, view, i)
 	}
 	s.drawPane(dst, view)
-	hints.Draw(dst, s.fonts, keyHints[hintSet(s.sections, view)])
 	return dst.Bounds()
 }
 
@@ -92,9 +78,6 @@ func (s *Screen) Update(dst *image.RGBA, from, to View) []image.Rectangle {
 			s.damage = append(s.damage, s.drawFacts(dst, section.Groups[to.Group]))
 		}
 	}
-	if set := hintSet(s.sections, to); set != hintSet(s.sections, from) {
-		s.damage = append(s.damage, hints.Draw(dst, s.fonts, keyHints[set]))
-	}
 	return s.damage
 }
 
@@ -104,10 +87,10 @@ func (s *Screen) DrawTime(dst *image.RGBA, now time.Time) image.Rectangle {
 }
 
 func (s *Screen) DrawNotice(dst *image.RGBA, message string) {
-	area := hints.Bounds()
+	area := image.Rect(theme.Left, theme.NoticeTop, theme.Right, theme.Bottom)
 	paint.Fill(dst, area, theme.Background)
 	clipped := dst.SubImage(area).(*image.RGBA)
-	s.fonts.Draw(clipped, image.Pt(area.Min.X, area.Min.Y+theme.HintBaseline), theme.HintSize, theme.Pending, message)
+	s.fonts.Draw(clipped, image.Pt(area.Min.X, area.Min.Y+theme.NoticeBaseline), theme.MinText, theme.Pending, message)
 }
 
 func (s *Screen) drawLocation(dst *image.RGBA, view View) image.Rectangle {
@@ -115,16 +98,6 @@ func (s *Screen) drawLocation(dst *image.RGBA, view View) image.Rectangle {
 		return topbar.DrawLocation(dst, s.fonts, s.sections[view.Section].Label)
 	}
 	return topbar.DrawLocation(dst, s.fonts, "")
-}
-
-func hintSet(sections []Section, view View) int {
-	switch {
-	case view.InPane:
-		return paneHints
-	case sections[view.Section].Enterable() || sections[view.Section].Launch:
-		return openHints
-	}
-	return railHints
 }
 
 func railLook(view View, index int) list.Look {

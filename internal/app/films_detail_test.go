@@ -72,7 +72,7 @@ func TestFilmSynopsisFallsBackToBrowse(t *testing.T) {
 	film := video.Item{ID: "film", Title: "The Forest", Kind: video.Film}
 	client := &detailCatalog{items: map[string]video.Item{film.ID: film}}
 	film.Overview = "A journey through the forest."
-	page, err := newFilms(FilmsOptions{}).detail(client, film, nil, 0)(t.Context())
+	page, err := newFilms(FilmsOptions{}).detail(client, film, nil)(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

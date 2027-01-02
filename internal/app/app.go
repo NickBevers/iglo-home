@@ -204,7 +204,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		}
 	}
 	updateMotion()
-	var notice string // stays over the hints until a key dismisses it
+	var notice string // stays under the cards until a key dismisses it
 	showNotice := func(message string) {
 		notice = message
 		shell.DrawNotice(frame, message)
@@ -261,7 +261,7 @@ func run(ctx context.Context, screen display.Display, actions <-chan input.Actio
 		remember()
 		if damage := launcher.Update(frame, content, view.Section); len(damage) > 0 {
 			if notice != "" {
-				shell.DrawNotice(frame, notice) // new hints paint over it
+				shell.DrawNotice(frame, notice) // it stays over a new draw
 			}
 			return screen.Present(frame, damage...)
 		}

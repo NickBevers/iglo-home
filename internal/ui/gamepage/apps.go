@@ -220,5 +220,5 @@ func (s *Screen) changeApps(dst *image.RGBA, before, after *View) []image.Rectan
 			}
 		}
 	}
-	return append(s.damage, s.drawHints(dst, after))
+	return s.withPadHints(dst, after)
 }

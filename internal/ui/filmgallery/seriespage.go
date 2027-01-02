@@ -10,18 +10,15 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/filmpage"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
 // SeriesPage draws the page of a series over its own artwork. The caller sets
-// Now, Animated and Back before it draws.
+// Now and Animated before it draws.
 type SeriesPage struct {
 	Now      time.Time
 	Animated bool
-	Back     string                // where the Back key goes
 	Header   filmpage.HeaderButton // has the keys instead of the page
-	Settings bool                  // the header has a Settings button
 
 	canvas *filmpage.Canvas
 	mask   *image.RGBA
@@ -58,7 +55,6 @@ type seriesState struct {
 	pills                   []seriesPill
 	before, after           bool // more seasons to that side
 	cards                   []seriesCard
-	keys                    []hints.Hint
 }
 
 var (
@@ -96,26 +92,6 @@ func (p *SeriesPage) state(page browser.Page, layout Layout, focus int) (v serie
 		row := page.Rows[i]
 		v.cards = append(v.cards, seriesCard{row, page.Thumbnails[row.ArtKey], i == focus && body})
 	}
-	if !body {
-		v.keys = filmpage.HeaderKeys(p.Header, p.Settings)
-		return v
-	}
-	v.keys = []hints.Hint{{Key: "Arrows", Action: "Choose"}}
-	if focus >= 0 && focus < len(page.Rows) {
-		action := page.Rows[focus].Title
-		switch {
-		case focus < layout.Navigation:
-			action = "Show season"
-		case focus >= first && page.Rows[focus].Kind == "Episode":
-			action = "Open episode"
-		case focus >= first:
-			action = "Open"
-		}
-		v.keys = append(v.keys, hints.Hint{Key: "OK", Action: action})
-	}
-	if p.Back != "" {
-		v.keys = append(v.keys, hints.Hint{Key: "Back", Action: hero.Fit(p.canvas.Type.Regular, theme.HintSize, theme.EventTextWidth, p.Back)})
-	}
 	return v
 }
 
@@ -143,7 +119,6 @@ func (p *SeriesPage) full(dst *image.RGBA, state seriesState) {
 	p.drawButtons(dst)
 	p.drawSeasons(dst)
 	p.drawShelf(dst)
-	hints.DrawOn(dst, p.canvas.Type.Regular, theme.EventInk, state.keys)
 }
 
 // Update draws the parts that differ from what is on the screen. The regions
@@ -179,9 +154,6 @@ func (p *SeriesPage) Update(dst *image.RGBA, page browser.Page, layout Layout, f
 				renew(hero.TileCell(seriesPlace(i)), func() { p.drawCard(dst, i) })
 			}
 		}
-	}
-	if !slices.Equal(before.keys, after.keys) {
-		p.damage = append(p.damage, hints.DrawOn(dst, p.canvas.Type.Regular, theme.EventInk, after.keys))
 	}
 	return p.damage
 }

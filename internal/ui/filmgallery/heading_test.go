@@ -186,9 +186,9 @@ func TestPostersLeaveTheirTitleToTheArtwork(t *testing.T) {
 
 func TestCountHasNoDash(t *testing.T) {
 	screen := newScreen(t)
-	test := titles(1, 9, Layout{})
+	test := titles(1, 30, Layout{})
 	screen.Draw(image.NewRGBA(display.Bounds()), test.page, test.layout, test.layout.Navigation)
-	if screen.shown.count != "1 to 7 of 9 titles" {
+	if screen.shown.count != "1 to 18 of 30 titles" {
 		t.Fatalf("count %q", screen.shown.count)
 	}
 }

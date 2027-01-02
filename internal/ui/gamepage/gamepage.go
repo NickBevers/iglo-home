@@ -17,12 +17,13 @@ import (
 )
 
 type Screen struct {
-	hero    hero.Type
-	stage   *gamescene.Stage
-	subject *Subject // the game whose scene is on the stage
-	stencil gamescene.Stencil
-	covered []image.Rectangle
-	damage  []image.Rectangle
+	padShown bool // the keys that stop what runs are on screen
+	hero     hero.Type
+	stage    *gamescene.Stage
+	subject  *Subject // the game whose scene is on the stage
+	stencil  gamescene.Stencil
+	covered  []image.Rectangle
+	damage   []image.Rectangle
 }
 
 func New() (*Screen, error) {
@@ -56,7 +57,8 @@ func (s *Screen) Draw(dst *image.RGBA, stage *gamescene.Stage, view View) image.
 		s.drawListHead(dst, &view)
 		s.drawRows(dst, &view)
 	}
-	s.drawHints(dst, &view)
+	s.padShown = false
+	s.drawPadHints(dst, &view)
 	if view.Dialog != nil {
 		if view.Chrome != nil {
 			view.Chrome()
@@ -114,14 +116,14 @@ func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectang
 		return s.changeApps(dst, &before, &after)
 	}
 	if after.Words != nil {
-		return append(s.damage, s.drawWordsButton(dst, &after), s.drawHints(dst, &after))
+		return s.withPadHints(dst, &after, s.drawWordsButton(dst, &after))
 	}
 	if after.List == "" && before.Step != after.Step {
 		area := after.cards()
 		if after.alone() {
 			// The scene gets the room of the cards, and all of it is new there.
 			s.layout(&after)
-			area = image.Rect(0, area.Min.Y-theme.EventScale, theme.Width, theme.HintTop)
+			area = image.Rect(0, area.Min.Y-theme.EventScale, theme.Width, theme.Height)
 			line := s.detailArea(&after)
 			s.stage.Paint(dst, line)
 			if after.HasVersions() {
@@ -150,7 +152,7 @@ func (s *Screen) DrawChange(dst *image.RGBA, before, after View) []image.Rectang
 		s.drawListLine(dst, &after)
 		s.damage = append(s.damage, area)
 	}
-	return append(s.damage, s.drawHints(dst, &after))
+	return s.withPadHints(dst, &after)
 }
 
 func (s *Screen) renew(dst *image.RGBA, view *View, index int) image.Rectangle {
@@ -522,68 +524,36 @@ func (s *Screen) drawButtons(dst *image.RGBA, view *View, box image.Rectangle) i
 	return dialog.Buttons(dst, s.hero, view.accent(), box, view.Dialog.Buttons, view.Focus, view.Focus)
 }
 
-func (s *Screen) drawHints(dst *image.RGBA, view *View) image.Rectangle {
-	return hints.DrawOn(dst, s.hero.Regular, theme.EventInk, keys(view))
+// withPadHints ends a change with the strip of a running game.
+func (s *Screen) withPadHints(dst *image.RGBA, view *View, more ...image.Rectangle) []image.Rectangle {
+	s.damage = append(s.damage, more...)
+	if strip := s.drawPadHints(dst, view); !strip.Empty() {
+		s.damage = append(s.damage, strip)
+	}
+	return s.damage
 }
 
-func keys(view *View) []hints.Hint {
-	back := hints.Hint{Key: "Back", Action: "Return"}
-	if view.Words != nil && view.Words.Back != "" {
-		back.Action = view.Words.Back
-	}
-	below := hints.Hint{Key: "Down", Action: "Choices"}
-	if view.List != "" {
-		below.Action = view.List
-	} else if view.Apps {
-		below.Action = view.Title
-	} else if view.Words != nil && len(view.Items) > 0 {
-		below.Action = view.Items[0].Name
-	}
-	onPad := hints.Hint{Key: "Hold Home", Action: "On a controller"}
-	switch {
-	case view.Header != NoButton:
-		return hints.Header(view.Header == AtSettings, view.Settings, below, back)
-	case view.Starting == Handover && view.Apps:
-		return []hints.Hint{{Key: "Back on the remote", Action: "Stop the app"}, onPad}
-	case view.Starting == Handover:
-		return []hints.Hint{{Key: "Back on the remote", Action: "Stop the game"}, onPad}
-	case view.Starting == Returned:
-		return []hints.Hint{back}
-	case view.Starting != NotStarting:
-		return []hints.Hint{{Key: "Back", Action: "Cancel"}}
-	case len(view.Items) == 0 || view.Opening:
-		return []hints.Hint{back}
-	}
-	if view.Problem != nil && len(view.Items) > 1 && !view.Apps {
-		back.Action = view.Problem.Back
-	}
-	if view.onVersions() {
-		return []hints.Hint{{Key: "OK", Action: "Choose a version"}, {Key: "Down", Action: view.Items[0].Name}, back}
-	}
-	var all []hints.Hint
-	if len(view.Items) > 1 {
-		move := hints.Hint{Key: "Arrows", Action: "Move"}
-		switch {
-		case view.List != "":
-			move.Key = "Up and Down"
-		case view.Problem != nil, view.Words != nil, view.Apps && view.lines() == 1:
-			move.Key = "Left and Right"
+// drawPadHints says how to stop what runs, since nobody would find that. It
+// gives the strip that it changed, or nothing.
+func (s *Screen) drawPadHints(dst *image.RGBA, view *View) image.Rectangle {
+	shown := s.padShown
+	if s.padShown = view.Starting == Handover; !s.padShown {
+		if !shown {
+			return image.Rectangle{}
 		}
-		if view.Apps {
-			move = hints.Hint{Key: move.Key, Action: "Browse"}
-			if view.lines() > 1 {
-				move.Key = "Arrows"
-			}
-		}
-		all = append(all, move)
+		s.stage.Paint(dst, hints.Bounds())
+		return hints.Bounds()
 	}
-	if view.HasVersions() && view.selected() < theme.GamePageColumns {
-		all = append(all, hints.Hint{Key: "Up", Action: "Versions"})
+	return hints.Draw(dst, s.hero.Regular, theme.EventInk, padHints(view))
+}
+
+// padHints are the words of that strip.
+func padHints(view *View) []hints.Hint {
+	what := "Stop the game"
+	if view.Apps {
+		what = "Stop the app"
 	}
-	if action := view.action(); action != "" {
-		all = append(all, hints.Hint{Key: "OK", Action: action})
-	}
-	return append(all, back)
+	return []hints.Hint{{Key: "Back on the remote", Action: what}, {Key: "Hold Home", Action: "On a controller"}}
 }
 
 func blend(a, b color.RGBA, part float64) color.RGBA {

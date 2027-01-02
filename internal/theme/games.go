@@ -62,12 +62,12 @@ const (
 	GameTileSize      = 216
 	GameTilesShown    = 7
 	GameTilePitch     = (Right - Left - GameTileSize) / (GameTilesShown - 1)
-	GameTileTop       = 716
+	GameTileTop       = 764
 	GameTileRadius    = 14
 	GameRing          = 6
 	GameRingRest      = 2 // while the header has the keys
 	GameRingGap       = 4
-	GameRecentShelfY  = 690 // baseline of the heading above the tiles
+	GameRecentShelfY  = 738 // baseline of the heading above the tiles
 	GameTileIcon      = 44
 	GameTilePad       = 20
 	GameTileLine      = 36
@@ -83,7 +83,7 @@ const (
 	GameRowsReach     = 2   // rows above and below a grid that get it too
 	GameTileDim       = 189 // of 256, the light of a tile without the focus
 
-	GameHeroBottom  = 640
+	GameHeroBottom  = 688
 	GameNameSmall   = 44 // of a console name that needs two lines
 	GameNameLine    = 52
 	GameNameDrop    = 10 // clear of the count above, and of the line below
@@ -107,8 +107,8 @@ const (
 
 // The list of a console and the search.
 const (
-	GameGridTop     = 470
-	GameGridPitch   = 250
+	GameGridTop     = 496 // where the posters of films start
+	GameGridPitch   = 260
 	GameGridRows    = 2
 	GameGridBottom  = GameGridTop + (GameGridRows-1)*GameGridPitch + GameTileSize
 	GameGridNote    = 52 // from the title to a notice
@@ -127,12 +127,16 @@ const (
 	GameKeyTop      = 300
 	GameKeyText     = 30
 	GameKeyTint     = 0.24
-	GameStatusY     = 750
+	GameStatusY     = 798
 	GameStatusLine  = 52
 )
 
+// ListMetaY is the accent line above the title of a list, here and in Films and
+// series. It is higher than on other pages, to leave room for the titles.
+const ListMetaY = 178
+
 // GameListTitles leave room for the two rows of tiles.
-var GameListTitles = []TitleFit{{112, 0, 1}, {96, 0, 1}, {76, 84, 2}, {64, 74, 2}, {54, 62, 3}, {44, 52, 3}}
+var GameListTitles = []TitleFit{{96, 0, 1}, {76, 84, 2}, {64, 74, 2}, {54, 62, 3}, {44, 52, 3}}
 
 const (
 	GameIconTilt   = -12 // degrees

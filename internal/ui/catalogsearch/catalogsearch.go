@@ -3,7 +3,6 @@ package catalogsearch
 
 import (
 	"image"
-	"slices"
 	"strconv"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
@@ -12,7 +11,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
 )
@@ -36,7 +34,6 @@ type View struct {
 type Screen struct {
 	backdrop.Page
 	meta string
-	keys []hints.Hint
 	said string // the words in the place of the matches, as on screen
 }
 
@@ -56,14 +53,13 @@ func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
 		section = "Iglo Music"
 	}
 	s.Open(dst, []image.Rectangle{image.Rect(0, 0, theme.Left+theme.SearchWidth, keys.Max.Y), paneArea()}, section, "Search")
-	s.meta, s.keys = meta(view), keyHints(view)
+	s.meta = meta(view)
 	s.drawMeta(dst)
 	s.drawField(dst, view)
 	for i := range searchkeys.Count {
 		searchkeys.DrawKey(dst, s.Hero, i, i == view.Key, backdrop.Accent())
 	}
 	s.drawPane(dst, view)
-	hints.DrawOn(dst, s.Hero.Regular, theme.EventInk, s.keys)
 	return dst.Bounds()
 }
 
@@ -87,36 +83,12 @@ func (s *Screen) drawMeta(dst *image.RGBA) {
 	s.Hero.Meta(dst, image.Pt(theme.Left, theme.EventMetaY), backdrop.Accent(), label)
 }
 
-func keyHints(view View) []hints.Hint {
-	if view.Focus >= 0 {
-		open := "Open"
-		if view.Focus < len(view.Rows) && view.Rows[view.Focus].Title == "More" {
-			open = "Load more"
-		}
-		return []hints.Hint{{Key: "Arrows", Action: "Choose"}, {Key: "OK", Action: open}, {Key: "Back", Action: "Keyboard"}}
-	}
-	all := []hints.Hint{{Key: "OK", Action: "Choose key"}}
-	if len(view.Rows) > 0 {
-		all = append(all, hints.Hint{Key: "Right", Action: "Jump to results"})
-	}
-	back := "Return"
-	if view.Query != "" {
-		back = "Delete"
-	}
-	return append(all, hints.Hint{Key: "Back", Action: back})
-}
-
-// renew draws again what depends on the focus and the words around the keys.
 func (s *Screen) renew(dst *image.RGBA, view View) (damage []image.Rectangle) {
 	if next := meta(view); next != s.meta {
 		s.meta = next
 		s.Clear(dst, metaArea())
 		s.drawMeta(dst)
 		damage = append(damage, metaArea())
-	}
-	if next := keyHints(view); !slices.Equal(next, s.keys) {
-		s.keys = next
-		damage = append(damage, hints.DrawOn(dst, s.Hero.Regular, theme.EventInk, next))
 	}
 	return damage
 }

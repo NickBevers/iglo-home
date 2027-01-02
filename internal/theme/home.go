@@ -19,20 +19,20 @@ const (
 	HomeNowGap       = 12  // between the state and the title
 	HomeNowWidth     = 560 // of the button that opens the player
 
-	HomeMetaY    = 262
-	HomeTitleY   = 358
-	HomeDetailY  = 422
-	HomeActionY  = 468
-	HomeHeadingY = 630
+	HomeMetaY    = 286
+	HomeTitleY   = 382
+	HomeDetailY  = 446
+	HomeActionY  = 492
+	HomeHeadingY = 678
 
-	HomeTileTop      = 664
+	HomeTileTop      = 712
 	HomeTileGap      = 27
 	HomeTileWidth    = (Right - Left - (DashboardTiles-1)*HomeTileGap) / DashboardTiles
 	HomeTileHeight   = HomeTileWidth * 9 / 16
 	HomeTileRadius   = 14
 	HomeTileName     = 46 // baselines under the art
 	HomeTileDetail   = 82
-	HomeTileBottom   = HomeTileTop + HomeTileHeight + 96
+	HomeTileBottom   = HomeTileTop + HomeTileHeight + 90 // above a notice
 	HomeHolderLine   = 36
 	HomeBarInset     = 14
 	HomeBarHeight    = 8

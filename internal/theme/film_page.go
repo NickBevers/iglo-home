@@ -14,11 +14,11 @@ const (
 
 	// The backdrop fades into EventInk. EventVeil does so from the left.
 	// Rows between which the bottom fade runs. A series has its cards below.
-	// A film has nothing there, so its art goes further down, to the key hints.
-	FilmVeilFrom       = 540
-	FilmVeilEnd        = 821
-	FilmDetailVeilFrom = 680
-	FilmDetailVeilEnd  = 981
+	// A film has nothing there, so its art goes further down.
+	FilmVeilFrom       = 584
+	FilmVeilEnd        = 869
+	FilmDetailVeilFrom = 720
+	FilmDetailVeilEnd  = Bottom
 
 	FilmVeilTop  = 0.16
 	FilmVeilDark = 0.6 // of the ink at the very top
@@ -29,15 +29,15 @@ const (
 	FilmProgressTop = 8   // thick
 	FilmLeftGap     = 24  // from the bar to the time left
 	FilmNoticeGap   = 52
-	FilmPageBottom  = HintTop - 16
+	FilmPageBottom  = Bottom - 16
 
 	// A series has its seasons and episodes below the text.
-	FilmSeriesTitleY   = 296
-	FilmSeriesDetailY  = 352
+	FilmSeriesTitleY   = 320
+	FilmSeriesDetailY  = 376
 	FilmSeriesLine     = 40
 	FilmSeriesLines    = 3
-	FilmSeriesActionY  = 456
-	FilmSeriesSeasonY  = 566
+	FilmSeriesActionY  = 492
+	FilmSeriesSeasonY  = 608
 	FilmSeriesCardTop  = HomeTileTop
 	FilmSeriesPillRoom = 60 // for the arrows beside the seasons
 )

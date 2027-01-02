@@ -19,7 +19,6 @@ type Screen struct {
 	// Clock, Animated and Settings are what the screen around the page knows.
 	Clock    func() time.Time
 	Animated func() bool
-	Settings bool
 
 	colours  map[string]colours // by artwork key
 	pictures map[string]kept    // the same, for the cards that were last drawn

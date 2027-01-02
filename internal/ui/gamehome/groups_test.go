@@ -1,13 +1,14 @@
 package gamehome
 
 import (
+	"bytes"
 	"fmt"
+	"image"
 	"slices"
 	"testing"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 )
 
 var groupNames = []string{"All games", "Platform", "Action", "Adventure", "Role playing", "Shooting", "Fighting", "Racing", "Sports",
@@ -169,16 +170,9 @@ func TestGroupPlaces(t *testing.T) {
 	if at := smaller.Follow(place).At(Games); at != 4 {
 		t.Error("the game went away, place", at)
 	}
-	up := hints.Hint{Key: "Up", Action: "Surprise me"}
-	if keys := groupHints(&view); !slices.Contains(keys, up) {
-		t.Error(keys)
-	}
 	one := view.turned(0, func(s *State) { s.Groups = slices.Clone(s.Groups); s.Groups[0].Total = 1 })
-	if keys := groupHints(&one); one.Surprises() || slices.Contains(keys, up) {
-		t.Error("one game is no surprise", keys)
-	}
-	if keys := groupHints(&view); !slices.Contains(keys, hints.Hint{Key: "Back", Action: "Consoles"}) {
-		t.Error(keys)
+	if !view.Surprises() || one.Surprises() {
+		t.Error("one game is no surprise")
 	}
 }
 
@@ -211,6 +205,57 @@ func TestNoLettersWithoutGames(t *testing.T) {
 	for _, down := range []bool{true, false} {
 		if next, letter := s.NextLetter(p, down); next != p || letter != "" {
 			t.Error(next, letter)
+		}
+	}
+}
+
+// A moving scene never paints over the categories, also right of the text.
+func TestSceneLeavesTheCategoriesAlone(t *testing.T) {
+	view := groupView(t, 14, 0, 38)
+	view.Animated = true
+	s, dst := newScreen(t)
+	s.Draw(dst, view)
+	names := func() []byte {
+		var pix []byte
+		for y := namesArea().Min.Y; y < namesArea().Max.Y; y++ {
+			pix = append(pix, dst.Pix[dst.PixOffset(namesArea().Min.X, y):dst.PixOffset(namesArea().Max.X, y)]...)
+		}
+		return pix
+	}
+	before, now := names(), view.Now
+	for i := range 200 {
+		now = now.Add(theme.EventFrame)
+		s.Advance(dst, now)
+		if !bytes.Equal(before, names()) {
+			t.Fatal("the scene painted over the categories in frame", i)
+		}
+	}
+}
+
+// A message beside the button for a random game is complete, also a long one.
+func TestLongMessageBesideTheButton(t *testing.T) {
+	s, got := newScreen(t)
+	_, want := newScreen(t)
+	view := groupView(t, 14, 0, 38)
+	if !view.Surprises() {
+		t.Fatal("no button")
+	}
+	button := s.surpriseArea()
+	left := button.Max.X + theme.GameQuietGap
+	line := image.Rect(left, button.Min.Y, theme.Left+theme.EventTextWidth, button.Max.Y)
+	for message, size := range map[string]int{
+		"Cannot reach the games service":            theme.SummarySize,
+		"Invalid reply from the games service":      theme.MinText,
+		"The games service does not offer this yet": theme.MinText,
+	} {
+		view.Notice = message
+		s.Draw(got, view)
+		view.Notice = " "
+		s.Draw(want, view)
+		y := s.hero.Regular.CenteredBaseline(size, (button.Min.Y+button.Max.Y)/2, "R")
+		s.hero.Regular.Draw(want, image.Pt(left, y), size, theme.EventNote, message)
+		if strays(want, got, nil) != 0 || s.hero.Regular.Width(size, message) > line.Dx() {
+			t.Errorf("%q is not complete", message)
 		}
 	}
 }

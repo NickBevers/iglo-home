@@ -334,7 +334,7 @@ func TestGamePageTakesTheSceneAlong(t *testing.T) {
 		}
 		f.covers = func(string) ([]byte, error) { return plainCover(color.RGBA{R: 200, G: 40, B: 30, A: 255}), nil }
 		r := startShelf(t, f, shelfOptions{animated: animated})
-		free := image.Rect(theme.GameTextEnd*theme.EventScale, theme.EventMetaY, theme.Right-theme.GameTileSize-40, theme.GameHeroBottom-40)
+		free := image.Rect(theme.GameTextEnd*theme.EventScale, theme.EventMetaY, theme.Right-theme.GameTileSize-40, theme.GamePageCards-40)
 		tinted := func(shown *image.RGBA) bool {
 			sky, last := shown.RGBAAt(free.Min.X+300, free.Min.Y+20), shown.RGBAAt(free.Max.X-8, free.Max.Y-8)
 			return sky.R > sky.B && last.R > last.B

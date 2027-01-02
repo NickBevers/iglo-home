@@ -3,28 +3,24 @@ package filmdetail
 
 import (
 	"image"
-	"strings"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/filmpage"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 )
 
 type State struct {
 	Title, Overview, Notice string
 	Section                 string // of the catalog
 	Breadcrumb              string // the series, or the page a film was opened from
-	ReturnHint              string // where Back goes
 	Metadata                []string
 	Left                    string // time that is still to watch
 	Episode                 bool
 	Progress                float64
 	Actions                 []Action
 	Header                  filmpage.HeaderButton // has the keys instead of the page
-	Settings                bool                  // the header has a Settings button
 }
 
 type ActionKind uint8
@@ -113,7 +109,7 @@ func (s *Screen) Draw(dst *image.RGBA, state State, focus int, poster image.Imag
 	for _, area := range s.buttons(state, l.buttons) {
 		row = row.Union(area)
 	}
-	s.page.Show(backdrop, poster, theme.HintTop, []image.Rectangle{
+	s.page.Show(backdrop, poster, theme.Height, []image.Rectangle{
 		image.Rect(0, 0, theme.GameTextEnd*theme.EventScale, theme.Height), row, filmpage.HeaderArea(),
 	}, now, animated)
 	s.page.Paint(dst, dst.Rect)
@@ -147,7 +143,6 @@ func (s *Screen) Draw(dst *image.RGBA, state State, focus int, poster image.Imag
 		kit.Regular.Draw(dst, image.Pt(theme.Left, l.notice), theme.MinText, theme.EventNote,
 			hero.Fit(kit.Regular, theme.MinText, theme.Right-theme.Left, state.Notice))
 	}
-	s.drawKeys(dst, state, focus)
 	return dst.Rect
 }
 
@@ -166,26 +161,7 @@ func (s *Screen) drawProgress(dst *image.RGBA, state State, top int) {
 	}
 }
 
-func (s *Screen) drawKeys(dst *image.RGBA, state State, focus int) image.Rectangle {
-	if state.Header != filmpage.NoButton {
-		return hints.DrawOn(dst, s.page.Type.Regular, theme.EventInk, filmpage.HeaderKeys(state.Header, state.Settings))
-	}
-	var keys []hints.Hint
-	if len(state.Actions) > 1 {
-		keys = append(keys, hints.Hint{Key: "Arrows", Action: "Choose"})
-	}
-	if focus >= 0 && focus < len(state.Actions) {
-		keys = append(keys, hints.Hint{Key: "OK", Action: state.Actions[focus].Label})
-	}
-	if back := strings.TrimSpace(state.ReturnHint); back != "" {
-		fonts := s.page.Type.Regular
-		keys = append(keys, hints.Hint{Key: "Back", Action: hero.Fit(fonts, theme.HintSize, theme.EventTextWidth, back)})
-	}
-	return hints.DrawOn(dst, s.page.Type.Regular, theme.EventInk, keys)
-}
-
-// DrawFocus moves from one button to another. The regions are the two buttons
-// and the keys.
+// DrawFocus moves from one button to another. The regions are the two buttons.
 func (s *Screen) DrawFocus(dst *image.RGBA, state State, before, focus int) []image.Rectangle {
 	areas := s.buttons(state, s.layout(state).buttons)
 	var damage []image.Rectangle
@@ -194,5 +170,5 @@ func (s *Screen) DrawFocus(dst *image.RGBA, state State, before, focus int) []im
 		s.page.Button(dst, areas[i].Min, i == focus && state.Header == filmpage.NoButton, state.Actions[i].Label)
 		damage = append(damage, areas[i])
 	}
-	return append(damage, s.drawKeys(dst, state, focus))
+	return damage
 }

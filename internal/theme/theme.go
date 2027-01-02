@@ -93,17 +93,21 @@ const (
 	FactPitch      = 104
 )
 
-// Hints: the keys that do something on the current screen.
+// Hints: the keys that stop a game or an app. Nothing else needs them.
 const (
 	HintTop        = Bottom - HintHeight
-	HintHeight     = 48
-	HintBaseline   = 34
+	HintHeight     = 40
+	HintBaseline   = 29
 	HintSize       = MinText
 	HintCapPadding = 16
 	HintCapRadius  = 10
 	HintCapBorder  = 2
 	HintLabelGap   = 16
 	HintGap        = 48
+
+	// A message of the home screen stands under its cards.
+	NoticeTop      = Bottom - 30
+	NoticeBaseline = 22
 )
 
 var (
@@ -227,7 +231,7 @@ const (
 const (
 	FilmColumns       = 5 // of the room for a thumbnail in the other lists
 	FilmPosterHeight  = 400
-	FilmResumeColumns = 4
+	FilmResumeColumns = DashboardTiles
 	FilmGap           = 24
 	FilmTileInset     = 12
 	FilmTileWidth     = (Right - Left - (FilmColumns-1)*FilmGap) / FilmColumns

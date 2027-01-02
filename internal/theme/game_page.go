@@ -19,7 +19,7 @@ const EventDialogTitleLine = 66
 // start page of Games has their sizes.
 const (
 	GamePageColumns = 3
-	GamePageCards   = 601 // top of the first of two rows
+	GamePageCards   = 628 // top of the first of two rows
 	GamePageRow     = 186 // from one row of cards to the next
 
 	GamePageArt       = GameTileSize // the box art of the start page needs no new scaling
