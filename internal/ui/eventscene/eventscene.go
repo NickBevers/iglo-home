@@ -13,7 +13,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/dialog"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/text"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
@@ -74,7 +73,6 @@ type View struct {
 	Focus    int // the button of a dialog
 	Remote   Focus
 	Header   Header
-	Settings bool // the header has a settings button
 	Now      time.Time
 	Animated bool
 	// Chrome draws the header buttons, which a dialog must darken too.
@@ -121,7 +119,6 @@ func (s *Screen) Draw(dst *image.RGBA, view View) image.Rectangle {
 	topbar.WriteLocation(dst, s.fonts, view.Section, "Events")
 	topbar.WriteSectionTime(dst, s.fonts, view.Now)
 	covered := append(s.drawEvent(dst, view, event), s.drawShelf(dst, view)...)
-	s.DrawHints(dst, view)
 	s.moving = s.moving[:0]
 	lights := lightsOf(l)
 	for i := range lights {
@@ -188,11 +185,6 @@ func (s *Screen) drawLights(dst *image.RGBA, view View) []image.Rectangle {
 		}
 	}
 	return s.damage
-}
-
-// DrawHints replaces the keys along the bottom, on the page without a dialog.
-func (s *Screen) DrawHints(dst *image.RGBA, view View) image.Rectangle {
-	return hints.DrawOn(dst, s.fonts, theme.EventInk, keys(view))
 }
 
 // DrawTime replaces the clock on the page without a dialog.

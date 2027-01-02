@@ -217,7 +217,7 @@ func answering(t *testing.T, answer http.HandlerFunc) *films {
 	return newFilms(FilmsOptions{Provider: &jellyfin.Provider{Client: client, SessionPath: session}})
 }
 
-// The refresh after a title that does not play paints new hints.
+// The refresh after a title that does not play keeps the notice.
 func TestNoticeStaysOverARefresh(t *testing.T) {
 	now := func() time.Time { return time.Date(2026, 12, 10, 19, 42, 0, 0, time.UTC) }
 	sections := home.Sections(home.Build{})

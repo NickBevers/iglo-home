@@ -128,10 +128,7 @@ var remedyItems = map[remedy]gamepage.Item{
 // problemPage tells why a game did not start. It stands over the page of that
 // start, which is the one that Back returns to.
 func (p *gamePage) problemPage(told *problem, start *gameStart) catalogPage {
-	state := gamepage.State{Subject: p.Subject, EventSave: p.EventSave, Problem: &gamepage.Problem{Headline: told.headline, Text: told.text, Back: "To the game"}}
-	if p.listed() {
-		state.Problem.Back = "To the checkpoints"
-	}
+	state := gamepage.State{Subject: p.Subject, EventSave: p.EventSave, Problem: &gamepage.Problem{Headline: told.headline, Text: told.text}}
 	page := catalogPage{game: &gamePage{State: state, visit: p.visit}}
 	for _, fix := range told.remedies {
 		item, known := remedyItems[fix]

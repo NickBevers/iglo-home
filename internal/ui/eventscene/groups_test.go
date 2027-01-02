@@ -1,7 +1,6 @@
 package eventscene
 
 import (
-	"bytes"
 	"fmt"
 	"image"
 	"image/color"
@@ -205,46 +204,6 @@ func TestDialogWordsPerGroup(t *testing.T) {
 	}
 	if g := wordsOf(Event{ID: "azure-flute"}); g.ready != "Ready to claim" {
 		t.Error("the flute says", g.ready)
-	}
-}
-
-func TestHintsSayWhatTheKeysDo(t *testing.T) {
-	s, frame := testScreen(t)
-	grouped, plain := emeraldView(Browse, 4), testView(Browse)
-	for name, tc := range map[string]struct {
-		view     View
-		remote   Focus
-		header   Header
-		settings bool
-		want     string
-	}{
-		"row":              {grouped, OnRow, NoButton, true, "Left and Right Browse, Up Groups, OK Review, Back Return"},
-		"tabs":             {grouped, OnTabs, NoButton, true, "Left and Right Change group, Down or OK Choose event, Up Header, Back Return"},
-		"settings":         {grouped, OnHeader, AtSettings, true, "OK Settings, Right Home, Down or Back Groups"},
-		"home":             {grouped, OnHeader, AtHome, true, "OK Home, Left Settings, Down or Back Groups"},
-		"only home":        {grouped, OnHeader, AtHome, false, "OK Home, Down or Back Groups"},
-		"row without tabs": {plain, OnRow, NoButton, true, "Left and Right Browse, OK Review, Back Return"},
-		"settings, plain":  {plain, OnRow, AtSettings, true, "OK Settings, Right Home, Down or Back Events"},
-		"home, plain":      {plain, OnRow, AtHome, true, "OK Home, Left Settings, Down or Back Events"},
-	} {
-		view := tc.view
-		view.Remote, view.Header, view.Settings = tc.remote, tc.header, tc.settings
-		var got []string
-		for _, hint := range keys(view) {
-			got = append(got, hint.Key+" "+hint.Action)
-		}
-		if strings.Join(got, ", ") != tc.want {
-			t.Errorf("%s: %q", name, got)
-		}
-		// Moving to the header replaces the strip and nothing else.
-		s.Draw(frame, view)
-		full := bytes.Clone(frame.Pix)
-		other := view
-		other.Header = (view.Header + 1) % 3
-		s.DrawHints(frame, other)
-		if s.DrawHints(frame, view); !bytes.Equal(full, frame.Pix) {
-			t.Error(name, "leaves old hints")
-		}
 	}
 }
 

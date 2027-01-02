@@ -156,8 +156,8 @@ func TestOpenNeedsSomethingToOpen(t *testing.T) {
 	screen.sections[home.Games].Ready = false
 	for focus, want := range map[int]string{home.Games: "", home.Music: "Open", home.Settings: "Open"} {
 		p := screen.page(Content{}, focus)
-		if p.large.action != want || len(p.keys) != 1+min(1, len(want)) {
-			t.Errorf("section %d offers %q with %v", focus, p.large.action, p.keys)
+		if p.large.action != want {
+			t.Errorf("section %d offers %q", focus, p.large.action)
 		}
 	}
 }

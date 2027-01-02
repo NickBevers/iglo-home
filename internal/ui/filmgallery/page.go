@@ -4,15 +4,12 @@ import (
 	"fmt"
 	"image"
 	"image/color"
-	"slices"
 	"time"
 
-	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/headersearch"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
 )
 
@@ -22,8 +19,7 @@ type shown struct {
 	pills       pills
 	count       string
 	search      bool // Search has the keys
-	keys        []hints.Hint
-	first, top  int // of the shelf
+	first, top  int  // of the shelf
 	accent      color.RGBA
 	headerAlone bool // a button of the header has the keys
 }
@@ -48,7 +44,7 @@ func (l Layout) navPills() int {
 func (l Layout) empty(count int) bool { return l.Landing == nil && count <= l.Navigation }
 
 func shelfArea() image.Rectangle {
-	return image.Rect(theme.Left-ringReach, theme.FilmShelvesTop, theme.Right+ringReach, theme.FilmShelfBottom)
+	return image.Rect(theme.Left-ringReach, theme.FilmShelfTop-ringReach, theme.Right+ringReach, theme.FilmShelfBottom)
 }
 
 func largeArea() image.Rectangle {
@@ -117,7 +113,6 @@ func (s *Screen) plan(page browser.Page, layout Layout, focus int) shown {
 		next.count = fmt.Sprintf("%d to %d of %d titles", layout.Offset+first-layout.Navigation+1,
 			min(layout.Total, layout.Offset+end-layout.Navigation), layout.Total)
 	}
-	next.keys = keys(page, layout, focus, s.Settings)
 	return next
 }
 
@@ -155,49 +150,6 @@ func largeText(page browser.Page, layout Layout, focus int) (text large) {
 	return text
 }
 
-func keys(page browser.Page, layout Layout, focus int, settings bool) []hints.Hint {
-	count := len(page.Rows)
-	back := hints.Hint{Key: "Back", Action: page.Section}
-	if page.Title == page.Section {
-		back.Action = "Home"
-	}
-	ok := hints.Hint{Key: "OK", Action: "Open"}
-	cards := count > layout.Navigation
-	switch {
-	case page.HeaderFocused:
-		return []hints.Hint{{Key: "Left and Right", Action: "Buttons"}, ok, {Key: "Down or Back", Action: "Return"}}
-	case layout.HasHeaderSearch() && focus == layout.SearchIndex():
-		next := "Home"
-		if settings {
-			next = "Settings"
-		}
-		return []hints.Hint{{Key: "OK", Action: "Search"}, {Key: "Right", Action: next}, {Key: "Down", Action: "Categories"}, back}
-	case focus < layout.Navigation:
-		var all []hints.Hint
-		if layout.navPills() > 1 {
-			all = append(all, hints.Hint{Key: "Left and Right", Action: "Categories"})
-		}
-		if cards {
-			all = append(all, hints.Hint{Key: "Down", Action: "Titles"})
-		}
-		all = append(all, ok)
-		if layout.HasHeaderSearch() {
-			all = append(all, hints.Hint{Key: "Up", Action: "Search"})
-		}
-		return append(all, back)
-	case !cards:
-		return []hints.Hint{back}
-	}
-	all := []hints.Hint{{Key: "Arrows", Action: "Choose"}, ok}
-	if layout.Pills {
-		return append(all, hints.Hint{Key: "Back", Action: "Categories"})
-	}
-	if layout.Navigation > 0 && layout.Move(count, focus, input.Up) < layout.Navigation {
-		all = append(all, hints.Hint{Key: "Up", Action: "Categories"})
-	}
-	return append(all, back)
-}
-
 func (s *Screen) drawList(dst *image.RGBA, page browser.Page, layout Layout, focus int) {
 	s.follow(page, layout, focus)
 	// Nothing moves behind the header, the large text and the shelf.
@@ -216,7 +168,6 @@ func (s *Screen) drawList(dst *image.RGBA, page browser.Page, layout Layout, foc
 	s.drawLarge(dst, layout.empty(len(page.Rows)))
 	s.drawPills(dst, page, layout)
 	s.drawShelf(dst, page, layout, focus)
-	hints.DrawOn(dst, s.fonts, theme.EventInk, s.shown.keys)
 }
 
 func (s *Screen) drawListFocus(dst *image.RGBA, page browser.Page, layout Layout, previous, focus int) []image.Rectangle {
@@ -265,9 +216,6 @@ func (s *Screen) drawListFocus(dst *image.RGBA, page browser.Page, layout Layout
 			s.drawPath(dst, page)
 			s.drawCount(dst)
 		})
-	}
-	if !slices.Equal(now.keys, before.keys) {
-		damage = append(damage, hints.DrawOn(dst, s.fonts, theme.EventInk, now.keys))
 	}
 	return damage
 }
@@ -332,14 +280,14 @@ func (s *Screen) drawCount(dst *image.RGBA) {
 
 func (s *Screen) drawLarge(dst *image.RGBA, empty bool) {
 	text := s.shown.large
-	s.hero.Meta(dst, image.Pt(theme.Left, theme.EventMetaY), s.shown.accent, s.hero.FitMeta(text.meta, theme.EventTextWidth))
+	s.hero.Meta(dst, image.Pt(theme.Left, theme.ListMetaY), s.shown.accent, s.hero.FitMeta(text.meta, theme.EventTextWidth))
 	sizes, gap, limit := theme.FilmListTitles, theme.FilmListLeadGap, 1
 	if empty {
 		// An explanation can be longer than one line.
-		sizes, gap, limit = theme.FilmEmptyTitles, gap-6, 2
+		sizes, gap, limit = theme.FilmEmptyTitles, gap-10, 2
 	}
 	size, lead, lines := s.hero.Title(text.title, sizes, 2)
-	y := theme.EventMetaY + theme.EventTitleLead + size + (len(lines)-1)*lead
+	y := theme.ListMetaY + theme.EventTitleLead + size + (len(lines)-1)*lead
 	for i, line := range lines {
 		s.hero.Bold.Draw(dst, image.Pt(theme.Left, y-(len(lines)-1-i)*lead), size, theme.Text, line)
 	}

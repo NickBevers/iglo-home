@@ -59,7 +59,7 @@ func TestFilmIgnoresOKFromBeforeThePageWasShown(t *testing.T) {
 	nothing := func(context.Context, func(mpv.Event)) error { return nil }
 	player := &fakePlayer{script: []func(context.Context, func(mpv.Event)) error{nothing, nothing}}
 	screen := &lateDisplay{Display: imagedisplay.New()}
-	root, ready := loaded(newFilms(FilmsOptions{Player: player}).detail(client, film, nil, 0))
+	root, ready := loaded(newFilms(FilmsOptions{Player: player}).detail(client, film, nil))
 	actions := make(chan input.Action)
 	done := runCatalog(t, screen, root, actions)
 	<-ready
@@ -299,7 +299,7 @@ func TestFilmFallbackWithoutALengthShowsWhereItStopped(t *testing.T) {
 	film := video.Item{ID: "film", Title: "The Forest", Kind: video.Film, Duration: time.Hour}
 	fake := &fallbackFake{match: video.Item{ID: "other", Resume: 12*time.Minute + 5*time.Second}}
 	fake.items = map[string]video.Item{film.ID: film}
-	page, err := newFilms(FilmsOptions{Fallback: &FilmsFallback{Provider: fake}}).detail(fake, film, nil, 0)(t.Context())
+	page, err := newFilms(FilmsOptions{Fallback: &FilmsFallback{Provider: fake}}).detail(fake, film, nil)(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,7 @@ func TestFilmKeepsOKOverItsReload(t *testing.T) {
 	}
 	nothing := func(context.Context, func(mpv.Event)) error { return nil }
 	player := &fakePlayer{script: []func(context.Context, func(mpv.Event)) error{nothing, nothing}}
-	detail := newFilms(FilmsOptions{Player: player}).detail(client, film, nil, 0)
+	detail := newFilms(FilmsOptions{Player: player}).detail(client, film, nil)
 	loads, answer := make(chan struct{}, 4), make(chan struct{}, 4)
 	var count atomic.Int32
 	root := func(ctx context.Context) (catalogPage, error) {

@@ -7,7 +7,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
@@ -95,16 +94,22 @@ func (s *Screen) drawNames(dst *image.RGBA, view *View) {
 // drawGroup writes the category in the place of the selected game.
 func (s *Screen) drawGroup(dst *image.RGBA, view *View) {
 	group := view.Groups[view.Group]
-	s.hero.Meta(dst, image.Pt(theme.Left, theme.EventMetaY), view.accent(), s.fitMeta(view.meta()))
+	s.hero.Meta(dst, image.Pt(theme.Left, theme.ListMetaY), view.accent(), s.fitMeta(view.meta()))
 	size, _, lines := s.hero.Title(group.Name, theme.GameGroupTitles, 1)
-	y := theme.EventMetaY + theme.EventTitleLead + size
+	y := theme.ListMetaY + theme.EventTitleLead + size
 	s.hero.Bold.Draw(dst, image.Pt(theme.Left, y), size, theme.Text, lines[0])
 	detail, ink := group.Detail, theme.EventMuted
 	if view.Notice != "" {
 		detail, ink = view.Notice, theme.EventNote
 	}
-	s.hero.Regular.Draw(dst, image.Pt(theme.Left, y+theme.GameGroupDetail), theme.SummarySize, ink,
-		hero.Fit(s.hero.Regular, theme.SummarySize, theme.EventTextWidth, detail))
+	at := image.Pt(theme.Left, y+theme.GameGroupDetail)
+	if view.Surprises() {
+		// The line stands beside the button, which is between it and the names.
+		button := s.surpriseArea()
+		at = image.Pt(button.Max.X+theme.GameQuietGap, s.hero.Regular.CenteredBaseline(theme.SummarySize, (button.Min.Y+button.Max.Y)/2, "R"))
+	}
+	s.hero.Regular.Draw(dst, at, theme.SummarySize, ink,
+		hero.Fit(s.hero.Regular, theme.SummarySize, theme.Left+theme.EventTextWidth-at.X, detail))
 }
 
 func (v *View) groupMeta() string {
@@ -115,14 +120,7 @@ func (v *View) groupMeta() string {
 }
 
 func (v *View) shelfBelow() image.Rectangle {
-	return image.Rect(theme.Left, v.tilesTop(), theme.Right, theme.GameGroupEnd)
-}
-
-func (v *View) tilesTop() int {
-	if len(v.Groups) < 2 {
-		return theme.GameGroupAlone
-	}
-	return theme.GameGroupTiles
+	return image.Rect(theme.Left, theme.GameGridTop, theme.Right, theme.Bottom)
 }
 
 // drawBelow shows where Down leads. The part of area that it draws on has to be
@@ -141,23 +139,6 @@ func (s *Screen) drawBelow(dst *image.RGBA, view *View, area image.Rectangle) {
 			paint.Rounded(part, view.place(i), theme.GameTileRadius, theme.EventCard)
 		}
 	}
-	fade(part)
-}
-
-// fade lets the second row of tiles sink into the background.
-func fade(part *image.RGBA) {
-	const height = theme.GameGroupEnd - theme.GameGroupFade
-	ink := [3]int{int(theme.EventInk.R), int(theme.EventInk.G), int(theme.EventInk.B)}
-	for y := max(part.Rect.Min.Y, theme.GameGroupFade); y < part.Rect.Max.Y; y++ {
-		done := y - theme.GameGroupFade
-		row := part.Pix[part.PixOffset(part.Rect.Min.X, y):][:4*part.Rect.Dx()]
-		for i := 0; i+3 < len(row); i += 4 {
-			for channel := range ink {
-				value := int(row[i+channel])
-				row[i+channel] = uint8(value + (ink[channel]-value)*done/height)
-			}
-		}
-	}
 }
 
 // drawOver shows a key or an answer while the remote is above the games.
@@ -166,13 +147,14 @@ func (s *Screen) drawOver(dst *image.RGBA, before, after *View) []image.Rectangl
 	header := before.Header != after.Header || before.Place.Search != after.Place.Search
 	group := before.Group != after.Group
 	level := header || before.Place.Level != after.Place.Level
-	if group || before.Notice != after.Notice || before.Groups[before.Group] != after.Groups[after.Group] {
+	// The button lies in the area of the category, which paints it again.
+	if group || before.Notice != after.Notice || before.Surprises() != after.Surprises() || before.Groups[before.Group] != after.Groups[after.Group] {
 		area := heroArea(after)
 		s.stage.Paint(dst, area)
 		s.drawGroup(dst, after)
+		s.drawSurprise(dst, after)
 		s.damage = append(s.damage, area)
-	}
-	if group || level || before.Surprises() != after.Surprises() || len(s.damage) > 0 {
+	} else if level {
 		area := s.surpriseArea()
 		s.stage.Paint(dst, area)
 		s.drawSurprise(dst, after)
@@ -193,35 +175,5 @@ func (s *Screen) drawOver(dst *image.RGBA, before, after *View) []image.Rectangl
 	if header {
 		s.damage = append(s.damage, s.drawSearch(dst, after))
 	}
-	if group || level || before.State != after.State {
-		s.damage = append(s.damage, hints.DrawOn(dst, s.hero.Regular, theme.EventInk, keys(after)))
-	}
 	return s.damage
-}
-
-func groupHints(view *View) []hints.Hint {
-	games := hints.Hint{Key: "Down", Action: "Games"}
-	if view.Place.Level == OnSurprise {
-		all := []hints.Hint{{Key: "OK", Action: "Open a random game"}}
-		if len(view.Groups) > 1 {
-			games.Action = "Categories"
-		}
-		return append(all, games, hints.Hint{Key: "Up", Action: "Search"}, hints.Hint{Key: "Back", Action: "Consoles"})
-	}
-	var all []hints.Hint
-	if len(view.Groups) > 1 {
-		all = append(all, hints.Hint{Key: "Left and Right", Action: "Categories"})
-	}
-	if len(view.Rows[Games]) > 0 {
-		all = append(all, games)
-	}
-	up := hints.Hint{Key: "Up", Action: "Search"}
-	if view.Surprises() {
-		up.Action = surprise
-	}
-	all = append(all, up)
-	if view.Failed {
-		all = append(all, hints.Hint{Key: "OK", Action: "Try again"})
-	}
-	return append(all, hints.Hint{Key: "Back", Action: "Consoles"})
 }

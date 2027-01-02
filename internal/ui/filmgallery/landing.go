@@ -15,14 +15,6 @@ func (l Layout) failed() [3]bool {
 	return [3]bool{l.Landing.ResumeUnavailable, l.Landing.NextUnavailable, l.Landing.LatestUnavailable}
 }
 
-// shelvesTop leaves room for the line about the shelves that failed.
-func (l Layout) shelvesTop() int {
-	if l.failed() != [3]bool{} {
-		return theme.FilmShelvesTop + theme.FilmEmptyLine
-	}
-	return theme.FilmShelvesTop
-}
-
 // gone says that a shelf failed and has nothing to show. The line says so.
 func (l Layout) gone(shelves [4]int, shelf int) bool {
 	return l.failed()[shelf] && shelves[shelf] == shelves[shelf+1]
@@ -52,8 +44,19 @@ func shelfHeight(shelves [4]int, shelf int) int {
 	return theme.FilmShelfCards + theme.FilmWideHeight
 }
 
-// topShelf is the first shelf on screen. It is the one of the selection, with
-// the messages of the empty shelves above it when there is room for them.
+// shows says that a shelf has enough room to be on screen. A next shelf that
+// would only show the top of its heading is left out.
+func (l Layout) shows(count, shelf, top int) bool {
+	shelves := l.landingShelves(count)
+	need := theme.FilmShelfEmpty
+	if shelves[shelf] != shelves[shelf+1] {
+		need = theme.FilmShelfCards + theme.FilmPeek
+	}
+	return l.shelfY(count, shelf, top)+need <= theme.FilmShelfBottom
+}
+
+// topShelf is the first shelf on screen. It is the one of the selection, or one
+// above it that still leaves it complete.
 func (l Layout) topShelf(count, focus int) int {
 	if focus < l.Navigation {
 		focus = l.GridFocus
@@ -64,10 +67,18 @@ func (l Layout) topShelf(count, focus int) int {
 	shelves := l.landingShelves(count)
 	top := l.Landing.row(focus)
 	used := shelfHeight(shelves, top)
-	for top > 0 && shelves[top-1] == shelves[top] {
+	// Under the last titles, the shelves that say why they are empty stay too.
+	if shelves[top+1] >= count {
+		for below := top + 1; below < len(shelves)-1; below++ {
+			if !l.gone(shelves, below) {
+				used += theme.FilmShelfGap + shelfHeight(shelves, below)
+			}
+		}
+	}
+	for top > 0 {
 		if !l.gone(shelves, top-1) {
-			used += theme.FilmShelfEmpty + theme.FilmShelfGap
-			if used+ringReach > theme.FilmShelfBottom-l.shelvesTop() {
+			used += shelfHeight(shelves, top-1) + theme.FilmShelfGap
+			if used+ringReach > theme.FilmShelfBottom-theme.FilmShelvesTop {
 				break
 			}
 		}
@@ -78,7 +89,7 @@ func (l Layout) topShelf(count, focus int) int {
 
 func (l Layout) shelfY(count, shelf, top int) int {
 	shelves := l.landingShelves(count)
-	y := l.shelvesTop()
+	y := theme.FilmShelvesTop
 	for i := top; i < shelf; i++ {
 		if !l.gone(shelves, i) {
 			y += shelfHeight(shelves, i) + theme.FilmShelfGap
@@ -90,10 +101,10 @@ func (l Layout) shelfY(count, shelf, top int) int {
 // landingBox is empty for a card of a shelf above the screen.
 func (l Layout) landingBox(count, index, top int) image.Rectangle {
 	shelf := l.Landing.row(index)
-	if shelf < top {
+	if shelf < top || !l.shows(count, shelf, top) {
 		return image.Rectangle{}
 	}
-	x := theme.Left + (index-l.landingShelves(count)[shelf])*(theme.FilmWideWidth+theme.FilmCardGap)
+	x := theme.Left + (index-l.landingShelves(count)[shelf])*(theme.FilmWideWidth+theme.FilmWideGap)
 	y := l.shelfY(count, shelf, top) + theme.FilmShelfCards
 	return image.Rect(x, y, x+theme.FilmWideWidth, y+theme.FilmWideHeight)
 }
@@ -106,15 +117,19 @@ func (s *Screen) drawLanding(dst *image.RGBA, page browser.Page, layout Layout, 
 		empty[0].Title = "Nothing in Continue watching"
 	}
 	part := dst.SubImage(shelfArea()).(*image.RGBA)
-	if line := failure(layout.failed()); line != "" {
-		s.regular(part, image.Pt(theme.Left, theme.FilmShelvesTop+theme.FilmShelfHeading-8), theme.Right-theme.Left, theme.Pending, line)
-	}
+	line := failure(layout.failed())
 	for i := s.shown.top; i < 3; i++ {
-		if layout.gone(shelves, i) {
+		if layout.gone(shelves, i) || !layout.shows(count, i, s.shown.top) {
 			continue
 		}
 		y := layout.shelfY(count, i, s.shown.top)
 		s.hero.Heading(part, image.Pt(theme.Left, y+theme.FilmShelfHeading), shelfTitles[i])
+		if line != "" {
+			// It stands beside the first heading and takes no room of its own.
+			x := theme.Right - s.fonts.Width(theme.MinText, line)
+			s.fonts.Draw(part, image.Pt(x, y+theme.FilmShelfHeading), theme.MinText, theme.Pending, line)
+			line = ""
+		}
 		if shelves[i] != shelves[i+1] {
 			continue
 		}
@@ -124,6 +139,9 @@ func (s *Screen) drawLanding(dst *image.RGBA, page browser.Page, layout Layout, 
 			text += ". " + state.Body
 		}
 		s.regular(part, image.Pt(theme.Left, y+theme.FilmShelfHeading+theme.FilmEmptyLine-4), theme.Right-theme.Left, theme.EventMuted, text)
+	}
+	if line != "" { // every shelf failed
+		s.regular(part, image.Pt(theme.Left, theme.FilmShelvesTop+theme.FilmShelfHeading), theme.Right-theme.Left, theme.Pending, line)
 	}
 	for i := shelves[0]; i < shelves[3]; i++ {
 		s.drawCard(dst, page, layout, i, shelves[0], i == focus)

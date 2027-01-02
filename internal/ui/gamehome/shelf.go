@@ -83,9 +83,6 @@ func (v *View) place(position int) image.Rectangle {
 		at := image.Pt(theme.Left+position*theme.GameTilePitch, theme.GameTileTop)
 		if v.row() == Games {
 			top := theme.GameGridTop
-			if v.over() {
-				top = v.tilesTop()
-			}
 			at = image.Pt(theme.Left+position%theme.GameTilesShown*theme.GameTilePitch, top+position/theme.GameTilesShown*theme.GameGridPitch)
 		}
 		return image.Rectangle{Min: at, Max: at.Add(image.Pt(theme.GameTileSize, theme.GameTileSize))}

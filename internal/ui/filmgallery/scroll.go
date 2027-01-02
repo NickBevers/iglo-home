@@ -44,6 +44,14 @@ func (l Layout) cardWidth() int {
 	}
 }
 
+// cardGap is between two cards of a line.
+func (l Layout) cardGap() int {
+	if l.Cards == Landscape || l.Landing != nil {
+		return theme.FilmWideGap
+	}
+	return theme.FilmCardGap
+}
+
 // ArtBox is the room that a card has for artwork.
 func (l Layout) ArtBox() image.Point {
 	switch {

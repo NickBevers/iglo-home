@@ -59,7 +59,7 @@ func TestSeriesUpdateMatchesAFullDraw(t *testing.T) {
 		page, layout := seriesFixture(shape[0], shape[1])
 		screen, fresh := NewSeriesPage(canvas), NewSeriesPage(full)
 		screen.Now = time.Date(2027, 1, 1, 20, 42, 0, 0, time.UTC)
-		fresh.Now, screen.Back, fresh.Back = screen.Now, "Home", "Home"
+		fresh.Now = screen.Now
 		got, want := image.NewRGBA(display.Bounds()), image.NewRGBA(display.Bounds())
 		focus := 0
 		screen.Draw(got, page, layout, focus)
@@ -99,9 +99,6 @@ func TestSeriesUpdateMatchesAFullDraw(t *testing.T) {
 			if one.focused {
 				t.Fatal("a card keeps the focus under the header")
 			}
-		}
-		if screen.shown.keys[0].Action != "Home" {
-			t.Fatalf("keys = %v", screen.shown.keys)
 		}
 	}
 }

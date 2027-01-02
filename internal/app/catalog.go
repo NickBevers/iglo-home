@@ -384,8 +384,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		}
 		if seriesShown() && seriesScreen != nil {
 			page.gallery.Series.Page = seriesScreen
-			seriesScreen.Now, seriesScreen.Back = now(), parent()
-			seriesScreen.Settings = c.settings != nil
+			seriesScreen.Now = now()
 			seriesScreen.Header = headerButton()
 			seriesScreen.Animated = c.musicBackdrop != nil && c.musicBackdrop()
 		}
@@ -486,7 +485,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	sceneView := func() eventscene.View {
 		route := current()
 		result := eventscene.View{State: *route.page.scene, Section: section, Notice: view().Notice, Now: now(), Animated: animationEnabled(),
-			Chrome: drawChrome, Settings: c.settings != nil}
+			Chrome: drawChrome}
 		// A page that still loads shows the event it was opened from.
 		if route.page.scene.Step == eventscene.Browse && len(route.page.entries) > 0 {
 			result.Selected = route.focus
@@ -510,7 +509,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	gameView := func() gamehome.View {
 		route := current()
 		result := gamehome.View{State: route.page.gameHome, Place: route.place, Section: section, Notice: route.page.notice,
-			Header: gamehome.Header(header), Settings: c.settings != nil, Tiles: tiles.shown, Now: now(), Animated: animationEnabled(), Typing: route.typing(), Letter: route.letter}
+			Header: gamehome.Header(header), Tiles: tiles.shown, Now: now(), Animated: animationEnabled(), Typing: route.typing(), Letter: route.letter}
 		if route.search != nil && route.search.inResults && result.Notice == "" {
 			result.Notice = route.search.notice
 		}
@@ -524,7 +523,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	}
 	gamePageView := func() gamepage.View {
 		view := current().gameView()
-		view.Section, view.Header, view.Settings, view.Chrome = section, gamepage.Header(header), c.settings != nil, drawChrome
+		view.Section, view.Header, view.Chrome = section, gamepage.Header(header), drawChrome
 		view.Now, view.Animated, view.Waited = now(), animationEnabled(), waited
 		if launching != nil {
 			view.Starting, view.Step = launching.words, launching.step
@@ -558,11 +557,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		if !state.Episode && len(routes) > 1 && parent() != section {
 			state.Breadcrumb = parent()
 		}
-		if state.ReturnHint == "" {
-			state.ReturnHint = parent()
-		}
 		state.Notice = route.page.notice
-		state.Header, state.Settings = headerButton(), c.settings != nil
+		state.Header = headerButton()
 		return state
 	}
 	paint := func() error {
@@ -683,7 +679,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if err != nil {
 					return err
 				}
-				galleryScreen.Clock, galleryScreen.Animated, galleryScreen.Settings = now, animationEnabled, c.settings != nil
+				galleryScreen.Clock, galleryScreen.Animated = now, animationEnabled
 			}
 			area := galleryScreen.Draw(c.frame, view(), *layout, current().focus)
 			updateScene() // the scene can still have to follow
@@ -2040,9 +2036,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				if musicSearchFocused {
 					damage = append(damage, musicScreen.DrawSearch(c.frame, view(), *musicLayout, route.focus))
-				}
-				if route.page.scene != nil {
-					damage = append(damage, sceneScreen.DrawHints(c.frame, sceneView()))
 				}
 				if route.page.detail != nil {
 					damage = append(damage, detailScreen.DrawFocus(c.frame, detailView(), route.focus, route.focus)...)

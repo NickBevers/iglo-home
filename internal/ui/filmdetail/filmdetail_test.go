@@ -31,12 +31,12 @@ func pages() map[string]State {
 	both := []Action{{"Resume", Play}, {"From the start", Restart}, {"Next episode", NextEpisode}}
 	return map[string]State{
 		"film": {Title: "Ember Road", Section: "Films and series", Metadata: []string{"2024", "1 h 54 min"},
-			Overview: "Two sisters drive home.", Progress: .6, Left: "43 min left", Actions: both[:2], ReturnHint: "Films and series"},
+			Overview: "Two sisters drive home.", Progress: .6, Left: "43 min left", Actions: both[:2]},
 		"episode": {Title: "One Ocean", Section: "Films and series", Breadcrumb: "Blue Planet", Episode: true,
-			Metadata: []string{"Season 1", "Episode 2"}, Actions: both, ReturnHint: "Episode 2 in Season 1", Notice: "Plays through Jellyfin"},
+			Metadata: []string{"Season 1", "Episode 2"}, Actions: both, Notice: "Plays through Jellyfin"},
 		"long": {Title: strings.Repeat("A very long title ", 20), Section: "Films and series", Breadcrumb: strings.Repeat("Parent", 30),
 			Overview: strings.Repeat("A long overview goes on and on. ", 100), Progress: .2, Left: "1 h 2 min left",
-			Notice: strings.Repeat("Notice ", 60), ReturnHint: strings.Repeat("Back ", 60), Actions: both},
+			Notice: strings.Repeat("Notice ", 60), Actions: both},
 		"bare": {Title: "Bare", Section: "Films and series", Actions: []Action{{"Play", Play}}},
 	}
 }
@@ -134,14 +134,11 @@ func TestHeaderTakesTheKeysFromThePage(t *testing.T) {
 	now := time.Date(2027, 1, 1, 20, 42, 0, 0, time.UTC)
 	got, want := image.NewRGBA(display.Bounds()), image.NewRGBA(display.Bounds())
 	screen.Draw(got, state, 0, nil, nil, now, false)
-	state.Header, state.Settings = filmpage.AtSettings, true
+	state.Header = filmpage.AtSettings
 	screen.DrawFocus(got, state, 0, 0)
 	screen.Draw(want, state, 1, nil, nil, now, false) // no button shows the focus
 	if !slices.Equal(got.Pix, want.Pix) {
 		t.Fatal("a button still shows the focus")
-	}
-	if keys := filmpage.HeaderKeys(state.Header, true); keys[0].Action != "Settings" {
-		t.Fatalf("keys = %v", keys)
 	}
 }
 

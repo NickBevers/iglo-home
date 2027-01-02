@@ -4,16 +4,18 @@ import "image/color"
 
 // The lists of Films and series: large text, a row of pills and a shelf below.
 const (
-	FilmPillTop     = 436
-	FilmShelfTop    = 540
-	FilmShelfBottom = 948 // the next line looks out until here
+	FilmPillTop     = 404
+	FilmShelfTop    = 496
+	FilmShelfBottom = Bottom // the next line looks out until here
+	FilmPeek        = 60     // of a next shelf, or it is not drawn at all
 
-	FilmPosterColumns    = 7
-	FilmCardGap          = 29
-	FilmRowGap           = 30
+	FilmPosterColumns    = 9
+	FilmCardGap          = 30 // between posters
+	FilmWideGap          = HomeTileGap
+	FilmRowGap           = 24
 	FilmPosterCardWidth  = (Right - Left - (FilmPosterColumns-1)*FilmCardGap) / FilmPosterColumns
 	FilmPosterCardHeight = FilmPosterCardWidth * 3 / 2
-	FilmWideWidth        = (Right - Left - (FilmResumeColumns-1)*FilmCardGap) / FilmResumeColumns
+	FilmWideWidth        = (Right - Left - (FilmResumeColumns-1)*FilmWideGap) / FilmResumeColumns
 	FilmWideHeight       = FilmWideWidth * 9 / 16
 
 	FilmLabelFade   = 110 // the shade behind the name on a card
@@ -24,10 +26,10 @@ const (
 	FilmCardLines   = 4  // of a name on a card without artwork
 	FilmNameTop     = 52 // first line of that name
 
-	FilmShelvesTop   = 520
+	FilmShelvesTop   = 490
 	FilmShelfHeading = 34                                                // baseline of the heading of a shelf
 	FilmShelfCards   = FilmShelfHeading + GameTileTop - GameRecentShelfY // as in Games // from the top of a shelf to its cards
-	FilmShelfGap     = 30
+	FilmShelfGap     = 24
 	FilmShelfEmpty   = 80 // a shelf with a message and no cards
 
 	FilmShadeMost    = 224      // of 256
@@ -35,14 +37,14 @@ const (
 	FilmPictureBytes = 16 << 20 // of pictures of cards that stay ready
 	FilmPictureSpare = 4        // pixels that artwork may be off its card
 
-	FilmListLeadGap = 68 // from the title to the line below it
+	FilmListLeadGap = 60 // from the title to the line below it
 	FilmEmptyLine   = 40
 )
 
 // FilmListTitles end above the pills. FilmEmptyTitles also leave room for two
 // lines of explanation.
 var (
-	FilmListTitles  = []TitleFit{{112, 0, 1}, {96, 0, 1}, {76, 84, 2}, {64, 74, 2}}
+	FilmListTitles  = []TitleFit{{96, 0, 1}, {64, 72, 2}, {54, 62, 2}}
 	FilmEmptyTitles = []TitleFit{{76, 0, 1}, {54, 62, 2}}
 )
 

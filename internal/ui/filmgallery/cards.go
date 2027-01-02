@@ -127,7 +127,7 @@ func (s *Screen) cardBox(page browser.Page, layout Layout, index, first int) ima
 	}
 	columns, at := layout.Columns(), index-first
 	width, height := layout.cardWidth(), layout.cardHeight()
-	x := theme.Left + at%columns*(width+theme.FilmCardGap)
+	x := theme.Left + at%columns*(width+layout.cardGap())
 	y := theme.FilmShelfTop + at/columns*(height+theme.FilmRowGap)
 	return image.Rect(x, y, x+width, y+height)
 }
@@ -155,8 +155,19 @@ func (s *Screen) drawCover(dst *image.RGBA, page browser.Page, box image.Rectang
 		if wide {
 			limit = 2
 		}
-		for i, line := range hero.Wrap(s.bold, theme.MinText, inner.Dx(), limit, row.Title) {
-			s.bold.Draw(dst, image.Pt(inner.Min.X, box.Min.Y+theme.FilmNameTop+i*theme.GameTileLine), theme.MinText, ink, line)
+		width, top := inner.Dx(), box.Min.Y+theme.FilmNameTop
+		if row.Watched && wide {
+			width -= theme.FilmBadge // the mark stands in the corner
+		} else if row.Watched {
+			top += theme.FilmBadge // a poster is narrow, so the name goes under it
+		}
+		// A word that is too long is shortened, never broken.
+		words := strings.Fields(row.Title)
+		for i, word := range words {
+			words[i] = hero.Fit(s.bold, theme.MinText, width, word)
+		}
+		for i, line := range hero.Wrap(s.bold, theme.MinText, width, limit, strings.Join(words, " ")) {
+			s.bold.Draw(dst, image.Pt(inner.Min.X, top+i*theme.GameTileLine), theme.MinText, ink, line)
 		}
 	} else {
 		// A poster carries its own title, like a cover in Games.
@@ -168,6 +179,10 @@ func (s *Screen) drawCover(dst *image.RGBA, page browser.Page, box image.Rectang
 		if wide {
 			shade(dst, inside)
 		}
+	}
+	// A card of the next line shows no name that would be cut.
+	if box.Max.Y > theme.FilmShelfBottom {
+		return
 	}
 	y := box.Max.Y - theme.FilmLabelPad
 	if row.Progress > 0 {

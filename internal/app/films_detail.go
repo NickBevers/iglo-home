@@ -18,20 +18,20 @@ import (
 )
 
 func (f *films) episodeDetail(client video.Catalog, episodes []video.Item, index int) catalogLoader {
-	return f.episodeDetailFrom(client, episodes, index, episodes[index].Episode)
+	return f.episodeDetailFrom(client, episodes, index)
 }
 
-func (f *films) episodeDetailFrom(client video.Catalog, episodes []video.Item, index, returnEpisode int) catalogLoader {
+func (f *films) episodeDetailFrom(client video.Catalog, episodes []video.Item, index int) catalogLoader {
 	var next catalogLoader
 	if index+1 < len(episodes) && episodes[index+1].Kind == video.Episode {
 		next = func(ctx context.Context) (catalogPage, error) {
-			return f.episodeDetailFrom(client, episodes, index+1, returnEpisode)(ctx)
+			return f.episodeDetailFrom(client, episodes, index+1)(ctx)
 		}
 	}
-	return f.detail(client, episodes[index], next, returnEpisode)
+	return f.detail(client, episodes[index], next)
 }
 
-func (f *films) detail(client video.Catalog, previous video.Item, next catalogLoader, returnEpisode int) catalogLoader {
+func (f *films) detail(client video.Catalog, previous video.Item, next catalogLoader) catalogLoader {
 	return func(ctx context.Context) (catalogPage, error) {
 		item, err := client.Item(ctx, previous.ID)
 		if err != nil {
@@ -41,9 +41,6 @@ func (f *films) detail(client video.Catalog, previous video.Item, next catalogLo
 			item.Overview = previous.Overview
 		}
 		state := itemDetails(item)
-		if returnEpisode > 0 && item.Season > 0 {
-			state.ReturnHint = fmt.Sprintf("Episode %d in Season %d", returnEpisode, item.Season)
-		}
 		page := catalogPage{title: item.Title, detail: &state}
 		size := filmdetail.ArtworkSize(state.Episode)
 		if item.HasArt || item.Art != "" {

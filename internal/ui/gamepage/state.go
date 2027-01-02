@@ -41,7 +41,6 @@ type Dialog struct {
 // Problem says why a game did not start. The items are what to do about it.
 type Problem struct {
 	Headline, Text string
-	Back           string // where Back leads, in the hint
 }
 
 // Words is a page of text, such as the steps to pair.
@@ -50,9 +49,8 @@ type Words struct {
 	More                string // in small letters
 	PIN                 string // large, with Text below it. It never goes to a log
 	Steps               []string
-	Dots                bool   // the steps are choices, in no order
-	Waits               bool   // for the Wolf apps, and Text comes when that takes long
-	Back                string // what Back does, when that is not Return
+	Dots                bool // the steps are choices, in no order
+	Waits               bool // for the Wolf apps, and Text comes when that takes long
 }
 
 type State struct {
@@ -99,7 +97,6 @@ type View struct {
 	Section  string
 	Notice   string // an error, which says what to do
 	Header   Header
-	Settings bool // the header has a settings button
 	Now      time.Time
 	Animated bool
 	// Chrome draws the header buttons, which a dialog must darken too.

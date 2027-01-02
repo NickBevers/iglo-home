@@ -16,7 +16,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/ui/artwork"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 	"github.com/NickBevers/iglo-home/internal/ui/hero"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/topbar"
 )
@@ -173,12 +172,6 @@ const (
 	AtSettings
 	AtHome
 )
-
-// HeaderKeys are the hints while a button of the header has the keys.
-func HeaderKeys(at HeaderButton, settings bool) []hints.Hint {
-	return hints.Header(at == AtSettings, settings,
-		hints.Hint{Key: "Down", Action: "Choices"}, hints.Hint{Key: "Back", Action: "Return"})
-}
 
 // HeaderArea is what Header paints on.
 func HeaderArea() image.Rectangle {

@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 )
 
@@ -202,25 +201,4 @@ func (s *Screen) drawTabs(dst *image.RGBA, view View, tabs []tab, active, left i
 		row.Max.X = area.Max.X + theme.EventTabGap
 	}
 	return row
-}
-
-func keys(view View) []hints.Hint {
-	below := "Events"
-	if view.Tabs() {
-		below = "Groups"
-	}
-	back := hints.Hint{Key: "Back", Action: "Return"}
-	switch {
-	case view.Header == AtSettings:
-		return []hints.Hint{{Key: "OK", Action: "Settings"}, {Key: "Right", Action: "Home"}, {Key: "Down or Back", Action: below}}
-	case view.Header == AtHome && view.Settings:
-		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Left", Action: "Settings"}, {Key: "Down or Back", Action: below}}
-	case view.Header == AtHome:
-		return []hints.Hint{{Key: "OK", Action: "Home"}, {Key: "Down or Back", Action: below}}
-	case view.Remote == OnTabs:
-		return []hints.Hint{{Key: "Left and Right", Action: "Change group"}, {Key: "Down or OK", Action: "Choose event"}, {Key: "Up", Action: "Header"}, back}
-	case view.Tabs():
-		return []hints.Hint{{Key: "Left and Right", Action: "Browse"}, {Key: "Up", Action: "Groups"}, {Key: "OK", Action: "Review"}, back}
-	}
-	return []hints.Hint{{Key: "Left and Right", Action: "Browse"}, {Key: "OK", Action: "Review"}, back}
 }

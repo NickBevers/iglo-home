@@ -8,7 +8,6 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/backdrop"
 	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 )
 
 type State struct {
@@ -37,7 +36,7 @@ func (s *Screen) Draw(dst *image.RGBA, state State) image.Rectangle {
 	if state.Title != state.Section && state.Title != "" {
 		path = append(path, state.Title)
 	}
-	s.Open(dst, []image.Rectangle{image.Rect(0, 0, theme.GameTextEnd*theme.EventScale, theme.HintTop)}, path...)
+	s.Open(dst, []image.Rectangle{image.Rect(0, 0, theme.GameTextEnd*theme.EventScale, theme.Height)}, path...)
 	s.Hero.Meta(dst, image.Pt(theme.Left, theme.EventMetaY), backdrop.Accent(), state.Section)
 	size, lead, lines := s.Hero.Title(state.Title, theme.FilmEmptyTitles, 2)
 	y := theme.FilmNoticeTitle
@@ -50,15 +49,9 @@ func (s *Screen) Draw(dst *image.RGBA, state State) image.Rectangle {
 		ink = theme.Pending
 	}
 	s.Hero.Problem(dst, theme.FilmNoticeText, ink, state.Headline, state.Text)
-	keys := []hints.Hint{{Key: "Back", Action: "Return"}}
 	if state.Button != "" {
 		_, middle, ink := s.Hero.Button(dst, image.Pt(theme.Left, theme.FilmNoticeButton), backdrop.Accent(), !state.Header, state.Button)
 		s.stencil.Draw(dst, dst.Rect, gamescene.ArrowIcon, middle, theme.EventActionIcon, 0, ink, ink)
-		keys = []hints.Hint{{Key: "OK", Action: state.Button}, keys[0]}
 	}
-	if state.Header {
-		keys = []hints.Hint{{Key: "Left and Right", Action: "Buttons"}, {Key: "OK", Action: "Open"}, {Key: "Down or Back", Action: "Return"}}
-	}
-	hints.DrawOn(dst, s.Hero.Regular, theme.EventInk, keys)
 	return dst.Bounds()
 }

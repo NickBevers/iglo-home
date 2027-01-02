@@ -23,7 +23,7 @@ func listView(t testing.TB, row Row, count int, more bool) View {
 		frame = gamescene.Grid
 		st.Name, st.Total, st.Names = "Game Boy Advance", count+100, []string{"Game Boy Advance"}
 	}
-	view := View{State: st, Section: "Games", Settings: true, Now: start, Animated: true, Tiles: map[string]*Tile{}}
+	view := View{State: st, Section: "Games", Now: start, Animated: true, Tiles: map[string]*Tile{}}
 	tiles := make([]*Tile, 8)
 	for i := range tiles {
 		tiles[i] = tile(t, "gba", color.RGBA{R: uint8(30 * i), G: uint8(220 - 25*i), B: 120, A: 255}, image.Pt(120+10*i, 160))
@@ -112,7 +112,7 @@ func TestListChangesMatchAFullPage(t *testing.T) {
 }
 
 func TestSearchChangesMatchAFullPage(t *testing.T) {
-	none := View{State: &State{}, Section: "Games", Settings: true, Now: start, Animated: true}
+	none := View{State: &State{}, Section: "Games", Now: start, Animated: true}
 	some := listView(t, Matches, 9, true)
 	one := listView(t, Matches, 1, false)
 	hint := "Titles from all consoles."
@@ -274,33 +274,6 @@ func TestLongTextsInLists(t *testing.T) {
 	}
 	if width := s.hero.Regular.Width(theme.MinText, hero.Fit(s.hero.Regular, theme.MinText, 100, longName)); width > 100 {
 		t.Error("a line is too wide", width)
-	}
-}
-
-func TestListHints(t *testing.T) {
-	names := func(v View) (list string) {
-		for _, hint := range keys(&v) {
-			list += hint.Key + "=" + hint.Action + " "
-		}
-		return list
-	}
-	list, matches := listView(t, Games, 20, true), listView(t, Matches, 3, true)
-	empty := View{State: &State{Name: "Game Boy"}}
-	empty.Rows[Choices] = []Item{{Key: "empty", Title: "No games yet"}}
-	for _, c := range []struct {
-		view View
-		want string
-	}{
-		{list, "Arrows=Browse Up=Search OK=Open Back=Return "}, {list.on(9), "Arrows=Browse Hold Down=Next letter OK=Open Back=Return "},
-		{list.on(20), "Arrows=Browse OK=Load more Back=Return "}, {empty, "Up=Search Back=Return "},
-		{listView(t, Games, 1, false), "Up=Search OK=Open Back=Return "},
-		{matches, "Left and Right=Browse Up=Keyboard OK=Open Back=Return "},
-		{matches.typing("h", 0, "", ""), "OK=Choose key Down=Matches Back=Return "},
-		{View{State: &State{}}.typing("h", 0, "", ""), "OK=Choose key Back=Return "},
-	} {
-		if got := names(c.view); got != c.want {
-			t.Errorf("%q, not %q", got, c.want)
-		}
 	}
 }
 

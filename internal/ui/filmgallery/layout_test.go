@@ -34,16 +34,16 @@ func TestLandingFocusMovesBetweenShelves(t *testing.T) {
 
 func TestLibraryFocusReturnsToPreviousRowBeforeTabs(t *testing.T) {
 	layout := Layout{Navigation: 6}
-	if got := layout.Move(18, 14, input.Up); got != 7 {
+	if got := layout.Move(22, 17, input.Up); got != 8 {
 		t.Fatalf("up from the second poster row focused %d", got)
 	}
-	if got := layout.Move(18, 7, input.Up); got != 1 {
+	if got := layout.Move(22, 8, input.Up); got != 2 {
 		t.Fatalf("up from the first poster row focused %d", got)
 	}
-	if got := layout.Move(18, 12, input.Right); got != 12 {
+	if got := layout.Move(22, 14, input.Right); got != 14 {
 		t.Fatalf("right wrapped to another row at %d", got)
 	}
-	if first, last := layout.Visible(18, 13); first != 13 || last != 18 {
+	if first, last := layout.Visible(30, 26); first != 15 || last != 30 {
 		t.Fatalf("visible range %d–%d", first, last)
 	}
 }
@@ -82,13 +82,23 @@ func TestPillsReturnToTheRowOfTheShelf(t *testing.T) {
 	}
 }
 
-func TestPosterLinesHoldSevenAndTheNextLooksOut(t *testing.T) {
+func TestTwoPosterLinesOfNineAreWhole(t *testing.T) {
 	layout := Layout{Navigation: 3, Pills: true}
-	if first, end := layout.Visible(40, 3); first != 3 || end != 17 {
-		t.Fatalf("first line: %d to %d", first, end)
+	if layout.Columns() != 9 || layout.completeRows() != 2 {
+		t.Fatalf("%d posters in a line, %d lines", layout.Columns(), layout.completeRows())
 	}
-	if first, _ := layout.Visible(40, 10); first != 10 {
-		t.Fatalf("the second line should come up, got %d", first)
+	if first, _ := layout.Visible(40, 12); first != 3 {
+		t.Fatalf("the second line should not scroll, got %d", first)
+	}
+	if first, _ := layout.Visible(40, 21); first != 12 {
+		t.Fatalf("the third line should come up, got %d", first)
+	}
+	// Nothing of the third line of posters shows, and wide cards give a look.
+	third := theme.FilmShelfTop + 2*(theme.FilmPosterCardHeight+theme.FilmRowGap)
+	wide := theme.FilmShelfTop + 2*(theme.FilmWideHeight+theme.FilmRowGap)
+	below := theme.FilmShelfTop + 2*theme.FilmPosterCardHeight + theme.FilmRowGap + ringReach
+	if third < theme.FilmShelfBottom || theme.FilmShelfBottom-wide < theme.FilmPeek || below > theme.Bottom {
+		t.Fatalf("poster line at %d, wide line at %d, ring at %d", third, wide, below)
 	}
 }
 
@@ -102,6 +112,36 @@ func TestLandingKeepsTheSelectedShelfOnScreen(t *testing.T) {
 			if box.Min.Y-ringReach < theme.FilmShelvesTop || box.Max.Y+ringReach > theme.FilmShelfBottom {
 				t.Fatalf("shelves %v, card %d at %v", ends, focus, box)
 			}
+		}
+	}
+}
+
+func TestRingOfTheFirstLineIsWhole(t *testing.T) {
+	if top := theme.FilmShelfTop - ringReach; shelfArea().Min.Y > top || top < theme.FilmPillTop+theme.GameGroupHeight {
+		t.Fatalf("the shelf starts at %d, the ring at %d", shelfArea().Min.Y, top)
+	}
+}
+
+// An empty shelf under the last titles says why it is empty.
+func TestEmptyShelfUnderTheTitlesIsSeen(t *testing.T) {
+	layout := Layout{Landing: &Landing{ResumeEnd: 5, NextEnd: 10}}
+	for focus, want := range map[int]int{0: 0, 5: 1} {
+		top := layout.topShelf(10, focus)
+		if top != want {
+			t.Errorf("focus %d: top shelf %d", focus, top)
+		}
+	}
+	if !layout.shows(10, 2, layout.topShelf(10, 5)) {
+		t.Error("the message of the third shelf is not on screen")
+	}
+}
+
+// Only a line that starts on the shelf asks for its artwork.
+func TestVisibleEndsWithTheShelf(t *testing.T) {
+	for cards, want := range map[Cards]int{Posters: 18, Landscape: 15} {
+		layout := Layout{Navigation: 3, Pills: true, Cards: cards}
+		if first, end := layout.Visible(60, 3); first != 3 || end != first+want {
+			t.Errorf("cards %d: %d to %d", cards, first, end)
 		}
 	}
 }

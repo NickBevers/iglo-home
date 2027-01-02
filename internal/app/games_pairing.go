@@ -83,7 +83,7 @@ var errPairStopped = errors.New("the pairing was stopped")
 // run pairs beside the page, because Moonlight does not need the screen.
 func (p pairing) run(context.Context, <-chan input.Action) error {
 	news := make(chan catalogPage, 1)
-	looking := p.page(gamepage.Words{Heading: "Looking for " + p.name(), Text: "The PIN shows as soon as " + p.short() + " answers.", Back: "Cancel"})
+	looking := p.page(gamepage.Words{Heading: "Looking for " + p.name(), Text: "The PIN shows as soon as " + p.short() + " answers."})
 	looking.news = news
 	looking.leave = func() error { // nobody saw a PIN, so nothing is paired
 		page := p.steps(pairStopped)
@@ -144,7 +144,7 @@ func (p pairing) pair(ctx context.Context, news chan catalogPage) (catalogPage, 
 // pinPage is on screen until somebody types the PIN. Only the host can say if
 // that has happened when the player leaves.
 func (p pairing) pinPage(pin, until string) catalogPage {
-	words := gamepage.Words{Meta: "Pair this TV with Wolf", Heading: "Type this PIN in Iglo-OS", PIN: pin, Text: until, Back: "Cancel",
+	words := gamepage.Words{Meta: "Pair this TV with Wolf", Heading: "Type this PIN in Iglo-OS", PIN: pin, Text: until,
 		Steps: []string{"Open Gaming and find Pair a device.", "Look for this TV in the list.", "Type the PIN and press Pair."}}
 	if p.ownSetup() {
 		words.Heading = "Type this PIN at the host"
@@ -156,7 +156,7 @@ func (p pairing) pinPage(pin, until string) catalogPage {
 }
 
 func (p pairing) checking() catalogPage {
-	return p.page(gamepage.Words{Heading: "Checking with " + p.name(), Text: "This can take up to 40 seconds.", Back: "Cancel"})
+	return p.page(gamepage.Words{Heading: "Checking with " + p.name(), Text: "This can take up to 40 seconds."})
 }
 
 // check asks the host if it knows this TV. why is what ended the PIN.

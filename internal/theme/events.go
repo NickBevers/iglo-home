@@ -33,9 +33,9 @@ const (
 	EventButtonRadius = 21
 	EventLabelSize    = 30
 
-	EventShelfY       = 750
+	EventShelfY       = 790
 	EventCards        = 3
-	EventCardTop      = 787
+	EventCardTop      = 827
 	EventCardHeight   = 158
 	EventCardGap      = 36
 	EventCardWidth    = (Right - Left - (EventCards-1)*EventCardGap) / EventCards

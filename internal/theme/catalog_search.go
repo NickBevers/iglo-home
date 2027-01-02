@@ -10,7 +10,7 @@ const (
 	SearchPaneGap       = 40
 	SearchResultsLeft   = Left + SearchWidth + SearchPaneGap
 	SearchResultsTop    = BodyTop
-	SearchResultsEnd    = HintTop - SearchResultNotice - 18
+	SearchResultsEnd    = Bottom - SearchResultNotice - 18
 	SearchGroupHeight   = 48
 	SearchGroupGap      = 20
 	SearchCardGap       = 16

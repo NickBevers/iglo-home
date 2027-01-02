@@ -51,7 +51,7 @@ func tile(t testing.TB, system string, ink color.Color, size image.Point) *Tile 
 // testView has nine games, some without art, and every console.
 func testView(t testing.TB) View {
 	st := &State{}
-	view := View{State: st, Section: "Games", Settings: true, Now: start, Animated: true, Tiles: map[string]*Tile{}}
+	view := View{State: st, Section: "Games", Now: start, Animated: true, Tiles: map[string]*Tile{}}
 	for i := range 9 {
 		system := systems[i%len(systems)]
 		item := Item{Key: fmt.Sprint("game", i), Title: fmt.Sprint("Harbor Trail ", i), Detail: "Game Boy", Note: "Main save", Action: "Choose where to start", System: system, Look: look(system)}
@@ -753,31 +753,6 @@ func TestLabelsStayReadable(t *testing.T) {
 	}
 	for name, low := range lowest {
 		t.Logf("%s: %.1f", name, low)
-	}
-}
-
-func TestHints(t *testing.T) {
-	view := testView(t)
-	one := view
-	one.State = &State{Rows: [rows][]Item{view.Rows[Recent][:1], view.Rows[Consoles][:1]}}
-	header := view
-	header.Place.Search = true
-	settings := header
-	settings.Header = AtSettings
-	for want, v := range map[string]View{
-		"Left and Right Browse, Down Consoles, Up Search, OK Open, Back Return": view,
-		"Left and Right Browse, Up Recently played, OK Open, Back Return":       view.at(Consoles, 1),
-		"Down Consoles, Up Search, OK Open, Back Return":                        one,
-		"OK Search, Right Settings, Down or Back Recently played":               header,
-		"OK Settings, Left Search, Right Home, Down or Back Recently played":    settings,
-	} {
-		var got []string
-		for _, hint := range keys(&v) {
-			got = append(got, hint.Key+" "+hint.Action)
-		}
-		if strings.Join(got, ", ") != want {
-			t.Errorf("%v, want %s", got, want)
-		}
 	}
 }
 

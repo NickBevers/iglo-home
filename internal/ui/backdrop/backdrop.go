@@ -41,7 +41,7 @@ func Accent() color.RGBA { return color.RGBA(look().Palette[theme.GameAccent]) }
 // header and the covered areas.
 func (p *Page) Open(dst *image.RGBA, covered []image.Rectangle, path ...string) {
 	p.scene.Follow(look(), p.Clock(), p.Animated())
-	p.scene.Stage.Layout(theme.HintTop, append(covered, image.Rect(0, 0, theme.Width, theme.HeaderBaseline+theme.HeaderSpacing)))
+	p.scene.Stage.Layout(theme.Height, append(covered, image.Rect(0, 0, theme.Width, theme.HeaderBaseline+theme.HeaderSpacing)))
 	p.scene.Stage.Paint(dst, dst.Rect)
 	topbar.WriteLocation(dst, p.Hero.Regular, path...)
 	topbar.WriteClock(dst, p.Hero.Regular, p.Clock())

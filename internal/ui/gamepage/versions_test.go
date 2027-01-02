@@ -1,14 +1,11 @@
 package gamepage
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
-	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 )
 
 func versioned(t testing.TB, items int) View {
@@ -67,23 +64,6 @@ func TestVersionButtonMatchesAFullPage(t *testing.T) {
 			}
 			before = after
 		}
-	}
-}
-
-func TestVersionHints(t *testing.T) {
-	view := versioned(t, 5)
-	up := hints.Hint{Key: "Up", Action: "Versions"}
-	button, first, second := view.on(5), view.on(0), view.on(4)
-	if got := keys(&button); !slices.Contains(got, hints.Hint{Key: "OK", Action: "Choose a version"}) || !slices.Contains(got, hints.Hint{Key: "Down", Action: "Start"}) {
-		t.Error(got)
-	}
-	if !slices.Contains(keys(&first), up) || slices.Contains(keys(&second), up) {
-		t.Error("only the first row leads to the button")
-	}
-	waits := versioned(t, 1)
-	waits.Items = []Item{{Icon: gamescene.StartIcon, Name: "Start", Detail: "Looking for your save"}}
-	if got := keys(&waits); slices.ContainsFunc(got, func(h hints.Hint) bool { return h.Key == "OK" }) {
-		t.Error("OK does nothing yet:", got)
 	}
 }
 
