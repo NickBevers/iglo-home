@@ -40,8 +40,12 @@ type Phone struct {
 }
 
 type Games struct {
-	Host      string `json:"host"`
-	Moonlight string `json:"moonlight"`
+	URL        string `json:"url"`
+	TokenFile  string `json:"token_file"`
+	CAFile     string `json:"ca_file"`
+	Host       string `json:"host"`
+	DirectHost string `json:"direct_host"`
+	Moonlight  string `json:"moonlight"`
 }
 
 type Music struct {

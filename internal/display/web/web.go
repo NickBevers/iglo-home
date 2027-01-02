@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/NickBevers/iglo-home/internal/display"
 	memory "github.com/NickBevers/iglo-home/internal/display/image"
@@ -87,6 +88,9 @@ func (sub *subscription) add(region image.Rectangle) {
 	}
 	sub.regions = append(sub.regions, region)
 }
+
+// Shown is when the last frame was ready for the browsers.
+func (d *Display) Shown() time.Time { return d.frame.Shown() }
 
 func (d *Display) Release() error {
 	d.mu.Lock()

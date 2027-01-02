@@ -47,17 +47,27 @@ The Games screen needs Moonlight Qt. If an enabled APT repository offers
 `moonlight-qt`, pass `--moonlight` before the binary path when installing.
 Otherwise, follow [Moonlight Qt’s Raspberry Pi 4 installation guide][moonlight]
 before using Games. Check the guide's audio setup for Raspberry Pi OS Lite.
-Pair with Wolf under the `iglo-home` account so the service can use the
-pairing. Replace `wolf.local` with the host name or address of your Wolf server,
-then enter the PIN that Moonlight shows in Wolf.
+
+Moonlight runs without a window of its own. The TV shows the page of the game
+until the first video comes. Pair on the TV itself: open Games, choose Wolf
+apps and press **Show the PIN**. Type the PIN in Iglo-OS, under Gaming, at Pair
+a device. Iglo Home then asks Wolf for its apps and shows them.
+
+To pair without the TV, do it under the `iglo-home` account so the service can
+use the pairing. Replace `wolf.local` with the host name or address of your Wolf
+server and `1234` with four digits of your own. Type those in Iglo-OS within
+three minutes. Moonlight says nothing when it is done, so press Ctrl C a few
+seconds after that.
 
 ```sh
 sudo systemctl stop iglo-home.service
 sudo systemd-run --pty --wait --collect --uid=iglo-home \
-  --property='SupplementaryGroups=video render input audio' \
   --property=RuntimeDirectory=iglo-home-pair --property=RuntimeDirectoryMode=0700 \
   --setenv=HOME=/var/lib/iglo-home --setenv=XDG_RUNTIME_DIR=/run/iglo-home-pair \
-  --setenv=QT_QPA_PLATFORM=eglfs /usr/bin/moonlight-qt pair wolf.local
+  --setenv=QT_QPA_PLATFORM=offscreen --setenv=QT_QPA_OFFSCREEN_NO_GLX=1 \
+  --setenv=QT_QUICK_BACKEND=software \
+  --setenv=SDL_VIDEODRIVER=dummy --setenv=SDL_AUDIODRIVER=dummy \
+  /usr/bin/moonlight-qt pair --pin 1234 wolf.local
 sudo systemctl start iglo-home.service
 ```
 

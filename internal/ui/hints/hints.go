@@ -1,8 +1,9 @@
-// Package hints draws the remote keys that do something on the current screen.
+// Package hints draws the keys that stop what runs. Nobody would find them.
 package hints
 
 import (
 	"image"
+	"image/color"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
@@ -21,15 +22,15 @@ func Bounds() image.Rectangle {
 }
 
 // Draw replaces the strip with the given hints, from left to right.
-func Draw(dst *image.RGBA, fonts *text.Fonts, hints []Hint) image.Rectangle {
+func Draw(dst *image.RGBA, fonts *text.Fonts, background color.RGBA, hints []Hint) image.Rectangle {
 	damage := Bounds()
-	paint.Fill(dst, damage, theme.Background)
+	paint.Fill(dst, damage, background)
 	x := theme.Left
 	baseline := theme.HintTop + theme.HintBaseline
 	for _, hint := range hints {
 		width := fonts.Width(theme.HintSize, hint.Key) + 2*theme.HintCapPadding
 		key := image.Rect(x, theme.HintTop, x+width, theme.Bottom)
-		paint.Outlined(dst, key, theme.HintCapRadius, theme.HintCapBorder, theme.KeyBorder, theme.Background)
+		paint.Outlined(dst, key, theme.HintCapRadius, theme.HintCapBorder, theme.KeyBorder, background)
 		fonts.Draw(dst, image.Pt(x+theme.HintCapPadding, baseline), theme.HintSize, theme.Text, hint.Key)
 		x = key.Max.X + theme.HintLabelGap
 		fonts.Draw(dst, image.Pt(x, baseline), theme.HintSize, theme.Secondary, hint.Action)

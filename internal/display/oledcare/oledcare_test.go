@@ -72,6 +72,46 @@ func TestWakeConsumesNavigationAndRepeats(t *testing.T) {
 	}
 }
 
+// The press that only woke the TV can become a held one. That neither wakes it
+// again nor ends anything. In a game it passes.
+func TestHeldHome(t *testing.T) {
+	for name, dimmed := range map[string]bool{"dimmed": true, "awake": false} {
+		t.Run(name, func(t *testing.T) {
+			screen := New(imagedisplay.New())
+			if err := screen.SetOLEDSettings(Medium, false); err != nil {
+				t.Fatal(err)
+			}
+			if err := screen.Present(image.NewRGBA(display.Bounds())); err != nil {
+				t.Fatal(err)
+			}
+			incoming, outgoing := make(chan input.Action, 3), make(chan input.Action, 3)
+			incoming <- input.Action{Kind: input.HomeHeld}
+			close(incoming)
+			before := time.Now().Add(-time.Second)
+			if screen.lastInput = before; dimmed {
+				before = time.Now().Add(-2 * time.Minute)
+				screen.lastInput = before
+				if _, err := screen.advance(time.Now()); err != nil {
+					t.Fatal(err)
+				}
+				incoming = make(chan input.Action, 3)
+				incoming <- input.Action{Kind: input.Home, Source: input.ControllerMode}
+				incoming <- input.Action{Kind: input.HomeHeld}
+				close(incoming)
+			}
+			if err := screen.Filter(t.Context(), incoming, outgoing); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(outgoing); dimmed && got != 0 || !dimmed && got != 1 {
+				t.Errorf("%d actions went on", got)
+			}
+			if !dimmed && !screen.lastInput.Equal(before) {
+				t.Error("counts as a new key")
+			}
+		})
+	}
+}
+
 func TestDimSuspendsWhileDisplayIsReleased(t *testing.T) {
 	screen := New(imagedisplay.New())
 	if err := screen.SetOLEDSettings(Strong, false); err != nil {
@@ -102,6 +142,7 @@ func TestDimSuspendsWhileDisplayIsReleased(t *testing.T) {
 type playbackBackend struct {
 	*imagedisplay.Display
 	hdrReleased bool
+	hidden      int
 }
 
 func (b *playbackBackend) PlaybackMode(float64) (string, string, string) {
@@ -112,7 +153,8 @@ func (b *playbackBackend) ReleaseHDRFrame(*image.RGBA, display.HDRSignal) error 
 	b.hdrReleased = true
 	return b.Release()
 }
-func (b *playbackBackend) UpdateReleasedFrame(*image.RGBA) {}
+func (b *playbackBackend) UpdateReleasedFrame(*image.RGBA)               {}
+func (b *playbackBackend) PresentHidden(*image.RGBA, ...image.Rectangle) { b.hidden++ }
 
 func TestDecoratorMaintainsHDRPlaybackInterfaces(t *testing.T) {
 	backend := &playbackBackend{Display: imagedisplay.New()}
@@ -126,6 +168,9 @@ func TestDecoratorMaintainsHDRPlaybackInterfaces(t *testing.T) {
 	}
 	if err := output.ReleaseHDRFrame(image.NewRGBA(display.Bounds()), display.PQ); err != nil || !backend.hdrReleased || !screen.released {
 		t.Fatalf("HDR playback did not release the display: %v", err)
+	}
+	if output.PresentHidden(image.NewRGBA(display.Bounds()), display.Bounds()); backend.hidden != 1 {
+		t.Fatal("the frame to come back to is lost")
 	}
 	if err := output.Acquire(); err != nil || screen.released {
 		t.Fatalf("could not restore the menu display: %v", err)
@@ -169,6 +214,9 @@ func TestDarkIdleScreen(t *testing.T) {
 			}
 			if woke, err := screen.activity(start.Add(time.Minute)); !woke || err != nil || at(0, 0) != theme.Focus {
 				t.Fatalf("wake did not restore latest frame: %v, %v", woke, err)
+			}
+			if since := time.Since(screen.Woken()); since > time.Minute {
+				t.Fatal("the wake was not recorded", since)
 			}
 		})
 	}

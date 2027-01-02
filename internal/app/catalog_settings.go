@@ -2,6 +2,7 @@ package app
 
 import (
 	"github.com/NickBevers/iglo-home/internal/input"
+	"github.com/NickBevers/iglo-home/internal/ui/eventscene"
 	"github.com/NickBevers/iglo-home/internal/ui/filmdetail"
 	"github.com/NickBevers/iglo-home/internal/ui/musicplayer"
 	"github.com/NickBevers/iglo-home/internal/ui/searchkeys"
@@ -53,8 +54,21 @@ func headerDirection(kind input.Kind) bool {
 	return false
 }
 
+// inDialog says that a dialog covers the page and its header.
+func (r *catalogRoute) inDialog() bool {
+	return r.page.scene != nil && r.page.scene.Step != eventscene.Browse || r.page.game.inDialog()
+}
+
+// tabsFocused says that the remote is on the groups of events, or in the header
+// above them.
+func (r *catalogRoute) tabsFocused() bool {
+	return r.onTabs && r.page.scene != nil && !r.inDialog() && r.page.scene.Tabs()
+}
+
 func (r *catalogRoute) atHeader() bool {
 	switch {
+	case r.page.scene != nil:
+		return !r.inDialog() && len(r.page.entries) > 0 && (r.tabsFocused() || !r.page.scene.Tabs())
 	case r.page.player != nil:
 		return musicplayer.Move(r.focus, len(r.page.entries), input.Up) == r.focus
 	case r.page.detail != nil:

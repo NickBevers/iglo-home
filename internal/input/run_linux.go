@@ -21,6 +21,9 @@ type device struct {
 	fd      int
 	events  int16
 	receive func(context.Context, chan<- Action, int16) error
+	// A key can also say something by staying down. These are nil without one.
+	due  func() time.Time
+	held func(now time.Time, quiet bool) Action
 }
 
 // RunLinux reads Linux input until ctx is canceled. Missing devices and
@@ -72,50 +75,75 @@ func RunLinux(ctx context.Context, cfg LinuxConfig, actions chan<- Action) error
 		cfg.OnError(fmt.Errorf("input %s: %w", path, err))
 	}
 
-	var paths []string
-	var fds []unix.PollFd
 	var nextScan time.Time
 	for ctx.Err() == nil {
 		if !time.Now().Before(nextScan) {
 			scanDevices(cfg, devices, lastError, report)
 			nextScan = time.Now().Add(rediscoveryInterval)
 		}
-		paths = paths[:0]
-		fds = append(fds[:0], unix.PollFd{Fd: int32(wake), Events: unix.POLLIN})
-		for path, d := range devices {
-			paths = append(paths, path)
-			fds = append(fds, unix.PollFd{Fd: int32(d.fd), Events: d.events})
-		}
-		timeout := max(0, (time.Until(nextScan) + time.Millisecond - 1).Milliseconds())
-		if _, err := unix.Poll(fds, int(timeout)); err != nil {
-			if err == unix.EINTR {
-				continue
-			}
-			return fmt.Errorf("poll input devices: %w", err)
-		}
-		if fds[0].Revents != 0 || ctx.Err() != nil {
-			return nil
-		}
-		for i, path := range paths {
-			revents := fds[i+1].Revents
-			if revents == 0 {
-				continue
-			}
-			d := devices[path]
-			var err error
-			if revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) != 0 {
-				err = unix.ENODEV
-			} else {
-				err = d.receive(ctx, actions, revents)
-			}
-			if err != nil {
-				report(path, err)
-				_ = unix.Close(d.fd)
-				delete(devices, path)
-			}
+		if done, err := readDevices(ctx, wake, devices, nextScan, actions, report); done || err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// readDevices waits for input until then, and reads it.
+func readDevices(ctx context.Context, wake int, devices map[string]*device, until time.Time, actions chan<- Action, report func(string, error)) (done bool, err error) {
+	paths := make([]string, 0, len(devices))
+	fds := append(make([]unix.PollFd, 0, len(devices)+1), unix.PollFd{Fd: int32(wake), Events: unix.POLLIN})
+	for path, d := range devices {
+		paths = append(paths, path)
+		fds = append(fds, unix.PollFd{Fd: int32(d.fd), Events: d.events})
+		if d.due != nil {
+			if due := d.due(); !due.IsZero() && due.Before(until) {
+				until = due
+			}
+		}
+	}
+	timeout := max(0, (time.Until(until) + time.Millisecond - 1).Milliseconds())
+	if _, err := unix.Poll(fds, int(timeout)); err != nil {
+		if err == unix.EINTR {
+			return false, nil
+		}
+		return false, fmt.Errorf("poll input devices: %w", err)
+	}
+	if fds[0].Revents != 0 || ctx.Err() != nil {
+		return true, nil
+	}
+	read := func(path string, revents int16) {
+		if revents == 0 {
+			return
+		}
+		d, err := devices[path], error(unix.ENODEV)
+		if revents&(unix.POLLHUP|unix.POLLERR|unix.POLLNVAL) == 0 {
+			err = d.receive(ctx, actions, revents)
+		}
+		if err != nil {
+			report(path, err)
+			_ = unix.Close(d.fd)
+			delete(devices, path)
+		}
+	}
+	for i, path := range paths {
+		read(path, fds[i+1].Revents)
+	}
+	// The other devices took time. A release or an unplug that came in the
+	// meantime wins from a key that was held.
+	for path, d := range devices {
+		if d.held == nil || d.due().IsZero() || time.Now().Before(d.due()) {
+			continue
+		}
+		again := []unix.PollFd{{Fd: int32(d.fd), Events: d.events}}
+		if _, err := unix.Poll(again, 0); err != nil {
+			continue
+		}
+		read(path, again[0].Revents)
+		if devices[path] != nil && ctx.Err() == nil {
+			sendAction(ctx, actions, d.held(time.Now(), again[0].Revents == 0))
+		}
+	}
+	return false, nil
 }
 
 func scanDevices(cfg LinuxConfig, devices map[string]*device, lastError map[string]string, report func(string, error)) {
@@ -177,7 +205,7 @@ func sendAction(ctx context.Context, actions chan<- Action, action Action) {
 		return
 	}
 	select {
-	case actions <- action:
+	case actions <- action.Now():
 	case <-ctx.Done():
 	}
 }

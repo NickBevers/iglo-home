@@ -41,7 +41,9 @@ Raspberry Pi 4, Raspberry Pi OS Lite (64-bit)
 
 Iglo-home holds the screen while it shows its menus. When mpv or Moonlight
 plays, iglo-home lets go of the screen and starts it; when it exits, iglo-home
-takes the screen back. The player's own controls are mpv's OSD, drawn by
+takes the screen back. Moonlight has no window of its own on the TV. The last
+menu page stays until the first video, and iglo-home draws the PIN to pair.
+The player's own controls are mpv's OSD, drawn by
 iglo-home through mpv's overlay commands, so they look like the rest.
 
 The menus draw at 1920 by 1080 in Go into a buffer that the display scales to

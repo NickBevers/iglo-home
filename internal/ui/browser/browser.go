@@ -8,7 +8,6 @@ import (
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/brandicon"
-	"github.com/NickBevers/iglo-home/internal/ui/hints"
 	"github.com/NickBevers/iglo-home/internal/ui/list"
 	"github.com/NickBevers/iglo-home/internal/ui/paint"
 	"github.com/NickBevers/iglo-home/internal/ui/setupcard"
@@ -18,14 +17,16 @@ import (
 )
 
 type Row struct {
-	ArtKey   string
-	Kind     string
-	Wide     bool
-	Title    string
-	Detail   string
-	Summary  string
-	Progress float64
-	Watched  bool
+	ArtKey string
+	Kind   string
+	Wide   bool
+	Title  string
+	Detail string
+	// Meta and Lead are the lines above and below the large title.
+	Meta, Lead string
+	Summary    string
+	Progress   float64
+	Watched    bool
 }
 
 type Page struct {
@@ -62,7 +63,6 @@ func (s *Screen) Draw(dst *image.RGBA, page Page, focus int, poster image.Image,
 	topbar.DrawSectionTime(dst, s.fonts, now)
 	if page.Setup != nil {
 		setupcard.Draw(dst, s.fonts, s.icons, *page.Setup)
-		hints.Draw(dst, s.fonts, []hints.Hint{{Key: "Back", Action: "Return"}})
 		return dst.Bounds()
 	}
 	s.fonts.Draw(dst.SubImage(titleBounds()).(*image.RGBA), image.Pt(theme.Left, theme.BrowserTitleY), theme.TitleSize, theme.Text, page.Title)
@@ -74,11 +74,6 @@ func (s *Screen) Draw(dst *image.RGBA, page Page, focus int, poster image.Image,
 		s.drawRow(dst, page, page.Rows[i], i-first, i == focus)
 	}
 	s.DrawDetails(dst, page, focus, poster)
-	if len(page.Rows) > 0 {
-		hints.Draw(dst, s.fonts, []hints.Hint{{Key: "Up and Down", Action: "Move"}, {Key: "OK", Action: "Open"}, {Key: "Back", Action: "Return"}})
-	} else {
-		hints.Draw(dst, s.fonts, []hints.Hint{{Key: "Back", Action: "Return"}, {Key: "Home", Action: "Home"}})
-	}
 	return dst.Bounds()
 }
 

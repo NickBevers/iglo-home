@@ -18,80 +18,59 @@ type Scroll struct {
 }
 
 func (l Layout) ScrollDelta(count, before, focus int) int {
-	if l.Landing != nil {
+	if l.Landing != nil || l.Series != nil { // the series page draws its row in place
 		return 0
 	}
 	oldFirst, _ := l.Visible(count, before)
 	newFirst, _ := l.Visible(count, focus)
-	if g := l.Results; g != nil {
-		return g.rows[g.rowAt(newFirst)].top - g.rows[g.rowAt(oldFirst)].top
-	}
-	if l.Series != nil {
-		return (newFirst - oldFirst) * (theme.FilmSeriesRowHeight + theme.FilmSeriesRowGap)
-	}
-	return (newFirst - oldFirst) / l.Columns() * (l.cardHeight() + theme.FilmGap)
+	return (newFirst - oldFirst) / l.Columns() * (l.cardHeight() + theme.FilmRowGap)
 }
 
 func (l Layout) cardHeight() int {
 	switch l.Cards {
 	case Landscape:
-		return theme.FilmLandscapeHeight
-	case Rows:
-		return theme.FilmListCardHeight
+		return theme.FilmWideHeight
 	default:
-		return theme.FilmGridHeight
+		return theme.FilmPosterCardHeight
 	}
 }
+
+func (l Layout) cardWidth() int {
+	switch l.Cards {
+	case Landscape:
+		return theme.FilmWideWidth
+	default:
+		return theme.FilmPosterCardWidth
+	}
+}
+
+// cardGap is between two cards of a line.
+func (l Layout) cardGap() int {
+	if l.Cards == Landscape || l.Landing != nil {
+		return theme.FilmWideGap
+	}
+	return theme.FilmCardGap
+}
+
+// ArtBox is the room that a card has for artwork.
+func (l Layout) ArtBox() image.Point {
+	switch {
+	case l.Landing != nil:
+		return image.Pt(theme.FilmWideWidth, theme.FilmWideHeight)
+	}
+	return image.Pt(l.cardWidth(), l.cardHeight())
+}
+
+func (l Layout) gridTop() int { return theme.FilmShelfTop }
 
 func (l Layout) scrollBounds() image.Rectangle {
-	if l.Series != nil {
-		return image.Rect(theme.FilmSeriesEpisodesLeft, theme.FilmSeriesRowsTop, theme.Right, theme.FilmGridBottom)
-	}
-	return image.Rect(l.contentLeft(), l.gridTop()+theme.MinText, theme.Right, theme.FilmGridBottom)
+	return shelfArea()
 }
 
-func (l Layout) contentLeft() int {
-	if l.SideRail {
-		return theme.FilmRailContentLeft
-	}
-	return theme.Left
-}
-
-func (l Layout) gridTop() int {
-	if l.SideRail {
-		return theme.FilmRailTop + theme.MinText
-	}
-	return theme.FilmGridTop
-}
-
-func (l Layout) shelfTop() int {
-	if l.SideRail {
-		return theme.FilmRailTop
-	}
-	return theme.FilmNavTop + theme.FilmNavHeight
-}
-
-func (l Layout) cardWidth(columns int) int {
-	return (theme.Right - l.contentLeft() - (columns-1)*theme.FilmGap) / columns
-}
-
-// ScrollRegion keeps the Search button outside the horizontal transition.
+// ScrollRegion is what slides when a move brings another line or page of tabs.
 func (l Layout) ScrollRegion(count, before, focus, previousNavFirst int) (image.Rectangle, image.Point) {
-	if previousNavFirst != l.NavFirst {
-		if l.Series != nil {
-			area := seriesTabArea()
-			return area, image.Pt((l.NavFirst-previousNavFirst)*(theme.FilmSeriesTabWidth+theme.FilmSeriesNavGap), 0)
-		}
-		if l.SideRail {
-			area := image.Rect(theme.Left, theme.FilmRailTop, theme.Left+theme.FilmRailWidth, theme.FilmGridBottom)
-			return area, image.Pt(0, (l.NavFirst-previousNavFirst)*theme.FilmRailPitch)
-		}
-		right := theme.Right
-		if l.SearchIndex() >= 0 {
-			right -= theme.FilmNavSearchWidth + theme.FilmNavGap
-		}
-		area := image.Rect(theme.Left, theme.FilmNavTop, right, theme.FilmNavTop+theme.FilmNavHeight)
-		return area, image.Pt(area.Dx()*(l.NavFirst-previousNavFirst)/theme.FilmNavColumns, 0)
+	if l.Series != nil {
+		return image.Rectangle{}, image.Point{}
 	}
 	if delta := l.ScrollDelta(count, before, focus); delta != 0 {
 		return l.scrollBounds(), image.Pt(0, delta)

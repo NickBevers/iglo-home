@@ -7,6 +7,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -192,7 +193,7 @@ func TestFilmFallback(t *testing.T) {
 				},
 			}}
 			screen.Player = player
-			page, err := screen.detail(client, video.Item{ID: "it_film"}, nil, 0)(t.Context())
+			page, err := screen.detail(client, video.Item{ID: "it_film"}, nil)(t.Context())
 			if err != nil || len(page.entries) == 0 {
 				t.Fatalf("load detail: %v", err)
 			}
@@ -221,12 +222,17 @@ func TestFilmFallback(t *testing.T) {
 					t.Fatal("a playable title queried Jellyfin")
 				}
 			case "fallback":
-				label, hint, offset := "Resume at 0:40", "Plays through Jellyfin", 40*time.Second
+				// The page shows the position of the source that it knows of.
+				label, hint, offset := "Resume", "Plays through Jellyfin", 40*time.Second
+				shown := offset
 				if tt.probeFails {
-					label, hint = "Resume at 0:11", ""
+					hint, shown = "", 11*time.Second
 				}
 				if tt.noResume {
-					label, offset = "Play", 0
+					label, offset, shown = "Play", 0, 0
+				}
+				if got := page.detail.Progress; math.Abs(got-shown.Seconds()/100) > .001 || (shown == 0) != (page.detail.Left == "") {
+					t.Fatalf("shown progress %v, %q, want %s", got, page.detail.Left, shown)
 				}
 				if err != nil || row.Title != label || row.Detail != hint ||
 					len(player.requests) != 1 || player.requests[0].Start != offset ||

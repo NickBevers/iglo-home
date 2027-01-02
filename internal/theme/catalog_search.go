@@ -4,17 +4,13 @@ import "time"
 
 const (
 	SearchWidth         = 698
-	SearchTitleY        = 209
-	SearchDescriptionY  = 250
-	SearchFieldTop      = 280
-	SearchKeyTop        = 366
 	SearchKeyHeight     = 62
 	SearchKeyGap        = 10
 	SearchSectionGap    = 16
 	SearchPaneGap       = 40
 	SearchResultsLeft   = Left + SearchWidth + SearchPaneGap
 	SearchResultsTop    = BodyTop
-	SearchResultsEnd    = HintTop - SearchResultNotice - 18
+	SearchResultsEnd    = Bottom - SearchResultNotice - 18
 	SearchGroupHeight   = 48
 	SearchGroupGap      = 20
 	SearchCardGap       = 16

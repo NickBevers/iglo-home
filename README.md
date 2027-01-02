@@ -85,20 +85,26 @@ renderer. Set `mpv.hdr_render_size` to `"1280x720"` if that renderer drops
 frames. Set `mpv.disable_hdr10_scanout` to `true` to use the GPU renderer
 for all HDR formats.
 
-The home screen shows cards for Films and series, Music, and Games. Open
-Settings from the upper right for build, display, input and service details.
-Under **Appearance**, press **OK** to turn the animated forest background
-on or off. It also pans a forest photograph on Now Playing while Music plays.
+The home screen has buttons for Films and series, Music, Games and Settings
+over the igloo scene, with the titles you can continue below. Settings has
+build, display, input and service details. Under **Appearance**, press **OK**
+to turn the animated background on or off. It moves the igloo scene and pans
+a forest photograph on Now Playing while Music plays.
 Motion is off by default. Iglo Home saves the choice in its
 state directory.
 
 | Remote | Web view keyboard | What it does |
 | --- | --- | --- |
-| Left, Right | Left and right arrows | Move across app cards |
-| Up, Down | Up and down arrows | Reach Settings, return to the cards, or move through a list |
+| Left, Right | Left and right arrows | Move within a row |
+| Up, Down | Up and down arrows | Move between the home buttons and the titles, or through a list |
 | OK | Enter | Open the selected app or row |
 | Back | Backspace, Escape | Return to the previous screen |
-| Home | Home | Go back to the start |
+| Home | Home | Go back to the start. During a game, go to the page of that game |
+
+During a game, Back on the TV remote does the same as Home, because some TVs
+keep Home for themselves. Back on a controller or a keyboard belongs to the
+game. A short press of Home on a controller does nothing during a game. Hold
+it for one second instead.
 
 Jellyfin rows display posters or episode stills when available. Music rows
 show cover art when the music library provides it.
@@ -256,10 +262,33 @@ screens or closing the TV shell leaves playback running.
 
 Install Moonlight Qt and set `games.host` to the Wolf address shown under
 Gaming in Iglo-OS. To use a Moonlight executable outside your PATH, set
-`games.moonlight` to its path. Open Games on the TV. If Moonlight needs
-pairing, select **Pair Moonlight** and enter its PIN in Iglo-OS Gaming.
-Choose a game to start a 1080p60 HEVC stream. Use Moonlight’s quit
-shortcut or press Home on the remote to return to Iglo Home.
+`games.moonlight` to its path. Open Games on the TV. If Wolf does not know
+the TV yet, the page lists the steps to pair it. Select **Show the PIN**
+and type the PIN in Iglo-OS Gaming within three minutes. The apps then
+show by themselves. Choose an app to start a 1080p60 HEVC
+stream. Use Moonlight’s quit shortcut or press Back or Home on the TV remote
+to return to the list of apps. On a controller, hold Home for one second.
+From a game, the same keys lead to the page of that game. If the connection
+is lost during a game, that page says so. The TV then asks the games service
+to close the game. Without a network that fails, and the game stays open on
+the host.
+
+To show just the console picker and search, pair the game server during
+setup and set `games.direct_host` to its address. Configure `games.url`,
+`games.ca_file` and the private `games.token_file` for the HTTPS catalog.
+Leave `games.host` out to hide Wolf apps.
+
+Without a usable token file, Iglo Home still starts. Games then says that
+this TV has no access and what to do. The file must have mode 0600.
+Restart Iglo Home after you change it.
+
+To keep Wolf apps as well, use explicit ports for both
+servers when they share an IP address. For example, set `games.host` to
+`192.168.1.10:47989` and `games.direct_host` to `192.168.1.10:48989`.
+Wolf apps always use `games.host`. Catalog games also use that address
+when `games.direct_host` is omitted. If the host of the games does not know
+the TV, a start says so and offers **Pair this TV**, which pairs with
+`games.direct_host`. That host needs its own pairing setup to be open.
 
 ## Phone remote
 

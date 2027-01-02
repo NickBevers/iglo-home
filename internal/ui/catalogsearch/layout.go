@@ -45,12 +45,14 @@ func NewLayout(groups []Group) Layout {
 		if group.Compact {
 			h = theme.SearchEpisodeHeight
 		}
-		for remaining := group.Count; remaining > 0; remaining -= 2 {
-			line := []int{len(layout.cards)}
-			layout.cards = append(layout.cards, image.Rect(resultsBounds.Min.X, y, resultsBounds.Min.X+w, y+h))
-			if remaining > 1 {
-				line = append(line, len(layout.cards))
-				layout.cards = append(layout.cards, image.Rect(resultsBounds.Max.X-w, y, resultsBounds.Max.X, y+h))
+		const columns = 2
+		for remaining := group.Count; remaining > 0; remaining -= columns {
+			var line []int
+			for column := range min(columns, remaining) {
+				index := len(layout.cards)
+				x := resultsBounds.Min.X + column*(w+theme.SearchCardGap)
+				layout.cards = append(layout.cards, image.Rect(x, y, x+w, y+h))
+				line = append(line, index)
 			}
 			layout.lines = append(layout.lines, line)
 			y += h + theme.SearchCardGap
@@ -118,6 +120,19 @@ func (l Layout) Visible(focus int) (start, end int) {
 	end = start
 	for end < len(l.cards) && l.cards[end].Min.Y < resultsBounds.Max.Y+scroll {
 		end++
+	}
+	return start, end
+}
+
+// Whole is the part of Visible that the screen shows completely.
+func (l Layout) Whole(focus int) (start, end int) {
+	scroll := l.Scroll(max(0, focus))
+	start, end = l.Visible(max(0, focus))
+	for start < end && l.cards[start].Min.Y < resultsBounds.Min.Y+scroll {
+		start++
+	}
+	for end > start && l.cards[end-1].Max.Y > resultsBounds.Max.Y+scroll {
+		end--
 	}
 	return start, end
 }

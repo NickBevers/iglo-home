@@ -9,6 +9,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/browser"
 	"github.com/NickBevers/iglo-home/internal/ui/filmgallery"
+	"github.com/NickBevers/iglo-home/internal/ui/gamescene"
 	"github.com/NickBevers/iglo-home/internal/ui/settingsgear"
 )
 
@@ -17,7 +18,7 @@ func TestSectionClocksAlignWithSettingsGear(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	gallery, err := filmgallery.New()
+	gallery, err := filmgallery.New(&gamescene.Stills{})
 	if err != nil {
 		t.Fatal(err)
 	}

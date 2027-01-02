@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"errors"
@@ -157,6 +158,7 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 		stateDir = filepath.Join(base, "iglo-home")
 	}
 	options.AppearancePath = filepath.Join(stateDir, "animated-background")
+	options.GameAutosavePath = filepath.Join(stateDir, "game-autosave")
 	options.IdlePath = filepath.Join(stateDir, "idle-dimming")
 	options.PlaybackDefaultsPath = filepath.Join(stateDir, "playback-defaults.json")
 	if tv && cfg.TVBrightness != (config.TVBrightness{}) {
@@ -206,13 +208,33 @@ func appOptions(screen display.Display, cfg config.Config, source, mode string, 
 			}
 		}
 	}
-	if cfg.Games.Host != "" {
+	if cfg.Games.URL != "" || cfg.Games.TokenFile != "" || cfg.Games.CAFile != "" {
+		token, unread := config.ReadSecret(cfg.Games.TokenFile)
+		catalog, err := games.NewCatalog(cfg.Games.URL, token, cfg.Games.CAFile)
+		if errors.Is(err, games.ErrNoToken) {
+			// Films and music still work. Games says what to do.
+			log.Printf("Games: no access: %v", cmp.Or(unread, err))
+			catalog, err = games.Locked{}, nil
+		}
+		if err != nil {
+			return options, err
+		}
+		options.GameCatalog = catalog
+	}
+	if cfg.Games.Host != "" || cfg.Games.DirectHost != "" {
 		client, err := games.New(games.Options{
-			Host: cfg.Games.Host, Executable: cfg.Games.Moonlight, DRM: tv,
+			Host: cfg.Games.Host, DirectHost: cfg.Games.DirectHost,
+			Executable: cfg.Games.Moonlight, DRM: tv,
 			Handoff: func(run func() error) error { return display.WithRelease(screen, run) },
+			StreamHandoff: func(picture display.Picture, run func() error) error {
+				return display.WithPicture(screen, picture, run)
+			},
 		})
 		if err != nil {
 			return options, err
+		}
+		if !client.HasWolfApps() && options.GameCatalog == nil {
+			return options, errors.New("games.direct_host needs a games catalog")
 		}
 		options.Games = client
 	}

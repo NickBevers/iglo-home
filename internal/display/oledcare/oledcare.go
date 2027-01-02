@@ -52,6 +52,7 @@ type Screen struct {
 	mark       image.Rectangle
 	lastInput  time.Time
 	released   bool
+	woken      time.Time
 	step       int
 	last, dark *image.RGBA
 }
@@ -64,6 +65,13 @@ func (s *Screen) OLEDSettings() (Level, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.level, s.deep
+}
+
+// Woken is when a key last brought the menu back from dimming or the mark.
+func (s *Screen) Woken() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.woken
 }
 
 // AllowMotion is false while OLED care is obscuring the menu.
@@ -127,6 +135,17 @@ func (s *Screen) Present(frame *image.RGBA, regions ...image.Rectangle) error {
 	return s.presentDimmed(s.step, damage(frame, regions))
 }
 
+// Shown is when the last frame came on screen. Behind the mark it is still to
+// come.
+func (s *Screen) Shown() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.mark.Empty() {
+		return time.Now()
+	}
+	return display.ShownAt(s.output)
+}
+
 func damage(frame *image.RGBA, regions []image.Rectangle) []image.Rectangle {
 	if len(regions) == 0 {
 		return []image.Rectangle{frame.Bounds()}
@@ -186,6 +205,17 @@ func (s *Screen) Filter(ctx context.Context, incoming <-chan input.Action, outgo
 			if !ok {
 				return nil
 			}
+			if action.Kind == input.HomeHeld {
+				// The press before it was the activity, and may only have woken the TV.
+				if suppressed == "" {
+					select {
+					case <-ctx.Done():
+						return nil
+					case outgoing <- action:
+					}
+				}
+				continue
+			}
 			woke, err := s.activity(time.Now())
 			if err != nil {
 				return err
@@ -225,7 +255,9 @@ func (s *Screen) activity(now time.Time) (bool, error) {
 	}
 	s.step = 0
 	s.mark = image.Rectangle{}
-	return true, s.output.Present(s.last)
+	err := s.output.Present(s.last)
+	s.woken = time.Now()
+	return true, err
 }
 
 func (s *Screen) advance(now time.Time) (time.Duration, error) {

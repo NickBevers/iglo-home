@@ -216,7 +216,7 @@ func (f *films) list(client video.Catalog, title, series, cursor string, fetch f
 		}
 		page := f.items(client, title, series, result)
 		if result.Next != "" && len(result.Items) > 0 {
-			page.entries = append(page.entries, link("More", "", f.list(client, title, series, result.Next, fetch)))
+			page.entries = append(page.entries, moreEntry(f.list(client, title, series, result.Next, fetch)))
 		}
 		return page, nil
 	}
@@ -240,7 +240,7 @@ func (f *films) items(client video.Catalog, title, series string, items video.Pa
 		case video.Season:
 			open = f.episodes(client, series, item.ID, item.Title)
 		case video.Film, video.Episode:
-			open = f.detail(client, item, nil, 0)
+			open = f.detail(client, item, nil)
 			if item.Kind == video.Episode && series != "" {
 				open = f.episodeDetail(client, items.Items, index)
 			}
@@ -256,6 +256,7 @@ func (f *films) items(client video.Catalog, title, series string, items video.Pa
 			continue
 		}
 		entry := link(item.Title, detail, open)
+		entry.key, entry.sight = item.ID, item.ID
 		switch item.Kind {
 		case video.Film:
 			entry.row.Kind = "Film"
@@ -270,6 +271,7 @@ func (f *films) items(client video.Catalog, title, series string, items video.Pa
 		case video.Episode:
 			entry.row.Kind, entry.row.Wide = "Episode", true
 		}
+		entry.row.Meta, entry.row.Lead = headline(item, entry.row.Kind)
 		entry.row.Summary = item.Overview
 		if item.Resume >= time.Second && !item.Watched {
 			entry.row.Summary = "Resume at " + item.Resume.Truncate(time.Second).String()
@@ -298,6 +300,39 @@ func (f *films) items(client video.Catalog, title, series string, items video.Pa
 		page.refresh = scanRefresh
 	}
 	return page
+}
+
+// headline gives the lines above and below the large title of a list.
+func headline(item video.Item, kind string) (meta, lead string) {
+	meta = kind
+	var parts []string
+	if item.Kind == video.Episode {
+		if item.SeriesTitle != "" {
+			meta += "   " + item.SeriesTitle
+		}
+		if item.Episode > 0 {
+			parts = append(parts, fmt.Sprintf("Season %d, episode %d", item.Season, item.Episode))
+		}
+	} else if item.Year > 0 {
+		meta += "   " + fmt.Sprint(item.Year)
+	}
+	switch {
+	case item.Watched:
+		parts = append(parts, "Watched")
+	case item.Resume >= time.Second && item.Duration > item.Resume:
+		parts = append(parts, hours(max(time.Minute, item.Duration-item.Resume))+" left")
+	case item.Resume >= time.Second:
+		parts = append(parts, "Resume at "+dashboardTime(item.Resume))
+	case item.Kind == video.Film && item.Duration >= time.Minute:
+		parts = append(parts, hours(item.Duration))
+	case len(parts) == 0:
+		return meta, strings.Join(strings.Fields(item.Overview), " ")
+	}
+	return meta, strings.Join(parts, ", ")
+}
+
+func hours(length time.Duration) string {
+	return minutesLength(int(length.Round(time.Minute) / time.Minute))
 }
 
 func filmArt(client video.Catalog, item video.Item, entry catalogEntry) catalogEntry {

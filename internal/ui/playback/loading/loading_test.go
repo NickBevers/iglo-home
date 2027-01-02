@@ -1,11 +1,42 @@
 package loading
 
 import (
+	"image"
 	"testing"
 	"time"
 
 	"github.com/NickBevers/iglo-home/internal/theme"
 )
+
+func TestGameLoadingHidesVideoControls(t *testing.T) {
+	video, _, err := New(Details{}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	game, _, err := New(Details{Title: "Emerald", Status: "Starting game stream…", HideControls: true}, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, area := range map[string]image.Rectangle{
+		"cancel button": centered(theme.LoadingCancelY, theme.LoadingCancelWidth, theme.LoadingCancelHeight),
+		"progress bar":  centered(theme.LoadingTrackY, theme.LoadingTrackWidth, theme.LoadingTrackHeight),
+	} {
+		visible := false
+		for y := area.Min.Y; y < area.Max.Y; y++ {
+			for x := area.Min.X; x < area.Max.X; x++ {
+				if game.RGBAAt(x, y) != theme.Background {
+					t.Fatalf("game shows %s at (%d, %d)", name, x, y)
+				}
+				if video.RGBAAt(x, y) == theme.Focus {
+					visible = true
+				}
+			}
+		}
+		if !visible {
+			t.Errorf("video is missing the %s", name)
+		}
+	}
+}
 
 func TestSpinnerKeepsOneArcThroughAFullTurn(t *testing.T) {
 	_, indicator, err := New(Details{}, time.Time{})

@@ -1,0 +1,325 @@
+<!doctype html>
+<!-- The approved design of the game events pages. Open it in a browser.
+The TV draws it in Go, in internal/ui/eventscene. The saves, dates and file
+names in here are made up, and nothing in this page changes a save. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iglo Games | Pokémon Events</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--accent:#77f4cf;--ink:#071020;--muted:#c0cde0}
+body{margin:0;background:var(--ink);color:#f6fbff;font:500 clamp(16px,min(1.48vw,2.7vh),34px)/1.4 system-ui,sans-serif}
+main{isolation:isolate;position:relative;min-height:100svh;display:flex;flex-direction:column;padding:5vh 5vw;gap:3vh;overflow:hidden}
+canvas,.veil{position:absolute;inset:0;width:100%;height:81%;z-index:-2;image-rendering:pixelated}
+.veil{background:linear-gradient(to top,#071020 0%,transparent 32%),linear-gradient(90deg,#071020 1%,#071020ee 20%,#071020c9 43%,transparent 66%),linear-gradient(#07102099,transparent 23%);z-index:-1}
+header,footer,.row,.keys,.brand,.crumbs,button,.tag{display:flex;align-items:center;gap:.8em}
+header,footer{justify-content:space-between}
+.brand{font-size:1.55em;letter-spacing:-.06em;font-weight:800;gap:.25em}
+svg{width:1.3em;height:1.3em;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.crumbs{font-weight:600}
+.crumbs span{color:#8b9db9}
+.tag{color:#e8f4ff;background:#0a152dbb;border:1px solid #e3f7ff35;padding:.44em .84em;border-radius:2em;font-size:.88em;gap:.55em}
+.tag:before{content:'';width:.55em;height:.55em;background:#ffc77e;border-radius:50%}
+article{margin:auto 0;width:49%;padding:.5vh 0}
+.eyebrow{font-size:.88em;letter-spacing:.11em;font-weight:750;color:var(--accent);text-transform:uppercase}
+h1,h2,p{margin:0}
+h1{font-size:4.7em;line-height:1.13;letter-spacing:-.025em;margin:.05em 0 .11em}
+p{color:var(--muted);max-width:35em;line-height:1.5}
+#desc{font-size:1.15em;max-width:23em}
+#note{margin:1em 0 1.4em;display:flex;gap:.55em;align-items:center;color:#e3edff}
+button{color:inherit;border:0;background:transparent;font:inherit;cursor:pointer;text-align:left;border-radius:.75em;padding:.8em 1.25em;font-weight:650;transition:background .2s,transform .2s}
+button:hover{transform:translateY(-.1em)}
+button:focus-visible{outline:.16em solid white;outline-offset:.25em}
+.action{background:var(--accent);color:var(--ink);gap:1.4em}
+.action svg{width:1em}
+.row{margin-top:.95em;gap:1.25em}
+h2{font-size:1.25em;letter-spacing:-.025em}
+.card{flex:1;min-width:0;background:#142039e8;border:1px solid #d6f1ff24;padding:1.05em;gap:1em}
+.card[aria-pressed=true]{background:#193644;border-color:var(--accent);box-shadow:0 0 0 .08em var(--accent)}
+.card strong{font-size:1.16em;letter-spacing:-.02em}
+small{display:block;color:var(--muted);font-size:.89em;font-weight:500;margin-top:.18em}
+.card svg{width:3.7em;height:3.4em;transform:rotate(-12deg);filter:drop-shadow(0 .3em .3em #0004)}
+footer{color:var(--muted);margin-top:1vh;font-size:.9em}
+kbd{display:inline-block;font:600 .94em system-ui;color:white;background:#202e45;border-radius:.38em;padding:.2em .52em;margin-right:.25em}
+dialog{background:#101d34;color:white;border:1px solid #ffffff30;border-radius:1.35em;padding:2em;width:min(32em,90vw);box-shadow:0 2em 8em #0009}
+dialog::backdrop{background:#020815b8;backdrop-filter:blur(8px)}
+dialog h2{font-size:1.95em;margin:.18em 0 .44em;line-height:1.15}
+dialog p{margin-bottom:1em}
+dl{background:#07112499;border-radius:.75em;padding:.4em 1em;margin:1.2em 0}
+dl div{display:flex;justify-content:space-between;padding:.72em 0;gap:1em}
+dl div+div{border-top:1px solid #ffffff19}
+dt{color:var(--muted)}dd{margin:0;font-weight:650;text-align:right}
+dialog .row{justify-content:flex-end;gap:.45em;margin-top:1.6em}
+.enter,dialog[open]{animation:appear .38s ease-out}
+@keyframes appear{from{opacity:0;transform:translateY(.65em)}}
+@media(max-width:950px){body{font-size:clamp(14px,1.8vw,16px)}h1{font-size:3.85em}.row,.card{gap:.65em}.card{padding:.75em}.card svg{width:3em}}
+@media(max-width:730px){
+main{padding:1.3em 5vw;gap:1.5em}
+header{flex-wrap:wrap;gap:.7em}
+.crumbs{gap:.48em}.brand{font-size:1.35em}
+.tag{font-size:.78em}
+canvas,.veil{height:56vw;width:145vw;left:-42vw;top:5em}
+.veil{background:linear-gradient(#071020,transparent 24%,transparent 53%,#071020)}
+article{width:100%;padding:39vw 0 0}
+h1{font-size:clamp(2.5em,12vw,4em)}
+section .row{display:grid}.card{width:100%}.keys{display:none}
+dialog{padding:1.3em}dialog button{padding:.8em}footer{margin:0}
+}
+.save-list{display:grid;gap:.45em;margin:.9em 0}
+.save-option{justify-content:space-between;background:#0a1529;border:1px solid #ffffff26;padding:.58em .85em;width:100%}
+.save-option[aria-pressed=true]{background:#193644;border-color:var(--accent)}
+.save-option:hover,.save-option:focus-visible{transform:none}
+.save-option svg{color:var(--accent)}
+dialog dl{margin:.75em 0}
+dialog .row{flex-wrap:wrap;margin-top:.85em}
+dd{overflow-wrap:anywhere}
+.transfer{position:relative;display:grid;place-items:center;min-height:6.7em;margin:1.2em 0;border-radius:1em;background:radial-gradient(ellipse at center,#1d5147,#0b162b 72%);overflow:hidden}
+.transfer svg{width:3.3em;height:3.3em;color:var(--accent);z-index:1;filter:drop-shadow(0 0 .45em #77f4cf90)}
+.transfer svg.transfer-ticket{position:absolute;width:1.85em;height:1.85em;animation:deliver .9s .3s ease-in both}
+.transfer-ring{position:absolute;width:4.7em;height:4.7em;border:1px solid var(--accent);border-radius:50%;animation:ripple 1.15s .95s ease-out both}
+@keyframes deliver{0%{transform:translateY(-2.2em) scale(.8);opacity:0}25%{opacity:1}85%,100%{transform:translateY(.25em) scale(.45);opacity:0}}
+@keyframes ripple{0%{transform:scale(.62);opacity:.8}100%{transform:scale(1.7);opacity:0}}
+progress{width:100%;height:.55em;accent-color:var(--accent);display:block;margin:.75em 0}
+.apply-status{display:flex;justify-content:space-between;align-items:baseline;color:var(--muted);gap:1em}
+@media(prefers-reduced-motion:reduce){.transfer-ticket,.transfer-ring{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<main>
+<canvas width="480" height="220" aria-hidden="true"></canvas><div class="veil"></div>
+<header><div class="crumbs"><b class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" stroke="none" d="M1 24a15 15 0 0 1 30 0H20a5 5 0 0 0-10 0Z"/><path d="M3 28h26"/></svg>iglo</b><span>›</span> Games <span>›</span> Pokémon Events</div>
+<div class="tag">Prototype · No files changed</div></header>
+<article aria-live="polite">
+<div class="eyebrow" id="meta"></div>
+<h1></h1>
+<p id="desc"></p>
+<p id="note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14l-2 7a5 5 0 0 1-10 0L5 4ZM5 6H2q0 7 6 7m11-7h3q0 7-6 7m-4 3v4m-4 0h8"/></svg>Enter the Hall of Fame to unlock the ferry.</p>
+<button class="action" id="review"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+</article>
+<section aria-label="Event catalog"><h2>Pokémon Emerald</h2><div class="row" id="catalog"></div></section>
+<footer><span>Emerald · Demo saves</span><div class="keys"><span><kbd>←</kbd><kbd>→</kbd> Browse</span><span><kbd>Enter</kbd> Select</span><span><kbd>Esc</kbd> Back</span></div></footer>
+</main>
+<dialog aria-labelledby="heading"></dialog>
+<script>
+const $=s=>document.querySelector(s)
+const events=[
+ {name:'MysticTicket',island:'Navel Rock',color:'#77f4cf',origin:'2005 · US · English',desc:'Sail to Navel Rock to find Lugia in the depths and Ho-Oh at the summit.'},
+ {name:'AuroraTicket',island:'Birth Island',color:'#efb0fe',origin:'Europe · English',desc:'Take the ferry to Birth Island and solve the puzzle to encounter Deoxys.',error:'Event file missing',reason:'The English AuroraTicket file is missing from this demo collection. The copy stays unchanged.'},
+ {name:'Old Sea Map',island:'Faraway Island',color:'#ffd396',origin:'English adaptation',community:true,desc:'Follow the map to Faraway Island and look for Mew in the tall grass.'}
+]
+const dialog=$('dialog'),review=$('#review'),canvas=$('canvas'),ctx=canvas.getContext('2d')
+const saves=[
+ {name:'Dewford save',subtitle:'Current adventure · Demo copy',file:'Emerald-MysticTicket.srm',location:'Dewford Town',saved:'23 Dec 2026, 08:47',progress:'Before Hall of Fame'},
+ {name:'Hall of Fame save',subtitle:'Completed adventure · Demo copy',file:'Emerald-Champion-demo.srm',location:'Lilycove City',saved:'22 Dec 2026, 21:15',progress:'Hall of Fame reached'}
+]
+let selected=0,saveIndex=0,applying=false
+const ready=new Set()
+const slotKey=()=>`${selected}:${saveIndex}`
+const saveFile=save=>events[selected].community
+ ? (save===saves[0]?'Emerald-OldSeaMap-English.srm':'Emerald-Champion-OldSeaMap-English-demo.srm')
+ : save.file
+const saveIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h12l4 4v14H4zM8 3v7h8V3M8 21v-7h8v7"/></svg>'
+const ticketIcon='<svg class="transfer-ticket" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM15 7v2m0 2v2m0 2v2"/></svg>' 
+const cards=events.map((e,i)=>{
+ const b=document.createElement('button')
+ b.className='card'
+ b.innerHTML='<svg aria-hidden="true" viewBox="0 0 60 48" style="color:'+e.color+'">'+(i===2?
+ '<path fill="currentColor" d="M4 10l17-5 18 5 17-5v33l-17 5-18-5-17 5Z"/><path stroke="#905a35" d="M21 5v33m18-28v33M10 31Q21 12 33 25T49 17m-4-3 7 6m-7 0 7-6"/>':
+ '<path fill="currentColor" d="M3 8h54v11a5 5 0 0 0 0 10v11H3V29a5 5 0 0 0 0-10Z"/><path stroke="#152240" stroke-dasharray="3 4" d="M41 9v32"/><path fill="#142442" stroke="none" d="'+(i?'M23 11l11 20H12Z':'M23 11l4 9 9 4-9 4-4 9-4-9-9-4 9-4Z')+'"/>')+'</svg><span><strong>'+e.name+'</strong><small>'+e.island+'</small></span>'
+ b.onclick=()=>{if(selected===i)startImport();else select(i)}
+ $('#catalog').append(b)
+ return b
+})
+function select(i){
+ selected=(i+cards.length)%cards.length
+ const e=events[selected]
+ cards.forEach((b,j)=>b.setAttribute('aria-pressed',j===selected))
+ document.documentElement.style.setProperty('--accent',e.color)
+ $('#meta').textContent=(e.community?'Community event · ':'Official event · ')+e.origin
+ $('h1').textContent=e.name
+ $('#desc').textContent=e.desc
+ $('#review span').textContent=e.error?'Check availability':'Choose a save'
+ const a=$('article')
+ a.classList.remove('enter')
+ void a.offsetWidth
+ a.classList.add('enter')
+ paint()
+}
+function showStep(markup,focus){
+ dialog.innerHTML=markup
+ if(!dialog.open)dialog.showModal()
+ $(focus)?.focus()
+}
+function saveDetails(save){
+ return `<dl id="save-details"><div><dt>File</dt><dd>${saveFile(save)}</dd></div><div><dt>Game and format</dt><dd>Emerald · English · 128 KiB</dd></div><div><dt>Saved</dt><dd>${save.saved}</dd></div><div><dt>Location</dt><dd>${save.location}</dd></div><div><dt>Story progress</dt><dd>${save.progress}</dd></div></dl>`
+}
+function startImport(){
+ const e=events[selected]
+ if(e.error){
+  showStep(`<div class="eyebrow">${e.name}</div><h2 id="heading">${e.error}</h2><p>${e.reason}</p><div class="row"><button class="action" id="accept">Back to events</button></div>`,'#accept')
+  $('#accept').onclick=()=>dialog.close()
+  return
+ }
+ openPicker()
+}
+function openPicker(){
+ const e=events[selected]
+ const choices=saves.map((save,i)=>`<button class="save-option" aria-pressed="${i===saveIndex}" data-save="${i}"><span>${save.name}<small>${save.subtitle}</small></span>${saveIcon}</button>`).join('')
+ showStep(`<div class="eyebrow">${e.name}</div><h2 id="heading">Choose a save</h2><div class="save-list" role="group" aria-label="Save files">${choices}</div>${saveDetails(saves[saveIndex])}<div class="row"><button id="cancel">Cancel</button><button class="action" id="accept">${ready.has(slotKey())?'View claim instructions':'Review import'}</button></div>`,'.save-option[aria-pressed=true]')
+ const options=[...dialog.querySelectorAll('.save-option')]
+ options.forEach((option,i)=>{
+  const choose=()=>{
+   if(saveIndex===i)return
+   saveIndex=i
+   options.forEach((item,index)=>item.setAttribute('aria-pressed',index===i))
+   $('#save-details').outerHTML=saveDetails(saves[i])
+   $('#accept').textContent=ready.has(slotKey())?'View claim instructions':'Review import'
+  }
+  option.onfocus=choose
+  option.onclick=choose
+ })
+ $('#cancel').onclick=()=>dialog.close()
+ $('#accept').onclick=()=>ready.has(slotKey())?showReady():openReview()
+}
+function openReview(){
+ const e=events[selected],save=saves[saveIndex]
+ showStep(`<div class="eyebrow">${e.name} · Simulation</div><h2 id="heading">Review import</h2><p>Add the Wonder Card to ${save.name.toLowerCase()} and keep the original save untouched.</p>${e.community?'<p><strong>Community adaptation.</strong> The original Old Sea Map was released for Japanese Emerald. This English card opens the same in-game encounter.</p>':''}${saveDetails(save)}<div class="row"><button id="cancel">Back to saves</button><button class="action" id="accept">Simulate import</button></div>`,'#accept')
+ $('#cancel').onclick=openPicker
+ $('#accept').onclick=applyEvent
+}
+async function applyEvent(){
+ if(applying)return
+ applying=true
+ const key=slotKey(),e=events[selected],save=saves[saveIndex]
+ showStep(`<div class="eyebrow">${e.name} · Simulation</div><h2 id="heading" tabindex="-1">Applying event</h2><p>${saveFile(save)}</p><div class="transfer" aria-hidden="true"><span class="transfer-ring"></span>${saveIcon}${ticketIcon}</div><div class="apply-status"><span id="stage" role="status">Checking save copy</span><span id="percent" aria-hidden="true">0%</span></div><progress id="progress" value="0" max="100" aria-label="Simulated import progress"></progress>`,'#heading')
+ const steps=[[22,'Checking save copy',450],[61,'Adding Wonder Card',650],[87,'Verifying save copy',550],[100,'Save copy verified',300]]
+ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+ for(const [percent,stage,ms] of steps){
+  $('#stage').textContent=stage
+  $('#progress').value=percent
+  $('#percent').textContent=`${percent}%`
+  await new Promise(resolve=>setTimeout(resolve,reduced?80:ms))
+ }
+ ready.add(key)
+ applying=false
+ showReady()
+}
+function showReady(){
+ const e=events[selected],save=saves[saveIndex]
+ const ferry=saveIndex===0?' Enter the Hall of Fame before taking the ferry from Lilycove City.':' Then take the ferry from Lilycove City.'
+ showStep(`<div class="eyebrow">${e.name} · Simulation</div><h2 id="heading">Ready to claim</h2><p>Speak to the deliveryman upstairs in a Pokémon Center.${ferry}</p><dl><div><dt>Save copy</dt><dd>${saveFile(save)}</dd></div></dl><div class="row"><button id="cancel">Back to saves</button><button class="action" id="accept">Done</button></div>`,'#accept')
+ $('#cancel').onclick=openPicker
+ $('#accept').onclick=()=>dialog.close()
+}
+review.onclick=startImport
+dialog.addEventListener('cancel',ev=>{if(applying)ev.preventDefault()})
+document.addEventListener('keydown',ev=>{
+ const k=ev.key
+ if(ev.altKey||ev.ctrlKey||ev.metaKey)return
+ if(k==='Enter'&&ev.repeat){ev.preventDefault();return}
+ if(dialog.open){
+  if(k.startsWith('Arrow')){
+   ev.preventDefault()
+   const options=[...dialog.querySelectorAll('button')]
+   if(!options.length)return
+   const offset=k==='ArrowUp'||k==='ArrowLeft'?-1:1
+   options[(options.indexOf(document.activeElement)+offset+options.length)%options.length].focus()
+  }
+  return
+ }
+ if(k==='Enter'&&document.activeElement===document.body){ev.preventDefault();startImport()}
+ if(k.startsWith('Arrow')||k==='Escape'){
+  ev.preventDefault()
+  if(k==='ArrowUp')return review.focus()
+  if(k==='ArrowLeft'||k==='ArrowRight')select(selected+(k==='ArrowLeft'?-1:1))
+  cards[selected].focus()
+ }
+})
+// A low resolution seascape with a separate layer for the moving reflections.
+const still=document.createElement('canvas')
+still.width=480
+still.height=220
+const c=still.getContext('2d')
+let seed
+function rand(){seed=seed*16807%2147483647;return seed/2147483647}
+function rect(x,y,w,h,color){c.fillStyle=color;c.fillRect(Math.floor(x),Math.floor(y),Math.ceil(w),Math.ceil(h))}
+function paint(){
+ seed=331
+ const hues=[
+ ['#07142e','#194679','#4291a4','#ffc996','#285e7f','#0a1c39','#79ffec','#ffc994'],
+ ['#190f3d','#52357d','#b55891','#ffc599','#7e4575','#180f35','#f4bdff','#fa9baf'],
+ ['#102849','#2e716f','#ef996f','#ffde82','#367377','#082238','#adffe2','#ffcb86']
+ ][selected]
+ const gradient=c.createLinearGradient(0,0,0,220)
+ ;[0,.34,.54,.69,.70,1].forEach((stop,i)=>gradient.addColorStop(stop,hues[i]))
+ rect(0,0,480,220,gradient)
+ for(let i=0;i<180;i++){
+  const x=rand()*480,y=rand()*109
+  rect(x,y,1,1,'#e1ffff80')
+  if(i%11===0){rect(x-1,y,3,1,'white');rect(x,y-1,1,3,'white')}
+ }
+ for(let r=56;r>=21;r-=5)for(let y=-r;y<=r;y++){
+  const w=Math.round(Math.sqrt(r*r-y*y))
+  rect(390-w,73+y,2*w,1,r===21?'#fff5ce':'#ffeba20a')
+ }
+ for(let n=0;n<28;n++){
+  let x=rand()*480,y=73+rand()*74
+  for(let i=0;i<13;i++)rect(x+rand()*56,y+rand()*5,rand()*34,1+rand()*2,'#ffecdb20')
+ }
+ for(let j=0;j<2;j++)for(let x=0;x<480;x++){
+ const h=7+5*Math.sin(x/11+j*5)+6*Math.cos(x/31)+rand()*3
+ rect(x,149-h+j*6,1,h+3,j?'#334770':'#59628c88')
+ }
+ // Draw irregular basalt columns, with evening light on the eastern edges.
+ function peak(cx,base,w,h){
+ let jag=0
+ for(let x=-w;x<=w;x++){
+ if(rand()<.24)jag=rand()*.12
+ let z=Math.max(2,Math.floor(h*(1-Math.abs(x/w))**1.4+h*jag))
+ let top=base-z
+ rect(cx+x,top,1,z,'#132442')
+ if(x>0||rand()<.16)rect(cx+x,top,1,z*(.25+rand()*.6),'#285074')
+ if(x>0)rect(cx+x,top,1,rand()*6,'#6291a0')
+ rect(cx+x,top,1,1,x>0?hues[7]:'#6597a6')
+ if(selected===2)rect(cx+x,top-5*rand(),1,7,'#28705c')
+ }
+ }
+ peak(318,157,48,selected===0?62:21)
+ peak(343,157,53,[103,31,45][selected])
+ peak(370,159,36,33)
+ peak(322,160,50,27)
+ peak(283,160,24,16)
+ peak(409,159,16,12)
+ for(let i=0;i<430;i++){
+ const y=155+rand()*65,x=rand()*480
+ rect(x,y,rand()*17,rand()*1.4,Math.abs(x-391)<(y-146)*.45? '#ffe0a871':'#86f9ec32')
+ }
+ frame(0)
+}
+function frame(t){
+ ctx.drawImage(still,0,0)
+ for(let i=1;i<100;i++){
+ const x=(i*127)%480,y=158+(i*19)%57
+ ctx.fillStyle=Math.abs(x-390)<16?'#ffebc5':'#84d9ed'
+ ctx.globalAlpha=.35+.33*Math.sin(t*.002+i)
+ ctx.fillRect(x+Math.round(4*Math.sin(t*.001+i)),y,2+i%10,1)
+ }
+ for(let i=0;i<16;i++){
+ ctx.globalAlpha=.5+.5*Math.cos(t*.002+i)
+ ctx.fillStyle='#fffbcc'
+ ctx.fillRect(220+i*37%254,30+i*29%64,1,1)
+ }
+ ctx.globalAlpha=1
+}
+select(0)
+const motion=matchMedia('(prefers-reduced-motion: reduce)')
+let timer
+function animate(){
+ clearInterval(timer)
+ if(!motion.matches)timer=setInterval(()=>{if(!document.hidden)frame(performance.now())},80)
+ else frame(0)
+}
+motion.onchange=animate
+animate()
+</script>
+</html>

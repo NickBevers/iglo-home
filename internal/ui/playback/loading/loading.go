@@ -19,6 +19,8 @@ import (
 
 type Details struct {
 	Title, Series   string
+	Status          string
+	HideControls    bool
 	Season, Episode int
 	Resume          time.Duration
 	Artwork         image.Image
@@ -83,24 +85,30 @@ func New(details Details, now time.Time) (*image.RGBA, *Indicator, error) {
 		write(theme.LoadingTitleBaseline+i*theme.LoadingTitleLine, theme.LoadingTitleSize, theme.Text,
 			fit(fonts, theme.LoadingTitleSize, theme.LoadingTitleWidth, line))
 	}
-	write(theme.LoadingStatusY, theme.MinText, theme.Secondary, "Preparing video stream…")
-
-	button := centered(theme.LoadingCancelY, theme.LoadingCancelWidth, theme.LoadingCancelHeight)
-	paint.Outlined(frame, button, theme.RowRadius, theme.FocusRing, theme.Focus, theme.FocusSurface)
-	label := "Cancel"
-	labelWidth := fonts.Width(theme.MinText, label)
-	left := center - (theme.LoadingCancelArrow+theme.LoadingCancelArrowGap+labelWidth)/2
-	middle := (button.Min.Y + button.Max.Y) / 2
-	arrowTip := image.Pt(left, middle)
-	arrowEnd := arrowTip.Add(image.Pt(theme.LoadingCancelArrow, 0))
-	for _, delta := range []image.Point{
-		{X: theme.LoadingCancelArrow / 2, Y: -theme.LoadingCancelArrow / 2},
-		{X: theme.LoadingCancelArrow / 2, Y: theme.LoadingCancelArrow / 2},
-	} {
-		paint.Stroke(frame, arrowTip, arrowTip.Add(delta), theme.LoadingCancelStroke, theme.Focus)
+	status := details.Status
+	if status == "" {
+		status = "Preparing video stream…"
 	}
-	paint.Stroke(frame, arrowTip, arrowEnd, theme.LoadingCancelStroke, theme.Focus)
-	fonts.Draw(frame, arrowEnd.Add(image.Pt(theme.LoadingCancelArrowGap, theme.MinText/3)), theme.MinText, theme.Text, label)
+	write(theme.LoadingStatusY, theme.MinText, theme.Secondary, status)
+	if !details.HideControls {
+
+		button := centered(theme.LoadingCancelY, theme.LoadingCancelWidth, theme.LoadingCancelHeight)
+		paint.Outlined(frame, button, theme.RowRadius, theme.FocusRing, theme.Focus, theme.FocusSurface)
+		label := "Cancel"
+		labelWidth := fonts.Width(theme.MinText, label)
+		left := center - (theme.LoadingCancelArrow+theme.LoadingCancelArrowGap+labelWidth)/2
+		middle := (button.Min.Y + button.Max.Y) / 2
+		arrowTip := image.Pt(left, middle)
+		arrowEnd := arrowTip.Add(image.Pt(theme.LoadingCancelArrow, 0))
+		for _, delta := range []image.Point{
+			{X: theme.LoadingCancelArrow / 2, Y: -theme.LoadingCancelArrow / 2},
+			{X: theme.LoadingCancelArrow / 2, Y: theme.LoadingCancelArrow / 2},
+		} {
+			paint.Stroke(frame, arrowTip, arrowTip.Add(delta), theme.LoadingCancelStroke, theme.Focus)
+		}
+		paint.Stroke(frame, arrowTip, arrowEnd, theme.LoadingCancelStroke, theme.Focus)
+		fonts.Draw(frame, arrowEnd.Add(image.Pt(theme.LoadingCancelArrowGap, theme.MinText/3)), theme.MinText, theme.Text, label)
+	}
 
 	diameter := 2 * theme.LoadingSpinnerRadius
 	spinner := centered(theme.LoadingSpinnerY-theme.LoadingSpinnerRadius, diameter, diameter)
@@ -122,7 +130,9 @@ func New(details Details, now time.Time) (*image.RGBA, *Indicator, error) {
 	}
 	indicator.draw()
 	draw.Draw(frame, spinner, indicator.spinner, spinner.Min, draw.Src)
-	draw.Draw(frame, track, indicator.track, track.Min, draw.Src)
+	if !details.HideControls {
+		draw.Draw(frame, track, indicator.track, track.Min, draw.Src)
+	}
 	return frame, indicator, nil
 }
 
