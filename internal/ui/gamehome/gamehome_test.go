@@ -244,7 +244,7 @@ func TestSceneStaysClearOfThePage(t *testing.T) {
 		began, moved := false, 0
 		for tick := range 60 {
 			next.Now = next.Now.Add(theme.EventFrame)
-			old := clone(dst)
+			old, fading := clone(dst), s.stage.Changing()
 			regions, page := s.Advance(dst, next.Now)
 			if page {
 				began = true
@@ -255,12 +255,15 @@ func TestSceneStaysClearOfThePage(t *testing.T) {
 				t.Fatalf("tick %d leaves its %d regions", tick, len(regions))
 			}
 			moved += len(regions)
+			if fading {
+				continue // all of the background fades, also behind the text
+			}
 			for _, quiet := range []image.Rectangle{heroArea(&next), next.strip(), headerArea()} {
 				if changed(old, dst, quiet) {
 					t.Fatalf("tick %d moves behind %v", tick, quiet)
 				}
 			}
-			if tick%10 == 0 {
+			if tick%10 == 0 && !s.stage.Changing() {
 				same(t, s, dst, next, fmt.Sprint("tick ", tick))
 			}
 			time.Sleep(time.Millisecond) // the painter works beside the page
@@ -397,7 +400,7 @@ func (r *remote) run(until time.Duration) {
 func (r *remote) inTime(when string) {
 	r.t.Helper()
 	r.run(600 * time.Millisecond)
-	if r.began == 0 || r.began > 100*time.Millisecond || r.complete == 0 || r.complete > 450*time.Millisecond {
+	if r.began == 0 || r.began > 100*time.Millisecond || r.complete == 0 || r.complete > theme.GameChange+130*time.Millisecond {
 		r.t.Errorf("%s: the scene begins after %v and is complete after %v", when, r.began, r.complete)
 	}
 	if r.stage.Look() != r.view.lookOf(r.view.selected()) {

@@ -430,14 +430,13 @@ func (m *mover) drawBalloon(p *pen, x, y int) {
 }
 
 // pen draws canvas pixels on the screen, under the veil, inside clip. It
-// touches only canvas pixels whose flags match want.
+// touches only open canvas pixels.
 type pen struct {
-	dst   *image.RGBA
-	clip  image.Rectangle // screen pixels
-	flags *[width * height]uint8
-	want  uint8
-	veil  *[width * height]uint8
-	lift  int
+	dst  *image.RGBA
+	clip image.Rectangle // screen pixels
+	open *[width * height]bool
+	veil *[width * height]uint8
+	lift int
 }
 
 func (p *pen) rect(x, y, w, h int, ink color.NRGBA, level int) {
@@ -453,7 +452,7 @@ func (p *pen) blend(x, y, w, h int, ink color.NRGBA, strength int) {
 	for y, end := max(y, p.clip.Min.Y/scale), min(y+h, (p.clip.Max.Y+scale-1)/scale, height); y < end; y++ {
 		for x := left; x < right; x++ {
 			at := y*width + x
-			if p.flags[at]&(open|fresh) != p.want {
+			if !p.open[at] {
 				continue
 			}
 			shown := int(p.veil[at])

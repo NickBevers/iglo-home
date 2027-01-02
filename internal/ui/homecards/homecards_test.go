@@ -15,7 +15,7 @@ import (
 
 var start = time.Date(2026, 12, 10, 20, 42, 0, 0, time.UTC)
 
-func newScreen(t *testing.T) *Screen {
+func newScreen(t testing.TB) *Screen {
 	t.Helper()
 	sections := home.Sections(home.Build{})
 	for i := range home.Settings {

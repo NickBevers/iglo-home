@@ -34,6 +34,9 @@ type Canvas struct {
 	animated bool
 	shelf    int
 	covered  []image.Rectangle
+	page     string // the one that was shown last
+	// Calm says that nothing may move now, so that nothing fades either.
+	Calm func() bool
 }
 
 // New takes the stills that other pages use too.
@@ -48,9 +51,9 @@ func New(stills *gamescene.Stills) (*Canvas, error) {
 // Show picks the background of a page: the picture that Fade made of the
 // backdrop, or without one the scene in the colours of the poster. Nothing of
 // the scene moves below shelf or in the covered areas. It is true when the page
-// has to be drawn in full.
-func (c *Canvas) Show(backdrop *image.RGBA, poster image.Image, shelf int, covered []image.Rectangle, now time.Time, animated bool) bool {
-	full := c.shelf != shelf || !slices.Equal(c.covered, covered)
+// has to be drawn in full. A new background of the page that is on dst fades in.
+func (c *Canvas) Show(dst *image.RGBA, page string, backdrop *image.RGBA, poster image.Image, shelf int, covered []image.Rectangle, now time.Time, animated bool) bool {
+	full, fading := c.shelf != shelf || !slices.Equal(c.covered, covered), c.Fading()
 	if full {
 		c.shelf, c.covered = shelf, append(c.covered[:0], covered...)
 		c.stage.Layout(shelf, covered)
@@ -70,14 +73,29 @@ func (c *Canvas) Show(backdrop *image.RGBA, poster image.Image, shelf int, cover
 			c.accent = leading(scene, hues)
 			c.look.Palette[theme.GameAccent] = color.NRGBA(c.accent)
 		}
-		full = full || accent != c.accent || picture != c.picture || c.picture == nil && look != c.look
+		changed := picture != c.picture || c.picture == nil && look != c.look
+		full = full || changed || accent != c.accent
+		// A backdrop that goes away leaves at once. It comes back when the page
+		// loaded it again.
+		if changed && accent.A != 0 && page == c.page && (backdrop != nil || picture == nil) {
+			c.stage.Fade(dst, c.look, now, animated && !c.calm(), c.picture == nil, func(into *image.RGBA) { c.paint(into, into.Rect, picture) })
+		} else if changed && fading {
+			c.stage.Cut(c.look, now)
+		}
 	}
+	c.page = page
 	c.animated = animated
 	if c.picture == nil {
-		c.stage.Cut(c.look, now)
+		if !c.stage.Changing() || c.stage.Look() != c.look {
+			c.stage.Cut(c.look, now)
+		}
 		c.stage.Select(c.look, now, animated)
 	}
-	return full
+	if c.Fading() && (!animated || c.calm()) {
+		c.stage.Cut(c.look, now)
+	}
+	// A fade that stops leaves a mix on the screen.
+	return full || fading && !c.Fading()
 }
 
 // leading is the accent in the main hue of the art. The scene gives its accent
@@ -88,6 +106,8 @@ func leading(scene theme.GameScene, hues artcolors.Hues) color.RGBA {
 	return color.RGBA(artcolors.Recolor(scene, hues)[theme.GameAccent])
 }
 
+func (c *Canvas) calm() bool { return c.Calm != nil && c.Calm() }
+
 // Release gives the memory of the picture back.
 func (c *Canvas) Release() { c.poster, c.picture, c.accent = nil, nil, color.RGBA{} }
 
@@ -95,15 +115,20 @@ func (c *Canvas) Release() { c.poster, c.picture, c.accent = nil, nil, color.RGB
 func (c *Canvas) Accent() color.RGBA { return c.accent }
 
 // Moving says that Advance has frames to draw.
-func (c *Canvas) Moving() bool { return c.animated && c.picture == nil && c.accent.A != 0 }
+func (c *Canvas) Moving() bool {
+	return c.Fading() || c.animated && c.picture == nil && c.accent.A != 0
+}
 
-// Advance draws the next frame of the scene.
-func (c *Canvas) Advance(dst *image.RGBA, now time.Time) []image.Rectangle {
+// Fading says that the background is on its way to a new one.
+func (c *Canvas) Fading() bool { return c.stage.Changing() }
+
+// Advance draws the next frame of what moves. When page is true the page has to
+// be drawn again in full.
+func (c *Canvas) Advance(dst *image.RGBA, now time.Time) (regions []image.Rectangle, page bool) {
 	if !c.Moving() {
-		return nil
+		return nil, false
 	}
-	regions, _ := c.stage.Tick(dst, now) // Show cuts, so never a new page
-	return regions
+	return c.stage.Tick(dst, now)
 }
 
 // Paint puts the background under a page, or under a part of it.
@@ -112,11 +137,21 @@ func (c *Canvas) Paint(dst *image.RGBA, area image.Rectangle) {
 		c.stage.Paint(dst, area)
 		return
 	}
-	area = area.Intersect(dst.Rect)
-	if top := area.Intersect(c.picture.Rect); !top.Empty() {
-		draw.Draw(dst, top, c.picture, top.Min, draw.Src)
+	c.paint(dst, area, c.picture)
+	c.stage.Painted(dst, area)
+}
+
+// paint draws the picture, or without one the scene.
+func (c *Canvas) paint(dst *image.RGBA, area image.Rectangle, picture *image.RGBA) {
+	if picture == nil {
+		c.stage.Paint(dst, area)
+		return
 	}
-	area.Min.Y = max(area.Min.Y, c.picture.Rect.Max.Y)
+	area = area.Intersect(dst.Rect)
+	if top := area.Intersect(picture.Rect); !top.Empty() {
+		draw.Draw(dst, top, picture, top.Min, draw.Src)
+	}
+	area.Min.Y = max(area.Min.Y, picture.Rect.Max.Y)
 	paint.Fill(dst, area, theme.EventInk)
 }
 

@@ -246,8 +246,16 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		}
 		return damage
 	}
+	stills := &gamescene.Stills{}
+	// joined adds the header buttons, and lets all that was drawn during a fade
+	// join it. Each drawn frame goes through here.
+	joined := func(damage []image.Rectangle) []image.Rectangle {
+		damage = decorate(damage)
+		stills.Settle(c.frame, damage...)
+		return damage
+	}
 	present := func(damage ...image.Rectangle) error {
-		return c.display.Present(c.frame, decorate(damage)...)
+		return c.display.Present(c.frame, joined(damage)...)
 	}
 	var searchScreen *catalogsearch.Screen
 	var playerScreen *musicplayer.Screen
@@ -261,7 +269,6 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 	var noticeScreen *filmnotice.Screen
 	var homeScreen *gamehome.Screen
 	var pageScreen *gamepage.Screen
-	stills := &gamescene.Stills{}
 	pageStage := gamescene.NewStage(stills) // for a game from a page without a scene
 	tiles := newGameTiles()
 	tileCtx, stopTiles := context.WithCancel(ctx)
@@ -450,6 +457,8 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 		switch {
 		case film && still:
 			sceneTimer.Reset(theme.HomeRestFrame)
+		case film && filmCanvas.Fading():
+			sceneTimer.Reset(theme.GameChangeFrame)
 		case film:
 			sceneTimer.Reset(theme.EventFrame)
 		case current().page.gameHome != nil && homeScreen != nil && homeScreen.Waiting():
@@ -663,6 +672,7 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 				detailScreen = filmdetail.New(filmCanvas)
 				seriesScreen = filmgallery.NewSeriesPage(filmCanvas)
+				filmCanvas.Calm = func() bool { return c.allowBackdropMotion != nil && !c.allowBackdropMotion() }
 			}
 		}
 		if route := current(); route.page.detail != nil {
@@ -1127,12 +1137,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			if err == nil {
 				err = game.play(ctx, c.actions, reply.launch, display.Picture{Frame: c.frame, Back: func(again bool) []image.Rectangle {
 					if again {
-						return decorate([]image.Rectangle{pageScreen.DrawTime(c.frame, now())})
+						return joined([]image.Rectangle{pageScreen.DrawTime(c.frame, now())})
 					}
 					if launching.words = gamepage.Returned; start.app != nil {
 						launching.words = gamepage.NotStarting
 					}
-					return decorate([]image.Rectangle{pageScreen.Draw(c.frame, current().page.game.visit.stage, gamePageView())})
+					return joined([]image.Rectangle{pageScreen.Draw(c.frame, current().page.game.visit.stage, gamePageView())})
 				}})
 				if start.app == nil && errors.Is(err, games.ErrLost) {
 					if err = display.Instead(err, nil); err == nil {
@@ -1160,8 +1170,17 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				}
 			}
 		case <-sceneAt:
-			// The old series stays as it is while the next season loads.
-			if switchingTab && switchingSeason {
+			// The old series stays as it is while the next season loads. It and a
+			// screen that may not move show the end of a fade, not a half one.
+			loading := switchingTab && switchingSeason
+			if loading || c.allowBackdropMotion != nil && !c.allowBackdropMotion() {
+				if area := stills.Finish(c.frame); !area.Empty() {
+					if err := c.display.Present(c.frame, area); err != nil {
+						return false, err
+					}
+				}
+			}
+			if loading {
 				sceneAt = nil
 				continue
 			}
@@ -1174,10 +1193,14 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 				if c.allowBackdropMotion != nil && !c.allowBackdropMotion() || len(c.actions)+len(navigation.replay) > 0 {
 					continue // a key goes first
 				}
-				if regions := filmCanvas.Advance(c.frame, now()); len(regions) > 0 {
-					if err := c.display.Present(c.frame, regions...); err != nil {
-						return false, err
-					}
+				regions, page := filmCanvas.Advance(c.frame, now())
+				if page {
+					err = paint()
+				} else if len(regions) > 0 {
+					err = c.display.Present(c.frame, regions...)
+				}
+				if err != nil {
+					return false, err
 				}
 				continue
 			}
@@ -1204,6 +1227,10 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 			}
 			if moves := moving(); moves != nil {
 				if c.allowBackdropMotion != nil && !c.allowBackdropMotion() {
+					continue
+				}
+				// A fade that began now would keep a half shifted shelf.
+				if scrollAt != nil && current().page.listed() {
 					continue
 				}
 				if len(c.actions)+len(navigation.replay) > 0 && skipped < theme.GameSkips {
@@ -2147,6 +2174,12 @@ func (c catalogContext) run(ctx context.Context, section string, root catalogLoa
 						continue
 					}
 					if shift != (image.Point{}) {
+						// A scroll keeps pictures of the screen, so a fade ends first.
+						if faded := stills.Finish(c.frame); !faded.Empty() {
+							if err := present(faded); err != nil {
+								return false, err
+							}
+						}
 						scroll.CaptureBefore(c.frame, area)
 					}
 					damage := galleryScreen.DrawFocus(c.frame, view(), *layout, previous, next)
