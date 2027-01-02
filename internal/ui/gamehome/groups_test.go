@@ -3,6 +3,7 @@ package gamehome
 import (
 	"bytes"
 	"fmt"
+	"image"
 	"slices"
 	"testing"
 
@@ -227,6 +228,34 @@ func TestSceneLeavesTheCategoriesAlone(t *testing.T) {
 		s.Advance(dst, now)
 		if !bytes.Equal(before, names()) {
 			t.Fatal("the scene painted over the categories in frame", i)
+		}
+	}
+}
+
+// A message beside the button for a random game is complete, also a long one.
+func TestLongMessageBesideTheButton(t *testing.T) {
+	s, got := newScreen(t)
+	_, want := newScreen(t)
+	view := groupView(t, 14, 0, 38)
+	if !view.Surprises() {
+		t.Fatal("no button")
+	}
+	button := s.surpriseArea()
+	left := button.Max.X + theme.GameQuietGap
+	line := image.Rect(left, button.Min.Y, theme.Left+theme.EventTextWidth, button.Max.Y)
+	for message, size := range map[string]int{
+		"Cannot reach the games service":            theme.SummarySize,
+		"Invalid reply from the games service":      theme.MinText,
+		"The games service does not offer this yet": theme.MinText,
+	} {
+		view.Notice = message
+		s.Draw(got, view)
+		view.Notice = " "
+		s.Draw(want, view)
+		y := s.hero.Regular.CenteredBaseline(size, (button.Min.Y+button.Max.Y)/2, "R")
+		s.hero.Regular.Draw(want, image.Pt(left, y), size, theme.EventNote, message)
+		if strays(want, got, nil) != 0 || s.hero.Regular.Width(size, message) > line.Dx() {
+			t.Errorf("%q is not complete", message)
 		}
 	}
 }

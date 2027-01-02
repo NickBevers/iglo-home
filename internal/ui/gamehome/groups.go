@@ -95,21 +95,25 @@ func (s *Screen) drawNames(dst *image.RGBA, view *View) {
 func (s *Screen) drawGroup(dst *image.RGBA, view *View) {
 	group := view.Groups[view.Group]
 	s.hero.Meta(dst, image.Pt(theme.Left, theme.ListMetaY), view.accent(), s.fitMeta(view.meta()))
-	size, _, lines := s.hero.Title(group.Name, theme.GameGroupTitles, 1)
-	y := theme.ListMetaY + theme.EventTitleLead + size
-	s.hero.Bold.Draw(dst, image.Pt(theme.Left, y), size, theme.Text, lines[0])
+	large, _, lines := s.hero.Title(group.Name, theme.GameGroupTitles, 1)
+	y := theme.ListMetaY + theme.EventTitleLead + large
+	s.hero.Bold.Draw(dst, image.Pt(theme.Left, y), large, theme.Text, lines[0])
 	detail, ink := group.Detail, theme.EventMuted
 	if view.Notice != "" {
 		detail, ink = view.Notice, theme.EventNote
 	}
-	at := image.Pt(theme.Left, y+theme.GameGroupDetail)
+	at, size := image.Pt(theme.Left, y+theme.GameGroupDetail), theme.SummarySize
 	if view.Surprises() {
 		// The line stands beside the button, which is between it and the names.
 		button := s.surpriseArea()
-		at = image.Pt(button.Max.X+theme.GameQuietGap, s.hero.Regular.CenteredBaseline(theme.SummarySize, (button.Min.Y+button.Max.Y)/2, "R"))
+		at.X = button.Max.X + theme.GameQuietGap
+		if s.hero.Regular.Width(size, detail) > theme.Left+theme.EventTextWidth-at.X {
+			size = theme.MinText // a message of the service can be long
+		}
+		at.Y = s.hero.Regular.CenteredBaseline(size, (button.Min.Y+button.Max.Y)/2, "R")
 	}
-	s.hero.Regular.Draw(dst, at, theme.SummarySize, ink,
-		hero.Fit(s.hero.Regular, theme.SummarySize, theme.Left+theme.EventTextWidth-at.X, detail))
+	s.hero.Regular.Draw(dst, at, size, ink,
+		hero.Fit(s.hero.Regular, size, theme.Left+theme.EventTextWidth-at.X, detail))
 }
 
 func (v *View) groupMeta() string {

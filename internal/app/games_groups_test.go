@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"github.com/NickBevers/iglo-home/internal/input"
 	"github.com/NickBevers/iglo-home/internal/theme"
 	"github.com/NickBevers/iglo-home/internal/ui/gamehome"
+	"github.com/NickBevers/iglo-home/internal/ui/hero"
 )
 
 // groupFixture is a service that sorts its games by category. The first game of
@@ -641,15 +643,19 @@ func TestSmallConsoles(t *testing.T) {
 	})
 }
 
-// tells says that a line stands below the title of a category.
+// tells says that a line stands below the title of a category, or beside the
+// button for a random game.
 func (r eventRun) tells(line string) bool {
-	for _, ink := range [...]struct{ note bool }{{true}, {false}} {
-		colour := theme.EventMuted
-		if ink.note {
-			colour = theme.EventNote
-		}
-		if r.writtenIn(theme.SummarySize, theme.EventMetaY+theme.EventTitleLead, theme.GameGroupTop, theme.Left, colour, line) {
-			return true
+	kind, err := hero.New()
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	button := kind.QuietArea(image.Pt(theme.Left, theme.GameSurpriseY), "Surprise me", "")
+	for _, left := range []int{theme.Left, button.Max.X + theme.GameQuietGap} {
+		for _, ink := range []color.RGBA{theme.EventNote, theme.EventMuted} {
+			if r.writtenIn(theme.SummarySize, theme.EventMetaY+theme.EventTitleLead, theme.GameGroupTop, left, ink, line) {
+				return true
+			}
 		}
 	}
 	return false
